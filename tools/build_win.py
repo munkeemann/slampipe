@@ -27,13 +27,9 @@ def arg(name, default):
     return default
 
 
-def main():
-    godot = arg("godot", GODOT)
-    out = os.path.abspath(arg("out", os.path.join(ROOT, "..", "builds")))
-    game_dir = os.path.join(out, "slampipe")
-    shutil.rmtree(game_dir, ignore_errors=True)
-    os.makedirs(game_dir)
-    exe = os.path.join(game_dir, "Slampipe.exe")
+def export(godot, preset, target):
+    """Imports, then exports export_presets.cfg's `preset` to `target` with the commit stamped in. Stops the build
+    when the export fails; returns the error lines Godot printed otherwise. (tools/build_deck.py uses it too.)"""
     subprocess.run([godot, "--headless", "--path", ROOT, "--import", "--", "--build"], check=True)
     # The commit goes in with it, so a play log from this build says which version it was (PlayLog.git_head).
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
@@ -43,14 +39,25 @@ def main():
     with open(stamp, "w") as f:
         f.write("%s%s %s\n" % (commit or "unknown", "+changes" if dirty else "", datetime.date.today().isoformat()))
     try:
-        r = subprocess.run([godot, "--headless", "--path", ROOT, "--export-release", "Windows", exe, "--", "--build"],
+        r = subprocess.run([godot, "--headless", "--path", ROOT, "--export-release", preset, target, "--", "--build"],
                            capture_output=True, text=True)
     finally:
         os.remove(stamp)
     errors = [l for l in (r.stdout + r.stderr).splitlines() if "ERROR" in l]
-    if r.returncode != 0 or not os.path.exists(exe):
+    if r.returncode != 0 or not os.path.exists(target):
         print("\n".join(errors) or r.stdout[-2000:] + r.stderr[-2000:])
         sys.exit("export failed")
+    return errors
+
+
+def main():
+    godot = arg("godot", GODOT)
+    out = os.path.abspath(arg("out", os.path.join(ROOT, "..", "builds")))
+    game_dir = os.path.join(out, "slampipe")
+    shutil.rmtree(game_dir, ignore_errors=True)
+    os.makedirs(game_dir)
+    exe = os.path.join(game_dir, "Slampipe.exe")
+    errors = export(godot, "Windows", exe)
     shutil.copy(os.path.join(ROOT, "tools", "build_readme.txt"), os.path.join(game_dir, "README.txt"))
     day = datetime.date.today().isoformat()
     zpath = os.path.join(out, "Slampipe-windows-%s.zip" % day)

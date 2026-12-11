@@ -13,6 +13,24 @@ Windows, nothing else to install). Windows may warn that it's unsigned: More inf
 `python tools/build_win.py` makes that zip (the Windows preset in `export_presets.cfg`; the commit goes in, so a play
 log from the build says which version it was).
 
+## Steam Deck
+
+The game runs on the Steam Deck as a native Linux program (x86_64, no Proton). Players download
+`Slampipe-steamdeck-<date>.tar.gz` from the same Releases page; its README (`tools/build_readme_deck.txt`) walks
+through it: Desktop Mode, download and extract, add `Slampipe.x86_64` to Steam as a non-Steam game, pick Steam
+Input's **Gamepad** template so the Deck's controls reach the game as an Xbox-style pad (L2 throws, R2 sprints, the
+Menu button pauses, View is Back), then play from Gaming Mode. Everything, menus included, works on the pad alone.
+
+`python tools/build_deck.py` makes it: the "Linux (Steam Deck)" preset in `export_presets.cfg` (the Windows preset's
+files, less `native/`: the locale fix is Windows-only) to `../builds/slampipe-deck/Slampipe.x86_64`, packed with the
+README as `../builds/Slampipe-steamdeck-<date>.tar.gz` (a tar keeps the file runnable; a zip from Windows doesn't).
+The import, the commit stamp and the export are `build_win.py`'s. Needs Godot's Linux export templates for 4.7.1.
+
+On a Deck (Steam sets `SteamDeck=1`), or a Linux screen smaller than the 1600x900 window, the first start is
+Borderless full screen, not a window (`Settings.start_display`); the saved Display setting wins after that. At
+1280x800 the canvas is 1600x1000 (`stretch/aspect="expand"`), and `tools/ui_shot.gd` lays every screen out at that
+size too. On Linux, settings and play logs are in `~/.local/share/godot/app_userdata/Slampipe`.
+
 ## The arena
 
 A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound, 4 m up, with only a
