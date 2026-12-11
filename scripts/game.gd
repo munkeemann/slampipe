@@ -9,6 +9,7 @@ extends Node3D
 ##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
 ##                           --skill=0.6 bot skill 0..1
 ##                           --quit-after=SECONDS   (smoke tests)
+##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ## Tools can set fake_humans before adding the node, turn off its processing and call step_tick / step_frame.
 
 enum Mode { LOBBY, MATCH, PAUSE, OVER }
@@ -37,6 +38,7 @@ var seed_n := 1
 var _t := 0.0
 var _quit_after := -1.0
 var _mouse_hold := false   # the window lost focus: leave the mouse alone until a click in the window
+var play_log := PlayLog.new()   # records matches people play (scripts/play_log.gd; --log-dir=PATH for tests)
 
 
 func _ready() -> void:
@@ -56,6 +58,7 @@ func _ready() -> void:
 	for p in Input.get_connected_joypads():
 		controls["pad%d" % p] = Controls.new("pad%d" % p)
 	Input.joy_connection_changed.connect(_on_joy)
+	add_child(play_log)
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--skill="):
@@ -306,6 +309,7 @@ func _start_match() -> void:
 	hud.set_help(not humans.is_empty())
 	hud.banner("3v3  -  GO!", Color(1.0, 0.85, 0.35), 1.4)
 	_update_mouse()
+	play_log.match_start(self)
 
 
 func _physics_process(dt: float) -> void:
@@ -317,6 +321,7 @@ func step_tick(dt: float) -> void:
 	var presses := {}
 	for dev in controls:
 		presses[dev] = (controls[dev] as Controls).presses()
+	play_log.tick(self, presses)
 	match mode:
 		Mode.LOBBY:
 			_lobby_input(presses)
@@ -368,9 +373,12 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 		var pc := split.cams[id] as PlayerCam
 		m.athletes[id].intent.aim = pc.aim_dir()
 		m.athletes[id].intent.aim_from = pc.aim_from()
+	play_log.before_step(self)
 	m.step(dt)
 	for e in m.take_events():
+		play_log.event(e)
 		_on_event(e)
+	play_log.after_step(self)
 	if m.phase == Match.Phase.OVER:
 		mode = Mode.OVER
 		hud.show_mode("over")
