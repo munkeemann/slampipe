@@ -5,6 +5,10 @@ extends SceneTree
 ##   [--orange=crusher,crusher,crusher --teal=hopper,hopper,hopper] or [--teams=crusher:hopper] (3 of a class a side):
 ##   who plays on each side (default crusher,dasher,hopper both sides); prints a per-side, per-class block at the end.
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
+## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
+## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
+## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
+## it does with the ball (passes, shots, dunks, points).
 
 const DT := 1.0 / 60.0
 
@@ -26,6 +30,7 @@ func _init() -> void:
 	var wins := [0, 0, 0]
 	var points := [0, 0]
 	var by_class := {}   # "side/role" -> summed per-robot stats over all games
+	var by_pos := {}     # "role/position" (with --teams also by side) -> summed per-robot stats over all games
 	var out: FileAccess = null
 	if opts.has("out"):
 		out = FileAccess.open(opts.out, FileAccess.READ_WRITE if FileAccess.file_exists(opts.out) else FileAccess.WRITE)
@@ -87,6 +92,18 @@ func _init() -> void:
 			var f := FileAccess.open(opts.trace, FileAccess.WRITE)
 			f.store_string(JSON.stringify(trace))
 			f.close()
+		for a in m.athletes:
+			var pname = bots[a.id].get("position")
+			var pkey := "%s/%s" % [a.role, pname if pname != null else "-"]
+			if not teams.is_empty():
+				pkey = "%s/%s" % [Match.team_name(a.team), pkey]
+			var psum: Dictionary = by_pos.get(pkey, {})
+			var pst: Dictionary = tally.per[a.id]
+			for k in pst:
+				if typeof(pst[k]) == TYPE_FLOAT or typeof(pst[k]) == TYPE_INT:
+					psum[k] = psum.get(k, 0.0) + pst[k]
+			psum["robots"] = psum.get("robots", 0.0) + 1.0
+			by_pos[pkey] = psum
 		if not teams.is_empty():
 			for a in m.athletes:
 				var key := "%s/%s" % [Match.team_name(a.team), a.role]
@@ -124,7 +141,51 @@ func _init() -> void:
 			var sum: Dictionary = by_class[k]
 			var n: float = sum.robots / games
 			print("  %-16s %s" % ["%s x%d" % [k, int(n)], " ".join(cols.map(func(c): return "%12.2f" % (sum.get(c, 0.0) / sum.robots)))])
+	_print_positions(by_pos, games)
 	quit()
+
+
+## Per robot per game, by class and position: where it stands and what it does.
+##   def_hole: average flat distance from its own hole while the other team holds the ball; def_paint: share of that
+##   time within PAINT_R of it; def_set: the average distance in set play only (the carrier within SET_R of our hole:
+##   the half court, not the run up the floor); def_sett: settled set play (and the possession SETTLED s old, so
+##   everyone has had time to get there). att_hole / att_set / att_sett / att_paint: the same from the hole it attacks
+##   while its team holds the ball.
+func _print_positions(by_pos: Dictionary, games: int) -> void:
+	print("--- by position (per robot per game; distances in m, paint = share of the time within %.0f m of the hole)" % Tally.PAINT_R)
+	var cols := ["def_hole", "def_set", "def_settled", "def_paint", "att_hole", "att_set", "att_settled", "att_paint",
+			"ball_s", "passes", "shots", "shots_made", "dunk_tries", "dunks", "points", "trucks", "dashes", "spins",
+			"steals_given", "strips_given", "blown_given", "blocks", "swats"]
+	print("  %-24s %s" % ["", " ".join(cols.map(func(c): return "%9s" % c.replace("_settled", "_sett").substr(0, 9)))])
+	var ks := by_pos.keys()
+	ks.sort()
+	for k in ks:
+		var s: Dictionary = by_pos[k]
+		var vals := []
+		for c in cols:
+			var v := 0.0
+			match c:
+				"def_hole":
+					v = s.get("def_hd", 0.0) / maxf(s.get("def_s", 0.0), 0.001)
+				"def_paint":
+					v = 100.0 * s.get("def_paint_s", 0.0) / maxf(s.get("def_s", 0.0), 0.001)
+				"att_hole":
+					v = s.get("att_hd", 0.0) / maxf(s.get("att_s", 0.0), 0.001)
+				"att_paint":
+					v = 100.0 * s.get("att_paint_s", 0.0) / maxf(s.get("att_s", 0.0), 0.001)
+				"def_set":
+					v = s.get("def_set_hd", 0.0) / maxf(s.get("def_set_s", 0.0), 0.001)
+				"att_set":
+					v = s.get("att_set_hd", 0.0) / maxf(s.get("att_set_s", 0.0), 0.001)
+				"def_settled":
+					v = s.get("def_late_hd", 0.0) / maxf(s.get("def_late_s", 0.0), 0.001)
+				"att_settled":
+					v = s.get("att_late_hd", 0.0) / maxf(s.get("att_late_s", 0.0), 0.001)
+				_:
+					v = s.get(c, 0.0) / s.robots
+			vals.append(("%9.1f" % v) if (c.ends_with("hole") or c.ends_with("paint") or c.ends_with("set") or c.ends_with("settled")) \
+					else ("%9.2f" % v))
+		print("  %-24s %s" % ["%s x%d" % [k, int(s.robots / games)], " ".join(vals)])
 
 
 ## The per-side rosters from --orange / --teal (comma lists) or --teams=a:b (3 of each); [] when none is given,
@@ -159,6 +220,11 @@ func _team_roles(opts: Dictionary):
 
 ## Counts what each robot did, from the match's events (and who holds the ball each tick).
 class Tally:
+	const PAINT_R := Match.PAINT_R  # m, flat from the hole: the paint
+	const SET_R := 30.0           # m: the carrier this close to the hole in play counts as set play (the half court)
+	const SETTLED := 5.0          # s: ...and a possession this old (the same team holding it, passes included) as settled
+	var poss_team := -1
+	var poss_since := 0.0
 	var m: Match
 	var per := {}                 # athlete id -> stats
 	var goals := []
@@ -181,8 +247,32 @@ class Tally:
 		per[id][key] = per[id].get(key, 0.0) + n
 
 	func tick(dt: float) -> void:
+		if m.phase != Match.Phase.PLAY:
+			poss_team = -1
 		if m.phase == Match.Phase.PLAY and m.ball.holder != null:
 			_add(m.ball.holder.id, "ball_s", dt)
+			var ht := m.ball.holder.team
+			if ht != poss_team:
+				poss_team = ht
+				poss_since = m.time
+			var settled := m.time - poss_since >= SETTLED
+			for a in m.athletes:
+				var side := Match.attack_side(a.team)
+				var hole := Arena.hole_center(side if a.team == ht else -side)
+				var hd := Vector2(a.pos.x - hole.x, a.pos.z - hole.z).length()
+				var pre := "att_" if a.team == ht else "def_"
+				_add(a.id, pre + "s", dt)
+				_add(a.id, pre + "hd", hd * dt)
+				if hd < PAINT_R:
+					_add(a.id, pre + "paint_s", dt)
+				# Set play: the carrier within SET_R of the hole in play (the half court, not the run up the floor).
+				var chd := Vector2(m.ball.holder.pos.x - hole.x, m.ball.holder.pos.z - hole.z).length()
+				if chd < SET_R:
+					_add(a.id, pre + "set_s", dt)
+					_add(a.id, pre + "set_hd", hd * dt)
+					if settled:
+						_add(a.id, pre + "late_s", dt)
+						_add(a.id, pre + "late_hd", hd * dt)
 
 	func _grabbed(e: Dictionary) -> void:
 		if tip_open:
@@ -226,6 +316,8 @@ class Tally:
 				last_release = {"kind": "dunk", "who": e.who}
 			"goal":
 				goals.append({"team": e.team, "kind": e.kind, "points": e.points, "by": e.by, "t": e.t})
+				if e.kind != "own":
+					_add(e.by, "points", e.points)
 				if first_goal < 0:
 					first_goal = e.team
 				if e.kind == "dunk":
@@ -244,10 +336,13 @@ class Tally:
 				_add(e.who, "tackles")
 			"spin", "dash", "truck":
 				_add(e.who, "moves")
+				_add(e.who, e.type + ("es" if e.type == "dash" else "s"))
 			"ability":
 				_add(e.who, "abilities")
 			"hit":
 				var src := "slam" if e.get("slam", false) else ("truck" if e.get("truck", false) else "tackle")
+				if e.get("swat", false):
+					_add(e.by, "swats")
 				if e.hard:
 					_add(e.by, "blown_given")
 					_add(e.on, "blown_taken")

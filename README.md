@@ -247,6 +247,37 @@ blocks shots, wins anything close to him), the medium the star wing (Kobe / LeBr
 for bigs and too big for guards, no real weakness), the light the point guard (Iverson: fast passes, quick handles
 and hands, range; attacking the rim is a prayer). Any robot can be picked, so a team can be three of one kind.
 
+Bots play positions (`scripts/sim/bot.gd`). Each team's line-up decides them: the biggest robot is the centre, the
+next the wing, the smallest the guard. With three of a kind they go by slot, so one plays each position. The
+position decides where a bot goes and what it looks for. Its robot's own tools (melee move, ability, arm, speed)
+decide how it does it.
+- **Centre** (the heavy's job): on defence it waits up the mound in its own paint, 3.5-4.5 m from the hole on the
+  ball's side, which is where a heavy reaches a dunker. It steps out to a carrier who comes into the paint or winds
+  up close, jumps as a dunker comes in (a medium's dunk is only swatted by a heavy in the air), leans on anyone camped
+  by the hole, and doesn't chase out to the perimeter. On offence it goes up with the play, posts up in their paint
+  once the ball is over halfway (on the ball's side, or round from a defender), and finishes with a quick short shot.
+  With the ball in its own end it hands it to the guard. When a chaser comes at its ball side it trucks, so it can't
+  be stripped.
+- **Wing** (the medium, the slasher): waits in a slot 15 m out on the weak side and cuts at the rim. With the ball,
+  in its range it picks the drive or a long open shot. It dashes past whoever is in the way or closing on the ball,
+  goes round a heavy guarding the rim, and dunks: off the lip, or (the medium) the long JET dunk. That means
+  sprinting straight at the hole, taking off 8-11 m out and firing JET 0.4 s later. With an anchored heavy waiting
+  on its line it mostly shoots or passes instead.
+- **Guard** (the light, the point guard): brings it up and moves it on quickly, a cutting wing or a posted-up centre
+  first. It pulls up from 8 m or more in its range and keeps moving round the arc. A light doesn't drive at an
+  anchored heavy: it shoots or kicks it out. With the ball it boosts away from pressure in the open court.
+- **Defence** for the wing and guard: whichever is nearer the ball (the guard is keener) takes the carrier and goes
+  for the steal or strip. The other sits in the passing lane to the receiver nearest our hole. Up to halfway the
+  on-ball one picks the carrier up in front rather than pressing full court.
+- Kept from before: tip-offs, restarts, loose balls (the nearest two go, the centre keener near a hole), passing to a
+  person who calls for it, flattening whoever closes on a teammate with the ball, and the skill levels.
+
+`tools/selfplay.gd` ends with a by-position block: per robot per game, its average distance from its own hole while
+defending and from theirs while attacking (over the whole possession, in set play with the ball within 30 m, and
+settled, with the possession at least 5 s old), its share of that time in the paint, and passes, shots, dunks,
+points, moves, steals, strips, hits, blocks and swats. A heavy needs about 9-10 s to cross the court and possessions
+last about 4 s, so the centre spends much of a game running between its two jobs.
+
 | Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
 |---------|--------|----------------|-----------|-------|---------------------|---------|
 | Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
@@ -379,7 +410,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   robots and controls, in one table each). `replay.gd`: the replay after a score (its tape, its own robots, ball
   and camera, the slow motion). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
   devices, `scripts/settings.gd` keeps the settings.
-- `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
+- `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats (and
+  each position's numbers, see Robots).
   `tools/dunk_reach.gd`: how far out each robot can take off and still dunk (and when the medium's jet works).
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
   `tools/replay_check.gd`: the replay after a score: the tape, the timing and slow motion, that it starts after a
