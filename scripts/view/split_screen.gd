@@ -3,7 +3,8 @@ extends CanvasLayer
 ## Who sees what during a match. Nobody playing (bots only): the broadcast camera (CameraRig) full screen, as on the
 ## join screen. One person: their PlayerCam full screen. More: the screen is cut into cells, one SubViewport each,
 ## all rendering the main scene's World3D (nothing is duplicated): 2 = top / bottom, 3-4 = 2x2, 5-6 = 3x2. A cell
-## nobody has shows the broadcast camera. Each person's view gets a plain CrossHair over it. Hud (a higher CanvasLayer)
+## nobody has shows the broadcast camera. Each person's view gets a plain CrossHair over it (with their throw's power
+## and their stamina, sized by their role's tank, under it). Hud (a higher CanvasLayer)
 ## draws score, clock, banners and cards once over the whole screen.
 ##
 ## Contract with Game: setup(m, players, broadcast) when a match starts (players: [{id, tag}] in cell order),
@@ -176,7 +177,9 @@ func update(m: Match, alpha: float, dt: float) -> void:
 			var a: Athlete = m.athletes[cell.id]
 			(cell.cam as PlayerCam).follow(a, alpha, dt)
 			if cell.hair != null:
-				(cell.hair as CrossHair).set_power(Match.throw_power(a) if a.charge >= 0.0 and a.has_ball else -1.0)
+				var hair := cell.hair as CrossHair
+				hair.set_power(Match.throw_power(a) if a.charge >= 0.0 and a.has_ball else -1.0)
+				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
 			cam.global_transform = broadcast.global_transform
