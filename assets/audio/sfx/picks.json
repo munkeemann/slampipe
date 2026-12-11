@@ -1,0 +1,128 @@
+{
+ "ball_floor": [
+  7,
+  4
+ ],
+ "ball_glass": [
+  2,
+  3
+ ],
+ "ball_ramp": [
+  3,
+  2
+ ],
+ "banner": [
+  3
+ ],
+ "blowup": [
+  2
+ ],
+ "boost": [
+  1
+ ],
+ "bump": [
+  5,
+  6
+ ],
+ "buzzer": [
+  3
+ ],
+ "call": [
+  2
+ ],
+ "catch": [
+  4,
+  3
+ ],
+ "charge": [
+  1
+ ],
+ "dash": [
+  6
+ ],
+ "dunk": [
+  1
+ ],
+ "fake": [
+  1
+ ],
+ "goal": [
+  2
+ ],
+ "jet": [
+  3
+ ],
+ "jump": [
+  4,
+  7
+ ],
+ "land": [
+  4,
+  8,
+  9
+ ],
+ "launch": [
+  3
+ ],
+ "pickup": [
+  2,
+  1
+ ],
+ "reassemble": [
+  3
+ ],
+ "rim": [
+  2,
+  3
+ ],
+ "shockwave": [
+  2
+ ],
+ "shot": [
+  3
+ ],
+ "skrrt": [
+  1,
+  2,
+  3
+ ],
+ "slam": [
+  2
+ ],
+ "spin": [
+  1
+ ],
+ "step": [
+  8
+ ],
+ "swipe": [
+  8,
+  4
+ ],
+ "swish": [
+  1
+ ],
+ "tackle": [
+  3,
+  1
+ ],
+ "throw": [
+  5,
+  8
+ ],
+ "truck": [
+  2
+ ],
+ "ui_accept": [
+  2
+ ],
+ "ui_back": [
+  3
+ ],
+ "ui_move": [
+  0
+ ],
+ "whistle": [
+  1
+ ]
+}
