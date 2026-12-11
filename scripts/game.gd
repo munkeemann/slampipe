@@ -503,6 +503,9 @@ func _on_event(e: Dictionary) -> void:
 			hud.toast("PICKED OFF!", Hud.team_color(m.athletes[e.who].team))
 		"block":
 			hud.toast("BLOCKED!", Hud.team_color(m.athletes[e.who].team))
+		"call":
+			if tags.has(e.who) and m.ball.holder != null and m.ball.holder.team == m.athletes[e.who].team:
+				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
 		"juked":
 			if tags.has(e.who) or tags.has(e.by):
 				hud.toast("JUKED!", Hud.team_color(m.athletes[e.who].team), 0.6)
