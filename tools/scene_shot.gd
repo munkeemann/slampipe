@@ -19,6 +19,10 @@ extends SceneTree
 ## with --cam=player: from behind). spin: the light mid-spin past a defender. strip: a medium's shoulder just after it
 ## knocks the ball out of a carrier's hand. truck: the heavy trucking, just before he runs into a light. steal: a light's swipe taking
 ## the ball. dash: the medium mid-dash.
+## replay: the replay after a goal (scripts/view/replay.gd), from its own camera: the bots play, every tick goes on
+## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
+## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
+## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash"]
@@ -282,6 +286,14 @@ func _init() -> void:
 	await process_frame
 	var shot: String = flags.shot
 	var after := float(flags.after)
+	var rp: Replay = null
+	var rp_goal := {}
+	var rp_wait := -1
+	var rp_n := 0
+	if shot == "replay":
+		rp = Replay.new()
+		world.add_child(rp)
+		rp.begin({1: "P1"})
 	var found := -1.0
 	var focus := Vector3.ZERO
 	var ticks := 0
@@ -308,7 +320,23 @@ func _init() -> void:
 		if pc != null:
 			pc.auto_look(m.athletes[who], DT)
 			pc.follow(m.athletes[who], 1.0, DT)
-		for e in m.take_events():
+		var evs := m.take_events()
+		if rp != null:
+			rp.record(m, evs, ballv.spin_quat())
+			if rp_wait > 0:
+				rp_wait -= 1
+				if rp_wait == 0:
+					found = m.time
+					focus = m.ball.pos
+					break
+			for e in evs:
+				if e.type == "goal" and rp_wait < 0 and found < 0.0 and (flags.get("kind", "any") in ["any", e.kind]):
+					rp_n += 1
+					if rp_n >= int(flags.get("goal", "1")):
+						rp_goal = e
+						rp_wait = ceili(Replay.DELAY / DT - 0.001)
+			continue
+		for e in evs:
 			if e.type == "kickoff" and pc != null:
 				pc.reset_behind(m.athletes[who])
 			if shot == "tipoff" and e.type == "tipoff_drop" and found < 0.0:
@@ -342,7 +370,25 @@ func _init() -> void:
 	var cam_pos := cam.global_position
 	var cam_look := cam.focus
 	var fov := cam.fov
-	if pc != null:
+	if rp != null:
+		# The game hides the live robots and ball and plays the tape on the replay's own views and camera.
+		for v in views:
+			v.visible = false
+		ballv.visible = false
+		rp.start(rp_goal)
+		var tau := float(flags.get("tau", "-2.2"))
+		var n := 0
+		while rp.tau() < tau - 1e-6 and not rp.over() and n < 60 * 30:
+			rp.advance(DT)
+			n += 1
+		cam_pos = rp.cam.global_position
+		cam_look = cam_pos - rp.cam.global_basis.z * 10.0
+		fov = rp.cam.fov
+		var g := rp_goal
+		print("REPLAY of the %s by athlete %d (%s) at %.2f s: %.2f s from the ball going in, %.2fx, %.2f s into the replay, camera %s fov %.1f, %.1f m from the hole" % [
+				g.kind, g.by, Match.team_name(g.team), float(rp.times().goal), rp.tau(), rp.speed(), n * DT, cam_pos.snapped(Vector3.ONE * 0.01),
+				fov, cam_pos.distance_to(Arena.hole_center(Match.attack_side(g.team)))])
+	elif pc != null:
 		cam_pos = pc.global_position
 		cam_look = cam_pos - pc.global_basis.z * 10.0   # the view; the aim is reticle_frac up the picture
 		fov = pc.fov
@@ -434,6 +480,8 @@ func _init() -> void:
 	var state := GLTFState.new()
 	var err := doc.append_from_scene(world, state)
 	var name := "%s_%s" % [shot, flags.cam]
+	if rp != null:
+		name = "replay_%s" % flags.get("name", "t%+.1f" % float(flags.get("tau", "-2.2")))
 	var path := out.path_join(name + ".glb")
 	if err == OK:
 		err = doc.write_to_filesystem(state, path)

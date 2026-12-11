@@ -21,6 +21,13 @@ extends Node3D
 ##                           --quit-after=SECONDS   (smoke tests)
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ## Tools can set fake_humans before adding the node, turn off its processing and call step_tick / step_frame.
+##
+## Replays (scripts/view/replay.gd): every tick of a match (not practice) goes on Replay's tape. Replay.DELAY after a
+## goal, with the Replays setting on, the match stops where it is and the replay plays full screen on its own camera
+## (the split views, the live robots and the ball are hidden, untouched, and the HUD's banners held); A, Space, Enter
+## or a click skips it. Then the screen is put back exactly as it was and play goes on from the same tick: the rest of
+## the GOAL wait, then the restart (or the final score). While it plays the match isn't stepped, its clock doesn't
+## run, bots and audio get nothing and the live cameras don't move, so a match plays out the same with or without.
 
 enum Mode { LOBBY, MATCH, PAUSE, OVER, MENU }   # PlayLog.MODES names them, in this order
 
@@ -56,6 +63,13 @@ var sandbox: Sandbox = null     # practice alone (scripts/sandbox.gd), while one
 var _swallow := false          # a menu button was just used: drop the next tick's presses (the same Enter / Space / A)
 var _practice_setup := {"foes": 0, "spot": 0}   # what the next practice starts with (start_practice)
 var _card_shown := false       # the controls card was shown at a kickoff already (once per launch)
+var replay: Replay              # the replay after a score: its tape, views and camera (scripts/view/replay.gd)
+var replays_shown := 0          # for tools
+var _replay_wait := -1          # ticks of play left until a replay starts (-1: none due)
+var _replay_goal := {}          # the goal it's for
+var _replay_skip := false       # a click asked to skip it (the next tick ends it)
+var _replay_saved := {}         # what the replay changed on screen, to put back
+var fixed_alpha := -1.0         # tools stepping by hand: draw at this interpolation fraction, not the engine's
 
 
 func _ready() -> void:
@@ -69,6 +83,9 @@ func _ready() -> void:
 	ball_view = BallView.new()
 	ball_view.visible = false
 	add_child(ball_view)
+	replay = Replay.new()
+	replay.name = "Replay"
+	add_child(replay)
 	split = SplitScreen.new()
 	add_child(split)
 	hud = Hud.new()
@@ -83,6 +100,7 @@ func _ready() -> void:
 	add_child(play_log)
 	audio.game = self
 	add_child(audio)
+	replay.sound.connect(audio.replay_event)
 	apply_settings()
 	Settings.apply_display()
 	var args := OS.get_cmdline_user_args()
@@ -260,6 +278,9 @@ func _enter_lobby() -> void:
 func _leave_match() -> void:
 	if sandbox != null:
 		joined.clear()   # the practice player isn't waiting on the join screen
+	_end_replay(true)
+	replay.begin({})
+	_replay_wait = -1
 	_end_sandbox()
 	m = null
 	for rv in robot_views:
@@ -434,6 +455,8 @@ func _input(event: InputEvent) -> void:
 		if mode == Mode.MATCH and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			(controls["kb1"] as Controls).add_mouse((event as InputEventMouseMotion).screen_relative)
 	elif event is InputEventMouseButton and event.pressed:
+		if mode == Mode.MATCH and replay.active():
+			_replay_skip = true   # a click skips the replay (the next tick)
 		if mode == Mode.MATCH and _kb_playing() and _mouse_hold:
 			_mouse_hold = false
 			_update_mouse()
@@ -467,6 +490,8 @@ func _end_sandbox() -> void:
 
 
 func _start_match(practice: bool = false) -> void:
+	_end_replay(true)
+	_replay_wait = -1
 	_end_sandbox()
 	m = Match.new(seed_n)
 	seed_n += 1
@@ -484,6 +509,7 @@ func _start_match(practice: bool = false) -> void:
 			a.human = true
 			humans[a.id] = j.device
 	players.sort_custom(func(x, y): return int(x.tag.substr(1)) < int(y.tag.substr(1)))
+	replay.begin(tags)
 	bots.clear()
 	for a in m.athletes:
 		if not humans.has(a.id):
@@ -591,6 +617,13 @@ func step_tick(dt: float) -> void:
 		Mode.LOBBY:
 			_lobby_input(presses)
 		Mode.MATCH:
+			if replay.active():
+				if _replay_tick(presses):
+					return
+			elif _replay_wait == 0:
+				_start_replay()
+				if replay.active():
+					return
 			for dev in presses:
 				# In the sandbox a gamepad's Back hands the ball back instead (Start still pauses).
 				if "start" in presses[dev] or ("back" in presses[dev] and (sandbox == null or dev == "kb1")):
@@ -649,12 +682,15 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 		sandbox.before_step(dt, presses)
 	play_log.before_step(self)
 	m.step(dt)
-	for e in m.take_events():
+	var evs := m.take_events()
+	for e in evs:
 		play_log.event(e)
 		audio.event(e)
 		_on_event(e)
 		if sandbox != null:
 			sandbox.on_event(e)
+	if sandbox == null:
+		_tape(dt, evs)
 	play_log.after_step(self)
 	audio.tick(dt)
 	if sandbox != null:
@@ -670,6 +706,107 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 				Color.WHITE if w < 0 else Hud.team_color(w))
 		menus.show_screen("over")
 		_update_mouse()
+
+# --- the replay after a score ---
+
+## After every match step: the tick goes on the replay's tape; a goal starts the count to its replay.
+func _tape(dt: float, evs: Array[Dictionary]) -> void:
+	replay.record(m, evs, ball_view.spin_quat())
+	if _replay_wait > 0:
+		_replay_wait -= 1
+	for e in evs:
+		if e.type == "goal" and bool(Settings.val("replays")):
+			_replay_goal = e
+			_replay_wait = maxi(1, ceili(Replay.DELAY / dt - 0.001))
+
+
+func in_replay() -> bool:
+	return replay.active()
+
+
+## The replay takes the screen: its camera full screen, the live views hidden as they are (not stepped, not moved).
+func _start_replay() -> void:
+	_replay_wait = -1
+	_replay_skip = false
+	if not replay.start(_replay_goal):
+		return
+	var vp := get_viewport()
+	var s := {"robots": [], "ball": ball_view.visible, "split": split.visible, "no3d": vp.disable_3d,
+			"cam": vp.get_camera_3d(), "vps": []}
+	for rv in robot_views:
+		s.robots.append(rv.visible)
+		rv.visible = false
+	ball_view.visible = false
+	for c in split.cells():
+		var sv: SubViewport = c.vp
+		if sv != null:
+			s.vps.append([sv, sv.render_target_update_mode])
+			sv.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	split.visible = false
+	vp.disable_3d = false
+	replay.cam.make_current()
+	_replay_saved = s
+	var g := _replay_goal
+	var team: int = g.get("team", 0)
+	var how := "DUNK" if g.get("kind", "") == "dunk" else ("OWN GOAL" if g.get("kind", "") == "own" else "IN")
+	var by: int = g.get("by", -1)
+	var cap := "+%d %s  -  %s" % [g.get("points", 0), Match.team_name(team), how]
+	if by >= 0 and g.get("kind", "") != "own":
+		cap += " BY %s" % _who(by)
+	hud.show_replay(true, cap, Hud.team_color(team))
+	audio.replay(true)
+	replays_shown += 1
+	play_log.ui({"do": "replay", "goal_t": g.get("t", 0.0)})
+
+
+## While the replay plays, one tick: skip (A / Space / Enter, or a click) or pause (Esc / Start), or its end. True
+## when the tick is spent on it (the match isn't stepped); false when it just ended and this tick plays on.
+func _replay_tick(presses: Dictionary) -> bool:
+	var skip := _replay_skip
+	_replay_skip = false
+	for dev in presses:
+		var p: Array = presses[dev]
+		var real: bool = dev == "kb1" or String(dev).begins_with("pad")
+		if not real:
+			continue
+		if "join" in p or (dev == "kb1" and "start" in p):
+			skip = true
+		elif "start" in p or "back" in p:
+			pause()
+			return true
+	if skip:
+		_end_replay(true)
+		return true   # the press that skipped it is spent
+	if replay.over():
+		_end_replay(false)
+		return false
+	return true
+
+
+## Back to the match: everything the replay hid or took over, exactly as it was.
+func _end_replay(skipped: bool) -> void:
+	if not replay.active():
+		return
+	var s := _replay_saved
+	var vp := get_viewport()
+	var robots: Array = s.get("robots", [])
+	for i in mini(robots.size(), robot_views.size()):
+		robot_views[i].visible = robots[i]
+	ball_view.visible = s.get("ball", ball_view.visible)
+	for pair in s.get("vps", []):
+		if is_instance_valid(pair[0]):
+			(pair[0] as SubViewport).render_target_update_mode = pair[1]
+	split.visible = s.get("split", true)
+	vp.disable_3d = s.get("no3d", vp.disable_3d)
+	var c: Camera3D = s.get("cam")
+	if c != null and is_instance_valid(c) and c.is_inside_tree():
+		c.make_current()
+	replay.finish()
+	hud.show_replay(false)
+	audio.replay(false)
+	_replay_saved = {}
+	play_log.ui({"do": "replay_end", "skipped": skipped})
+
 
 func _who(id: int) -> String:
 	if id < 0:
@@ -729,8 +866,9 @@ func _on_event(e: Dictionary) -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	if _quit_after > 0.0 and _t > _quit_after:
-		print("smoke: ran %.1f s, mode %s, score %s, views %d%s" % [_t, Mode.keys()[mode], str(m.score) if m != null else "-",
-				split.cams.size(), ("; " + sandbox.summary()) if sandbox != null else ""])
+		print("smoke: ran %.1f s, mode %s, score %s, views %d, replays %d%s" % [_t, Mode.keys()[mode],
+				str(m.score) if m != null else "-", split.cams.size(), replays_shown,
+				("; " + sandbox.summary()) if sandbox != null else ""])
 		get_tree().quit()
 		return
 	step_frame(dt)
@@ -742,7 +880,13 @@ func step_frame(dt: float) -> void:
 	if m == null:
 		cam.drift(_t)
 		return
-	var alpha := Engine.get_physics_interpolation_fraction()
+	if replay.active():
+		# The replay plays (held while paused); the live views stay exactly where they were.
+		replay.advance(dt if mode == Mode.MATCH else 0.0)
+		(controls["kb1"] as Controls).reset_look()
+		hud.update_match(m)
+		return
+	var alpha := Engine.get_physics_interpolation_fraction() if fixed_alpha < 0.0 else fixed_alpha
 	if mode == Mode.PAUSE:
 		alpha = 1.0
 	for i in robot_views.size():

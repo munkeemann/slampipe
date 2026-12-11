@@ -16,7 +16,7 @@ const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
 const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over"]
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
 		["pad_sens", "Gamepad look sensitivity"], ["invert_y", "Invert look up / down"], ["hints", "Help hints"],
-		["bot_skill", "Bot skill"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"]]
+		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"]]
 
 var game: Node                 # scripts/game.gd
 var screen := ""               # the one showing ("": none, the match is on)
@@ -526,10 +526,11 @@ func update_lobby(rows: Array, skill_i: int, pads: int) -> void:
 
 func _build_settings() -> void:
 	var v := _screen("settings", 0.7)
-	var inner := UiTheme.vbox(8)
+	var inner := UiTheme.vbox(6)
 	inner.add_child(_title("SETTINGS"))
 	for it in SETTING_ROWS:
 		var o := UiOption.new(it[1], it[0], 700)
+		o.custom_minimum_size.y = 48   # ten rows and the buttons fit over the footer on a 16:9 screen
 		o.set_meta("id", "set_" + it[0])
 		o.stepped.connect(_setting_step.bind(it[0]))
 		inner.add_child(o)

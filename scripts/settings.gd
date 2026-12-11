@@ -22,6 +22,7 @@ const SPEC := {
 	"invert_y": {"section": "controls", "def": false},
 	"hints": {"section": "game", "def": true},
 	"bot_skill": {"section": "game", "def": 1, "lo": 0, "hi": 2, "step": 1},
+	"replays": {"section": "game", "def": true},
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 }
