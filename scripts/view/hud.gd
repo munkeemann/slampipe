@@ -1,94 +1,53 @@
 class_name Hud
 extends CanvasLayer
-## Everything drawn flat on screen, once over the whole window (above the split-screen views and their crosshairs):
-## the join screen, score and clock, banners for goals and big moments, a card per person with stamina and ability
-## readiness, the controls sheet, pause and the final score.
+## What's drawn flat over the match, once over the whole window (above the split-screen views and their crosshairs):
+## the score and clock, banners for goals and big moments, toasts, and in practice its panel, key strip and the word
+## after each throw. Also the controls card when it's shown over play (the first kickoff, F1). Each person's own
+## bits (crosshair, power, stamina, ability, tag) are CrossHair's, on their own view. The menus are Menus'.
+## The look is UiTheme's; the words about robots and controls are UiText's.
 
-const ORANGE := Color(1.0, 0.48, 0.1)
-const TEAL := Color(0.1, 0.78, 0.78)
-const ROLE_TEXT := {
-	"crusher": "CRUSHER  heavy: slow, hard to knock down, tackles hit everyone round you  -  SLAM: ground pound",
-	"dasher": "DASHER  medium: the longest throw, shoots from far out  -  BOOST: rocket burst of speed",
-	"hopper": "HOPPER  light: fastest, longest sprint, easy to knock down  -  JET: thrust in mid-air, once per jump",
-}
-const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
-THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk; without the ball: call for it)      TACKLE  E / X or RB  (with the ball: juke)
-ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
-Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
-Power fills, then empties: let go any time; hold to the bottom to fake (you keep it).  Running and jumping add to a throw.
-Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
-const SANDBOX_HELP := """SANDBOX   BALL BACK  R / Back      ROBOT  1 heavy  2 medium  3 light / d-pad left right      SPOT  T / d-pad up
-OPPONENTS (none, dummies, bots)  B / d-pad down      GUIDES (arc while Q is held, reach line, trail)  G / pad B      LEAVE  Esc / Start, then Backspace / Back
-The reach line is standing still: a run-up at the hole reaches further (the arc shows it)."""
+const ORANGE := UiTheme.ORANGE
+const TEAL := UiTheme.TEAL
+const CARD_SECS := 9.0        # how long the controls card stays at the first kickoff
+const CARD_BOTTOM := -84.0    # the card's bottom edge: above practice's key strip and the ability name
 
+var _root: Control
 var _match_ui: Control
-var _orange: Label
-var _teal: Label
+var _score_o: Label
+var _score_t: Label
 var _clock: Label
 var _banner: Label
 var _banner_t := 0.0
 var _toast: Label
 var _toast_t := 0.0
-var _cards: HBoxContainer
-var _card_nodes := {}
-var _help: Label
-var _lobby: Control
-var _lobby_rows: Array[Label] = []
-var _lobby_info: Label
-var _pause: Control
-var _end: Control
-var _end_label: Label
+var _card: ControlsCard
+var _card_t := -1.0           # > 0: the card goes by itself after this long; -1: it stays until F1
+var _hints := true
 
 
 static func team_color(team: int) -> Color:
-	return ORANGE if team == 0 else TEAL
+	return UiTheme.team(team)
 
 
 func _ready() -> void:
-	var root := Control.new()
-	root.set_anchors_preset(Control.PRESET_FULL_RECT)
-	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(root)
-	_build_match(root)
-	_build_lobby(root)
-	_pause = _overlay(root, "PAUSED\n\nStart / Esc: resume      Back / Backspace: back to the join screen")
-	var end_box := _overlay(root, "")
-	_end = end_box
-	_end_label = end_box.get_child(0).get_child(0)
-	_help = _label(HELP, 18, Color(0.9, 0.95, 1.0))
-	_help.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_help.position = Vector2(-680, -250)
-	_help.size = Vector2(1360, 140)
-	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	root.add_child(_help)
+	layer = 1
+	_root = Control.new()
+	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.theme = UiTheme.make()
+	add_child(_root)
+	_build_match(_root)
 	_build_sandbox(_match_ui)
-	show_mode("lobby")
-
-
-func _label(text: String, size: int, color: Color = Color.WHITE, outline: int = 8) -> Label:
-	var l := Label.new()
-	l.text = text
-	l.add_theme_font_size_override("font_size", size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_constant_override("outline_size", outline)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return l
-
-
-func _overlay(root: Control, text: String) -> Control:
-	var dim := ColorRect.new()
-	dim.color = Color(0, 0, 0, 0.55)
-	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var center := CenterContainer.new()
-	center.set_anchors_preset(Control.PRESET_FULL_RECT)
-	dim.add_child(center)
-	var l := _label(text, 40)
-	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	center.add_child(l)
-	root.add_child(dim)
-	return dim
+	_card = ControlsCard.new(true)
+	_card.theme_type_variation = "HudPanel"
+	_card.foot.text = "F1 closes"
+	_card.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_card.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_card.visible = false
+	_match_ui.add_child(_card)
+	_recentre(_card, CARD_BOTTOM)
+	show_mode("menu")
 
 
 func _build_match(root: Control) -> void:
@@ -96,157 +55,107 @@ func _build_match(root: Control) -> void:
 	_match_ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_match_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_match_ui)
-	var top := HBoxContainer.new()
+	# Score and clock: one small panel at the top, each team's name and score in its colour.
+	var top := PanelContainer.new()
+	top.theme_type_variation = "HudPanel"
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	top.position = Vector2(-330, 14)
-	top.size = Vector2(660, 70)
-	top.alignment = BoxContainer.ALIGNMENT_CENTER
-	top.add_theme_constant_override("separation", 28)
+	top.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	top.offset_top = 10
 	_match_ui.add_child(top)
-	_orange = _label("ORANGE  0", 44, ORANGE)
-	_clock = _label("3:00", 44)
-	_teal = _label("0  TEAL", 44, TEAL)
-	top.add_child(_orange)
-	top.add_child(_clock)
-	top.add_child(_teal)
-	_banner = _label("", 84)
-	_banner.set_anchors_preset(Control.PRESET_CENTER)
-	_banner.position = Vector2(-600, -170)
-	_banner.size = Vector2(1200, 110)
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_match_ui.add_child(_banner)
-	_toast = _label("", 40)
-	_toast.set_anchors_preset(Control.PRESET_CENTER)
-	_toast.position = Vector2(-400, -60)
-	_toast.size = Vector2(800, 60)
-	_toast.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_match_ui.add_child(_toast)
-	_cards = HBoxContainer.new()
-	_cards.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_cards.position = Vector2(-600, -96)
-	_cards.size = Vector2(1200, 84)
-	_cards.alignment = BoxContainer.ALIGNMENT_CENTER
-	_cards.add_theme_constant_override("separation", 18)
-	_match_ui.add_child(_cards)
+	var row := UiTheme.hbox(18)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_child(row)
+	var on := UiTheme.label("ORANGE", "", ORANGE)
+	on.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(on)
+	_score_o = _number("0", ORANGE, 56)
+	row.add_child(_score_o)
+	_clock = _number("3:00", UiTheme.TEXT, 150)
+	row.add_child(_clock)
+	_score_t = _number("0", TEAL, 56)
+	row.add_child(_score_t)
+	var tn := UiTheme.label("TEAL", "", TEAL)
+	tn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tn)
+	_banner = _centre_label(UiTheme.F_BANNER, -182, 100, 1400)
+	_toast = _centre_label(UiTheme.F_TOAST, -80, 52, 900)
 
 
-func _build_lobby(root: Control) -> void:
-	_lobby = ColorRect.new()
-	(_lobby as ColorRect).color = Color(0.02, 0.03, 0.07, 0.72)
-	_lobby.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_lobby.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(_lobby)
-	var v := VBoxContainer.new()
-	v.set_anchors_preset(Control.PRESET_FULL_RECT)
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 14)
-	_lobby.add_child(v)
-	var title := _label("SLAMPIPE", 110, Color(1.0, 0.85, 0.35), 14)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(title)
-	var sub := _label("3v3 robot ramp-ball  -  throw it in for 2, launch off the ramp and dunk for 3", 26, Color(0.8, 0.85, 0.95))
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(sub)
-	var cols := HBoxContainer.new()
-	cols.alignment = BoxContainer.ALIGNMENT_CENTER
-	cols.add_theme_constant_override("separation", 60)
-	v.add_child(cols)
-	for team in 2:
-		var col := VBoxContainer.new()
-		col.custom_minimum_size = Vector2(620, 0)
-		col.add_theme_constant_override("separation", 10)
-		cols.add_child(col)
-		var head := _label("ORANGE" if team == 0 else "TEAL", 48, team_color(team))
-		head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		col.add_child(head)
-		for slot in 3:
-			var row := _label("", 26)
-			col.add_child(row)
-			_lobby_rows.append(row)
-	_lobby_info = _label("", 24, Color(0.85, 0.9, 1.0))
-	_lobby_info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	v.add_child(_lobby_info)
+func _number(text: String, color: Color, width: int) -> Label:
+	var l := UiTheme.label(text, "", color)
+	l.add_theme_font_size_override("font_size", UiTheme.F_SCORE)
+	l.custom_minimum_size.x = width
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	return l
 
 
-## mode: "lobby", "match", "pause", "over"
+## An outlined line of text across the middle of the screen, `dy` from the centre.
+func _centre_label(font: int, dy: float, h: float, w: float) -> Label:
+	var l := UiTheme.over("", font)
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.offset_left = -w * 0.5
+	l.offset_right = w * 0.5
+	l.offset_top = dy
+	l.offset_bottom = dy + h
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.clip_text = true
+	_match_ui.add_child(l)
+	return l
+
+
+## mode: "menu", "lobby", "match", "pause", "over"
 func show_mode(mode: String) -> void:
-	_lobby.visible = mode == "lobby"
-	_match_ui.visible = mode != "lobby"
-	_pause.visible = mode == "pause"
-	_end.visible = mode == "over"
-	_help.visible = mode == "lobby" or _help_on
-	if mode == "lobby":
-		_help.visible = true
-	_sb.visible = sandbox_on and mode != "lobby"
+	_match_ui.visible = mode in ["match", "pause", "over"]
+	_sb.visible = sandbox_on
+	_strip.visible = sandbox_on and _hints
 
 
-var _help_on := true
+# --- the controls card over play ---
+
+## Shows the card; secs > 0: it goes by itself after that long (the first kickoff).
+func show_card(secs: float = -1.0) -> void:
+	_card.visible = true
+	_card.modulate.a = 1.0
+	_card_t = secs
+	_card.foot.text = "F1 closes"
 
 
-func toggle_help() -> void:
-	_help_on = not _help_on
-	_help.visible = _help_on or _lobby.visible
+func hide_card() -> void:
+	_card.visible = false
+	_card_t = -1.0
 
 
-func set_help(on: bool) -> void:
-	_help_on = on
-	_help.visible = on or _lobby.visible
+## F1.
+func toggle_card() -> void:
+	if _card.visible:
+		hide_card()
+	else:
+		show_card()
 
 
-## rows: six dictionaries in team-then-slot order {role, tag, device}; tag "" for a bot.
-func update_lobby(rows: Array, info: String) -> void:
-	for i in rows.size():
-		var r: Dictionary = rows[i]
-		var who := "bot" if r.tag == "" else "%s  (%s)" % [r.tag, r.device]
-		_lobby_rows[i].text = "%s\n      %s" % [ROLE_TEXT[r.role], who]
-		_lobby_rows[i].add_theme_color_override("font_color", Color.WHITE if r.tag != "" else Color(0.6, 0.65, 0.75))
-	_lobby_info.text = info
+func card_visible() -> bool:
+	return _card.visible
 
 
-func setup_cards(m: Match, tags: Dictionary) -> void:
-	for c in _cards.get_children():
-		c.queue_free()
-	_card_nodes.clear()
-	for a in m.athletes:
-		if not tags.has(a.id):
-			continue
-		var box := VBoxContainer.new()
-		box.custom_minimum_size = Vector2(190, 0)
-		var name_l := _label("%s %s" % [tags[a.id], a.role.to_upper()], 22, team_color(a.team))
-		box.add_child(name_l)
-		var stam := ProgressBar.new()
-		stam.show_percentage = false
-		stam.custom_minimum_size = Vector2(180, 10)
-		stam.max_value = 1.0
-		stam.modulate = Color(0.6, 1.0, 0.6)
-		box.add_child(stam)
-		var abil := _label("", 18)
-		box.add_child(abil)
-		_cards.add_child(box)
-		_card_nodes[a.id] = [stam, abil]
+## The help hints setting: practice's key strip (the controls card is F1's either way).
+func set_hints(on: bool) -> void:
+	_hints = on
+	_strip.visible = sandbox_on and on
 
 
 func update_match(m: Match) -> void:
-	_orange.text = "ORANGE  %d" % m.score[0]
-	_teal.text = "%d  TEAL" % m.score[1]
+	_score_o.text = str(m.score[0])
+	_score_t.text = str(m.score[1])
 	if sandbox_on:
-		_clock.text = "SANDBOX"
+		_clock.text = "PRACTICE"
 	elif m.overtime:
 		_clock.text = "OVERTIME"
 	else:
 		var t := ceili(m.clock)
 		_clock.text = "%d:%02d" % [t / 60, t % 60]
-	for id in _card_nodes:
-		var a: Athlete = m.athletes[id]
-		var nodes: Array = _card_nodes[id]
-		(nodes[0] as ProgressBar).value = a.stamina
-		var ab := nodes[1] as Label
-		if a.ability_cd <= 0.0:
-			ab.text = "%s ready" % a.ability.to_upper()
-			ab.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
-		else:
-			ab.text = "%s %.0fs" % [a.ability.to_upper(), ceilf(a.ability_cd)]
-			ab.add_theme_color_override("font_color", Color(0.6, 0.6, 0.65))
+	_clock.add_theme_font_size_override("font_size", UiTheme.F_SCORE if _clock.text.length() <= 5 else 26)
 
 
 func banner(text: String, color: Color, secs: float = 2.0) -> void:
@@ -261,11 +170,6 @@ func toast(text: String, color: Color = Color.WHITE, secs: float = 0.9) -> void:
 	_toast_t = secs
 
 
-func show_end(text: String, color: Color) -> void:
-	_end_label.text = text
-	_end_label.add_theme_color_override("font_color", color)
-
-
 func _process(dt: float) -> void:
 	_banner_t -= dt
 	_toast_t -= dt
@@ -273,55 +177,142 @@ func _process(dt: float) -> void:
 	_toast.modulate.a = clampf(_toast_t * 3.0, 0.0, 1.0)
 	_sb_word_t -= dt
 	_sb_word_box.modulate.a = clampf(_sb_word_t * 1.5, 0.0, 1.0)
+	if _card.visible and _card_t > 0.0:
+		_card_t -= dt
+		_card.modulate.a = clampf(_card_t * 1.5, 0.0, 1.0)
+		if _card_t <= 0.0:
+			hide_card()
 
 
-# --- sandbox (scripts/sandbox.gd) ---
-# A panel top left (what's set up, the tally), a word under the crosshair after each throw, and the sandbox keys under
-# the controls sheet (F1 hides both).
+## For tools: what the match HUD says now.
+func match_state() -> Dictionary:
+	return {"visible": _match_ui.visible, "orange": _score_o.text, "teal": _score_t.text, "clock": _clock.text,
+			"banner": _banner.text, "banner_t": _banner_t, "toast": _toast.text, "toast_t": _toast_t,
+			"card": _card.visible, "card_t": _card_t}
+
+
+# --- practice (scripts/sandbox.gd) ---
+# A panel top left (which robot, what's set up, the tally), a word under the crosshair after each throw, and a strip
+# of practice's own keys along the bottom (the help hints setting hides it).
 
 var sandbox_on := false
-var _sb: Label
+var _sb: PanelContainer
+var _sb_text: Label
+var _sb_chips := {}            # role -> {panel, label}
+var _sb_role := ""
 var _sb_word_box: VBoxContainer
 var _sb_word: Label
 var _sb_detail: Label
 var _sb_word_t := 0.0
+var _strip: PanelContainer
+var _strip_row: HBoxContainer
+var _strip_pad := false
 
 
 func _build_sandbox(parent: Control) -> void:
-	_sb = _label("", 24, Color(0.92, 0.95, 1.0))
-	_sb.position = Vector2(24, 18)
-	_sb.size = Vector2(560, 150)
+	_sb = PanelContainer.new()
+	_sb.theme_type_variation = "HudPanel"
+	_sb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sb.position = Vector2(16, 10)
 	_sb.visible = false
 	parent.add_child(_sb)
-	_sb_word_box = VBoxContainer.new()
+	var v := UiTheme.vbox(6)
+	_sb.add_child(v)
+	var chips := UiTheme.hbox(6)
+	chips.add_child(UiTheme.label("PRACTICE", "Head"))
+	for i in UiText.ROLE_ORDER.size():
+		var role: String = UiText.ROLE_ORDER[i]
+		var p := PanelContainer.new()
+		p.theme_type_variation = "Keycap"
+		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var l := UiTheme.label("%d  %s" % [i + 1, UiText.robot(role).name], "Cap")
+		p.add_child(l)
+		chips.add_child(p)
+		_sb_chips[role] = {"panel": p, "label": l}
+	v.add_child(chips)
+	_sb_text = UiTheme.label("")
+	v.add_child(_sb_text)
+	_sb_word_box = UiTheme.vbox(0)
 	_sb_word_box.set_anchors_preset(Control.PRESET_CENTER)
-	_sb_word_box.position = Vector2(-450, 70)
-	_sb_word_box.size = Vector2(900, 110)
-	_sb_word_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_sb_word_box.add_theme_constant_override("separation", 0)
+	_sb_word_box.offset_left = -450
+	_sb_word_box.offset_right = 450
+	_sb_word_box.offset_top = 70
+	_sb_word_box.offset_bottom = 180
 	_sb_word_box.modulate.a = 0.0
 	parent.add_child(_sb_word_box)
-	_sb_word = _label("", 54)
+	_sb_word = UiTheme.over("", 54)
 	_sb_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sb_word_box.add_child(_sb_word)
-	_sb_detail = _label("", 24, Color(0.92, 0.95, 1.0), 6)
+	_sb_detail = UiTheme.over("", 24, Color(0.92, 0.95, 1.0))
 	_sb_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_sb_word_box.add_child(_sb_detail)
+	_strip = PanelContainer.new()
+	_strip.theme_type_variation = "HudPanel"
+	_strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_strip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_strip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_strip.offset_bottom = -12
+	_strip.visible = false
+	parent.add_child(_strip)
+	_strip_row = UiTheme.hbox(22)
+	_strip.add_child(_strip_row)
+	_fill_strip(false)
 
 
-## Sandbox on or off: the panel, the clock slot ("SANDBOX") and the extra help lines.
+## Practice's keys for the device that's playing.
+func _fill_strip(pad: bool) -> void:
+	_strip_pad = pad
+	for c in _strip_row.get_children():
+		_strip_row.remove_child(c)
+		c.queue_free()
+	for k in UiText.PRACTICE_KEYS:
+		_strip_row.add_child(UiTheme.prompt(k[0], "" if pad else k[1], k[2] if pad else ""))
+	_recentre(_strip, -12.0)
+
+
+## A bottom-centre panel back to the size of what's in it (a Control never shrinks by itself).
+func _recentre(p: Control, bottom: float) -> void:
+	p.offset_left = 0.0
+	p.offset_right = 0.0
+	p.offset_top = bottom
+	p.offset_bottom = bottom
+
+
+## Practice on or off: the panel, the key strip and the clock slot ("PRACTICE").
 func show_sandbox(on: bool) -> void:
 	sandbox_on = on
-	_sb.visible = on and not _lobby.visible
+	_sb.visible = on
+	_strip.visible = on and _hints
 	_sb_word_t = 0.0
 	_sb_word_box.modulate.a = 0.0
-	_help.text = HELP + ("\n" + SANDBOX_HELP if on else "")
-	_help.position.y = -250.0 - (56.0 if on else 0.0)
-	_help.size.y = 140.0 + (56.0 if on else 0.0)
+	_sb_role = ""
 
 
-func update_sandbox(text: String) -> void:
-	_sb.text = text
+## The panel's lines; role lights that robot's chip, device picks which keys the strip shows.
+func update_sandbox(text: String, role: String = "", device: String = "") -> void:
+	_sb_text.text = text
+	if role != _sb_role:
+		_sb_role = role
+		for r in _sb_chips:
+			var on: bool = r == role
+			var c: Dictionary = _sb_chips[r]
+			if on:
+				(c.panel as PanelContainer).add_theme_stylebox_override("panel", _lit_chip())
+				(c.label as Label).add_theme_color_override("font_color", UiTheme.NAVY)
+			else:
+				(c.panel as PanelContainer).remove_theme_stylebox_override("panel")
+				(c.label as Label).remove_theme_color_override("font_color")
+	if device != "" and device.begins_with("pad") != _strip_pad:
+		_fill_strip(device.begins_with("pad"))
+
+
+## The practice panel's chip for the robot you are: a keycap, lit orange.
+func _lit_chip() -> StyleBoxFlat:
+	var s := (_root.theme.get_stylebox("panel", "Keycap") as StyleBoxFlat).duplicate() as StyleBoxFlat
+	s.bg_color = UiTheme.ORANGE
+	s.border_color = Color.WHITE
+	return s
 
 
 ## How the last throw went: a big word (IN, SHORT, ...) and a line under it, fading after secs.
@@ -332,7 +323,14 @@ func sandbox_word(word: String, detail: String, color: Color, secs: float = 2.6)
 	_sb_word_t = secs
 
 
-## For tools: the panel's text, the word and its line, and whether they show.
+## For tools: the panel's text and lit robot, the word and its line, the key strip, and whether they show.
 func sandbox_state() -> Dictionary:
-	return {"panel": _sb.text, "panel_visible": _sb.visible, "word": _sb_word.text, "detail": _sb_detail.text,
-			"word_t": _sb_word_t, "clock": _clock.text, "help": _help.text}
+	var keys := []
+	for c in _strip_row.get_children():
+		if c.is_queued_for_deletion():
+			continue
+		for l in c.find_children("*", "Label", true, false):
+			keys.append((l as Label).text)
+	return {"panel": _sb_text.text, "panel_visible": _sb.visible and _match_ui.visible, "word": _sb_word.text,
+			"detail": _sb_detail.text, "word_t": _sb_word_t, "clock": _clock.text, "role": _sb_role,
+			"strip_visible": _strip.visible and _match_ui.visible, "strip": keys, "strip_pad": _strip_pad}

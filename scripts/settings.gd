@@ -1,0 +1,181 @@
+class_name Settings
+extends RefCounted
+## The player's settings: one table of values, kept in user://settings.cfg.
+##
+## Game calls begin() when it starts (defaults, then the file) and reads the values into the things they steer
+## (Game.apply_settings). The menus change them with change(), which saves.
+##
+## Tests, tools and headless runs never touch the file: under the headless display begin() doesn't read it (every run
+## plays with the defaults) and save() refuses to write it. Tools that want to watch the window mode being set put a
+## Callable in display_hook; the real DisplayServer is then left alone.
+
+const PATH := "user://settings.cfg"
+const DISPLAYS := ["windowed", "borderless", "fullscreen"]
+const DISPLAY_NAMES := {"windowed": "Windowed", "borderless": "Borderless", "fullscreen": "Fullscreen"}
+
+## key -> {section, def, and for numbers: lo, hi, step}
+const SPEC := {
+	"display": {"section": "video", "def": "windowed"},
+	"fov": {"section": "video", "def": 95.0, "lo": 80.0, "hi": 110.0, "step": 5.0},
+	"mouse_sens": {"section": "controls", "def": 1.0, "lo": 0.2, "hi": 3.0, "step": 0.1},
+	"pad_sens": {"section": "controls", "def": 1.0, "lo": 0.4, "hi": 2.5, "step": 0.1},
+	"invert_y": {"section": "controls", "def": false},
+	"hints": {"section": "game", "def": true},
+	"bot_skill": {"section": "game", "def": 1, "lo": 0, "hi": 2, "step": 1},
+}
+
+static var values := {}
+static var saves := 0                    # how many times the file was written (for tools)
+static var display_hook := Callable()    # tools: called with the DisplayServer.WindowMode instead of setting it
+static var _last_full := "borderless"    # what F11 goes to from a window
+
+
+static func headless() -> bool:
+	return DisplayServer.get_name() == "headless"
+
+
+## Defaults, then the saved file (not under the headless display).
+static func begin() -> void:
+	values.clear()
+	for k in SPEC:
+		values[k] = SPEC[k].def
+	if headless():
+		return
+	var cf := ConfigFile.new()
+	if cf.load(PATH) != OK:
+		return
+	for k in SPEC:
+		var s: Dictionary = SPEC[k]
+		if cf.has_section_key(s.section, k):
+			values[k] = _fit(k, cf.get_value(s.section, k))
+	if values.display != "windowed":
+		_last_full = values.display
+
+
+static func val(key: String) -> Variant:
+	if values.is_empty():
+		for k in SPEC:
+			values[k] = SPEC[k].def
+	return values[key]
+
+
+## A value of the key's type, inside its range (a bad one becomes the default).
+static func _fit(key: String, v: Variant) -> Variant:
+	var s: Dictionary = SPEC[key]
+	var def: Variant = s.def
+	if def is bool:
+		return bool(v) if (v is bool or v is int) else def
+	if def is String:
+		return v if (v is String and v in DISPLAYS) else def
+	if not (v is float or v is int):
+		return def
+	var f := clampf(float(v), float(s.lo), float(s.hi))
+	if def is int:
+		return roundi(f)
+	return snappedf(f, 0.01)
+
+
+## Sets a value without saving (flags, tools). Returns true when it changed.
+static func put(key: String, v: Variant) -> bool:
+	v = _fit(key, v)
+	if val(key) == v:
+		return false
+	values[key] = v
+	if key == "display" and v != "windowed":
+		_last_full = v
+	return true
+
+
+## A person changed a setting: sets it and saves.
+static func change(key: String, v: Variant) -> bool:
+	if not put(key, v):
+		return false
+	save()
+	return true
+
+
+## Writes the file. Never under the headless display; returns whether it wrote.
+static func save() -> bool:
+	if headless():
+		return false
+	var cf := ConfigFile.new()
+	for k in SPEC:
+		cf.set_value(SPEC[k].section, k, val(k))
+	if cf.save(PATH) != OK:
+		push_warning("settings: can't write %s" % PATH)
+		return false
+	saves += 1
+	return true
+
+
+static func reset() -> void:
+	for k in SPEC:
+		put(k, SPEC[k].def)
+	save()
+
+
+# --- the window ---
+
+static func window_mode_for(display: String) -> int:
+	match display:
+		"borderless":
+			return DisplayServer.WINDOW_MODE_FULLSCREEN            # fills the screen, no mode switch
+		"fullscreen":
+			return DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN
+	return DisplayServer.WINDOW_MODE_WINDOWED
+
+
+## Puts the window in the saved mode (a tool's display_hook gets the mode instead; headless without one: nothing).
+static func apply_display() -> void:
+	var mode := window_mode_for(val("display"))
+	if display_hook.is_valid():
+		display_hook.call(mode)
+		return
+	if headless():
+		return
+	if DisplayServer.window_get_mode() != mode:
+		DisplayServer.window_set_mode(mode)
+
+
+## F11 / Alt+Enter: a window goes to the last full-screen kind picked, anything else back to a window.
+static func toggle_fullscreen() -> String:
+	change("display", _last_full if val("display") == "windowed" else "windowed")
+	apply_display()
+	return val("display")
+
+
+# --- how the menus show them ---
+
+static func text_of(key: String) -> String:
+	var v: Variant = val(key)
+	match key:
+		"display":
+			return DISPLAY_NAMES[v]
+		"fov":
+			return "%d°" % roundi(v)
+		"mouse_sens", "pad_sens":
+			return "%.1f x" % v
+		"bot_skill":
+			return ["Easy", "Normal", "Hard"][v]
+	return "On" if v else "Off"
+
+
+## The next value up or down (choices wrap, numbers stop at their ends).
+static func stepped(key: String, dir: int) -> Variant:
+	var s: Dictionary = SPEC[key]
+	var v: Variant = val(key)
+	if v is bool:
+		return not v
+	if v is String:
+		return DISPLAYS[posmod(DISPLAYS.find(v) + dir, DISPLAYS.size())]
+	if key == "bot_skill":
+		return posmod(int(v) + dir, 3)
+	return clampf(float(v) + dir * float(s.step), float(s.lo), float(s.hi))
+
+
+## 0..1 along a number's range (-1 for choices): the little bar under a setting.
+static func fraction(key: String) -> float:
+	var s: Dictionary = SPEC[key]
+	if not s.has("lo") or key == "bot_skill":
+		return -1.0
+	return inverse_lerp(float(s.lo), float(s.hi), float(val(key)))

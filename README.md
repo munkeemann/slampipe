@@ -65,8 +65,47 @@ a match with it; Esc pauses and frees it, and after switching windows a click in
 Screens: one person full screen, two top / bottom, three or four 2x2, five or six 3x2 (an empty cell shows the
 broadcast camera). Bots-only matches and the join screen use the broadcast camera.
 
-Join screen: A / Space to join, left / right (stick, d-pad or A / D) to pick a team, up / down to pick a robot,
-Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
+F1 shows the controls card (keycaps for keyboard and gamepad, grouped: move, ball, melee, ability) at any time; it
+also shows by itself for a few seconds at the first kickoff. F11 or Alt+Enter switches full screen at any time.
+
+## Menus
+
+Everything works with the mouse, the keyboard (arrows or WASD, Enter / Space, Esc to go back) and any gamepad (stick
+or d-pad, A, B to go back); whatever has focus glows cyan.
+
+- **Front menu**: Play, Practice, Watch bots, How to play, Settings, Quit.
+- **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
+  (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
+- **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
+  team, up / down a robot, Start / Enter plays, Back / B / Esc leaves your spot (again: back to the front menu).
+  Bots fill the empty cards; bot skill is the row under the cards (click, F3, or X on a gamepad). F2 watches six
+  bots, P / Y goes to practice setup.
+- **Pause** (Esc / Start in a match): Resume, Controls, Settings, Leave to menu. Esc / Start / B resumes;
+  Backspace (or Back on a gamepad) leaves to the front menu.
+- **Final score**: Rematch (Enter / Start), Change teams (Esc / Back: the join screen), Main menu.
+- **How to play**: the rules in a few short lines (scoring, throwing, power and fakes, hits, passing).
+
+During play the screen only carries the score and clock, banners, toasts, and on each person's own view the
+crosshair with its power and stamina bars, their ability (gold when ready, grey with the seconds left) and, on a
+split screen, their tag.
+
+## Settings
+
+From the front menu or the pause menu. Saved as you change them to
+`%APPDATA%/Godot/app_userdata/Slampipe/settings.cfg` (`user://settings.cfg`) and applied at the start.
+
+| Setting | Values |
+|---------|--------|
+| Display | Windowed / Borderless (fills the screen, no mode switch) / Fullscreen (exclusive). F11 or Alt+Enter toggles |
+| Field of view | 80 to 110 degrees across a 16:9 view (95) |
+| Mouse sensitivity | 0.2x to 3x |
+| Gamepad look sensitivity | 0.4x to 2.5x |
+| Invert look up / down | off / on |
+| Help hints | on / off: the controls card at the first kickoff and practice's key strip (F1 works either way) |
+| Bot skill | Easy / Normal / Hard (`--skill=` sets it for one run) |
+
+There is no sound yet, so no volume. Headless runs (tests, tools, smoke runs) never read or write the settings
+file: they always play with the defaults.
 
 ## Robots
 
@@ -88,9 +127,9 @@ aimed a little off the way you're running.
 
 ## Sandbox
 
-Practise alone, with no clock and no score limit: `play.bat --sandbox` (keyboard + mouse; press A on a gamepad to
-hand it over), or P / Y on the join screen (that keyboard or gamepad plays). You play orange's robot and start at the
-first practice spot with the ball. It comes back to you after every goal (no kickoff), on a key, and with no
+Practise alone, with no clock and no score limit: Practice on the front menu (pick your robot, the opponents and
+the starting spot first), or `play.bat --sandbox` (straight in as the dasher, keyboard + mouse; press A on a gamepad
+to hand it over). You play orange's robot and start at the practice spot with the ball. It comes back to you after every goal (no kickoff), on a key, and with no
 opponents after it lies dead for 3 s. The throw works exactly as in a match, but the sandbox shows guides (G turns
 them all off):
 - while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
@@ -101,7 +140,8 @@ them all off):
   reaches further (the arc shows how far). It follows the floor up the mound, where you reach a little further;
 - after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
   BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
-The panel at the top left keeps the tally: throws in / tried, and dunks in / tried, and shows your standing reach.
+The panel at the top left shows which robot you are (1 / 2 / 3 light up as you switch), keeps the tally (throws in /
+tried, dunks in / tried) and shows your standing reach. Practice's own keys are on a strip along the bottom.
 
 From the flat you can't see into the hole, so a shot is a held throw into the air: look up (up to about 50 degrees;
 the ball leaves at about the crosshair's angle) and hold Q for power. Long shots want 40-50 degrees and full power:
@@ -114,7 +154,7 @@ let go as the meter tops out, or run at the hole to need less.
 | next practice spot                   | T         | d-pad up             |
 | opponents: none / dummies / bots     | B         | d-pad down           |
 | guides (arc, reach line, trail)      | G         | B                    |
-| leave                                | Esc, then Backspace | Start, then Back |
+| pause menu (Leave to menu)           | Esc       | Start                |
 
 Spots: short 12 m, medium 22 m (only the dasher reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
 then free (the ball comes to you where you stand). Opponents: none (the other five stand along the far end glass and never
@@ -148,12 +188,20 @@ lines record each setting and every throw's result, and `tools/session_report.py
   `ball.gd`, `match.gd` (rules), `bot.gd` (AI), `intent.gd` (what a player wants this tick).
 - `scripts/view/`: what you see: arena, robots, ball, HUD; `camera_rig.gd` (broadcast camera), `player_cam.gd` (a
   person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
-  World3D) and `cross_hair.gd`. `scripts/game.gd` ties it together, `scripts/controls.gd` reads devices.
+  World3D) and `cross_hair.gd` (each person's crosshair, bars, ability and tag). The flat screens: `hud.gd` (score,
+  clock, banners, toasts, practice's panel and key strip), `menus.gd` (front menu, practice setup, join screen,
+  settings, how to play, pause, final score), `controls_card.gd`, `ui_option.gd` (one setting on a line),
+  `ui_theme.gd` (the one Theme: colours, font sizes, panels, buttons, focus) and `ui_text.gd` (every word about
+  robots and controls, in one table each). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
+  devices, `scripts/settings.gd` keeps the settings.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
-  split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces.
+  split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
+  then the menus, the pause menu, the join screen and the settings. `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
+  flat mock-ups of it.
 - `docs/concepts/`: concept art (Gemini). `v1_humans/` is the first, pre-robot set.
 
 ## Headless commands
@@ -165,10 +213,19 @@ Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
 Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
+Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
+python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=dunk --cam=player --who=1
 blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
+
+Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's dasher), `--sandbox`
+(practice), `--humans=N`, `--skill=0..1`, `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
+with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
+
+`docs/renders/ui_*.png` are `ui_shot` mock-ups of the menus and the HUD: flat drawings of the real layout (every
+box, colour and line of text where Godot puts it), not screenshots: no 3D, and a stand-in font.
 
 `--humans=N` also works in a window (`play.bat --humans=4`) to see the split screen without four gamepads.
 `docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
@@ -192,7 +249,7 @@ Matches people play in a window are recorded, so they can be read afterwards: on
 `%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
 every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
-release with power, whether it was falling, and what the crosshair was on, tackle, ability, jump, sprint), pauses,
+release with power, whether it was falling, and what the crosshair was on, tackle, ability, jump, sprint), pauses, menu picks and settings changes,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
 
