@@ -408,6 +408,9 @@ func _on_event(e: Dictionary) -> void:
 					hud.toast("SLAM!", Hud.team_color(m.athletes[e.by].team))
 				elif e.fumble:
 					hud.toast("FUMBLE!", Hud.team_color(m.athletes[e.by].team))
+		"shockwave":
+			robot_views[e.who].shockwave(e.pos, e.get("radius", RobotView.WAVE_RADIUS))
+			split.kick_near(e.pos, 0.5)
 		"intercept":
 			hud.toast("PICKED OFF!", Hud.team_color(m.athletes[e.who].team))
 		"block":

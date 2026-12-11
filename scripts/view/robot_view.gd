@@ -7,8 +7,12 @@ extends Node3D
 ## A hard hit (state DOWN) blows the robot apart into world-space pieces that bounce around the arena; during GETUP
 ## every piece arcs back to its slot and the visor boots up again.
 ##
+## A heavy's tackle that lands hits everyone round him: a ground ring races out to the radius it reached, with dust
+## rolling out behind it (shockwave()).
+##
 ## Contract with Game: add as a child of the world, setup(role, team, tag) once, then sync(athlete, alpha, dt) every
-## rendered frame. Needs no camera and no other nodes. The feet are at this node's origin.
+## rendered frame; shockwave(pos, radius) on Match's "shockwave" event. Needs no camera and no other nodes. The feet
+## are at this node's origin.
 
 const ORANGE := Color(1.0, 0.48, 0.1)
 const TEAL := Color(0.1, 0.78, 0.78)
@@ -33,6 +37,11 @@ const BOOT_TIME := 0.45
 const POSE_RATE := 18.0
 const METER_PX := 16.0          # charge meter texture width in pixels
 const METER_W := 0.9            # charge meter width in metres
+const WAVE_RADIUS := 2.6        # tackle shockwave: how far it reaches when the event doesn't say
+const WAVE_TIME := 0.28         # the ring's race out to the radius
+const WAVE_DUST_TIME := 0.65    # the dust rolling out behind it and settling
+const WAVE_PUFFS := 16
+const WAVE_DUST := Color(0.74, 0.7, 0.63)
 
 # Pose channels (radians, except BOB in metres at size 1).
 enum { ARM_L_P, ARM_L_Y, ARM_L_R, ARM_R_P, ARM_R_Y, ARM_R_R, ELB_L, ELB_R, LEG_L, LEG_R, KNEE_L, KNEE_R,
@@ -131,6 +140,16 @@ var _shock_t := -1.0
 var _puff_t := -1.0
 var _flash_t := -1.0
 
+var _wave: Node3D               # tackle shockwave, built on first use; world space, flat on the ground
+var _wave_ring: MeshInstance3D
+var _wave_ring_mat: StandardMaterial3D
+var _wave_dust_mat: StandardMaterial3D
+var _wave_puffs: Array[MeshInstance3D] = []
+var _wave_dirs := PackedVector2Array()     # each puff's way out, in the ground plane
+var _wave_sizes := PackedFloat32Array()
+var _wave_t := -1.0
+var _wave_r := WAVE_RADIUS
+
 
 # --- contract ---
 
@@ -196,6 +215,27 @@ func sync(a: Athlete, alpha: float, dt: float) -> void:
 	_first = false
 
 
+## The heavy's tackle landed and hit everyone round him (Match's "shockwave" event): at is the ground point under
+## him, radius how far it reached. A ring races out over the ground to the radius and dust rolls out behind it; it
+## plays out over the next sync() frames. Firing again restarts it.
+func shockwave(at: Vector3, radius: float = WAVE_RADIUS) -> void:
+	if not is_inside_tree():
+		return
+	if _wave == null:
+		_build_wave()
+	_wave_r = maxf(radius, 0.5)
+	_wave_t = 0.0
+	var n := _wave_puffs.size()
+	for i in n:
+		var ang := TAU * (i + _rng.randf_range(-0.3, 0.3)) / n
+		_wave_dirs[i] = Vector2(cos(ang), sin(ang))
+		_wave_sizes[i] = _rng.randf_range(0.6, 1.0)
+	var b := _ground_basis(at.z)
+	_wave.global_transform = Transform3D(b, at + b.y * 0.05)
+	_wave.visible = true
+	_pose_wave()
+
+
 # --- for tools and tests ---
 
 func piece_count() -> int:
@@ -231,6 +271,26 @@ func debug_info() -> Dictionary:
 		"label": _label != null,
 		"ring": _ring != null,
 		"glow": _m_glow.emission_energy_multiplier,
+	}
+
+
+## For tools: the tackle shockwave now. ring: the ring's outer radius (0 once it's gone); dust: how far out the
+## furthest dust puff's edge is; both in metres in the ground plane. center / up: where it sits and its up.
+func shockwave_info() -> Dictionary:
+	var on := _wave != null and _wave.visible
+	var dust := 0.0
+	if on:
+		for p in _wave_puffs:
+			dust = maxf(dust, Vector2(p.position.x, p.position.z).length() + p.scale.x * 0.5)
+	return {
+		"visible": on,
+		"ring": _wave_ring.scale.x if on and _wave_ring.visible else 0.0,
+		"ring_alpha": _wave_ring_mat.albedo_color.a if on and _wave_ring.visible else 0.0,
+		"dust": dust,
+		"dust_alpha": _wave_dust_mat.albedo_color.a if on else 0.0,
+		"radius": _wave_r,
+		"center": _wave.global_position if _wave != null else Vector3.ZERO,
+		"up": _wave.global_basis.y if _wave != null else Vector3.UP,
 	}
 
 
@@ -1015,6 +1075,73 @@ func _ability_fired(a: Athlete, p: Vector3) -> void:
 			_puff.global_transform = Transform3D(Basis.IDENTITY, at)
 
 
+## The tackle shockwave's nodes: a thin ring like the SLAM's (same glow) and a circle of dust puffs. World space.
+func _build_wave() -> void:
+	var off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wave = Node3D.new()
+	_wave.name = "Shockwave"
+	_wave.top_level = true
+	_wave.visible = false
+	add_child(_wave)
+	_wave_ring_mat = _fx_mat(_glow_c)
+	_wave_ring = MeshInstance3D.new()
+	_wave_ring.mesh = _fx_mesh(_tor(0.86, 1.0), _wave_ring_mat)
+	_wave_ring.cast_shadow = off
+	_wave.add_child(_wave_ring)
+	# Dust: lit like the floor (not glowing), see-through, one shared material so it fades as one.
+	_wave_dust_mat = StandardMaterial3D.new()
+	_wave_dust_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_wave_dust_mat.albedo_color = WAVE_DUST
+	_wave_dust_mat.roughness = 1.0
+	var puff := SphereMesh.new()
+	puff.radius = 0.5
+	puff.height = 1.0
+	puff.radial_segments = 10
+	puff.rings = 5
+	puff.material = _wave_dust_mat
+	_wave_dirs.resize(WAVE_PUFFS)
+	_wave_sizes.resize(WAVE_PUFFS)
+	for i in WAVE_PUFFS:
+		var mi := MeshInstance3D.new()
+		mi.mesh = puff
+		mi.cast_shadow = off
+		_wave.add_child(mi)
+		_wave_puffs.append(mi)
+
+
+func _update_wave(dt: float) -> void:
+	if _wave_t < 0.0:
+		return
+	_wave_t += dt
+	if _wave_t >= maxf(WAVE_TIME, WAVE_DUST_TIME):
+		_wave_t = -1.0
+		_wave.visible = false
+		return
+	_pose_wave()
+
+
+## Poses the shockwave _wave_t seconds in. The ring is out at the full radius by 70% of its time and holds there
+## while it fades, so the reach reads. The dust trails it and stops with its edge at the radius.
+func _pose_wave() -> void:
+	var k := _wave_t / WAVE_TIME
+	_wave_ring.visible = k < 1.0
+	if k < 1.0:
+		var e := 1.0 - pow(1.0 - minf(k / 0.7, 1.0), 2.0)
+		var r := lerpf(0.6, _wave_r, e)
+		_wave_ring.scale = Vector3(r, 1.0 + k, r)
+		_wave_ring_mat.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, clampf((1.0 - k) / 0.5, 0.0, 1.0))
+	var kd := clampf(_wave_t / WAVE_DUST_TIME, 0.0, 1.0)
+	var ed := 1.0 - pow(1.0 - kd, 3.0)
+	for i in _wave_puffs.size():
+		var sz := _wave_sizes[i] * lerpf(0.35, 1.0, ed)
+		var d := lerpf(0.45, _wave_r - _wave_sizes[i] * 0.5, ed)
+		var dir := _wave_dirs[i]
+		var p := _wave_puffs[i]
+		p.scale = Vector3(sz, sz * 0.55, sz)
+		p.position = Vector3(dir.x * d, sz * 0.55 * 0.4 + 0.15 * sin(PI * kd), dir.y * d)
+	_wave_dust_mat.albedo_color = Color(WAVE_DUST.r, WAVE_DUST.g, WAVE_DUST.b, 0.45 * pow(1.0 - kd, 1.3))
+
+
 func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 	# Rocket flames while the ability is on.
 	var flames_on := a.ability_t > 0.0 and not _exploded and (role == "dasher" or role == "hopper")
@@ -1062,6 +1189,8 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 			var g := _shock.global_transform
 			_shock.global_transform = Transform3D(g.basis.orthonormalized() * Basis.from_scale(Vector3(r, 1.0 + k, r)), g.origin)
 			_shock_mat.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, 1.0 - k)
+	# Heavy tackle shockwave.
+	_update_wave(dt)
 	# Hopper jet puff.
 	if _puff_t >= 0.0:
 		_puff_t += dt
