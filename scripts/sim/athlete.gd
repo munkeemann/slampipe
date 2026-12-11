@@ -1,12 +1,21 @@
 class_name Athlete
 extends RefCounted
-## One player: running on the halfpipe surface, flying, and the timed states (tackling, juking, knocked down,
-## getting up, dunking). Match decides contact, the ball and the rules.
+## One player: running on the halfpipe surface, flying, and the timed states (the melee moves, knocked down, getting
+## up, dunking). Match decides contact, the ball and the rules.
+##
+## Melee (the tackle button): without the ball each class has a defensive move, with it an offensive one.
+##   heavy:  TACKLE (an area tackle: hits everyone round him)        TRUCK: head down, a 5 m charge that bumps defenders aside
+##   medium: SHOULDER (state TACKLE: the same lunge; bumps hard, and   DASH: a short burst, faster than a sprint
+##           knocks the ball loose if it lands on the ball's side)
+##   light:  SWIPE (a steal: takes the ball if it's in reach on the   SPIN: a 360 spin that swings the run round and puts
+##           near side; a miss leaves the light off balance)                the ball in the other hand
+## A carrier holds the ball in one hand (ball_side); Match moves it to the hand on the side of the court the robot runs
+## toward after a second (a cross-over in front of the body), and the spin switches it at once.
 ##
 ## On the ground an athlete slides over Arena's surface: pos sits on the ground and vel lies along it (so running up
 ## a mound and off its lip needs no physics engine). In the air it is a point under gravity. pos is always the feet.
 
-enum State { RUN, TACKLE, JUKE, DOWN, GETUP, DUNK }
+enum State { RUN, TACKLE, SPIN, DOWN, GETUP, DUNK, SWIPE, DASH, TRUCK }
 
 const GRAVITY := 24.0
 const RUN_SPEED := 8.0
@@ -29,9 +38,35 @@ const TACKLE_MIN := 6.5
 const TACKLE_TIME := 0.28
 const TACKLE_COOLDOWN := 1.3
 const MISS_RECOVER := 0.45     # sluggish after a whiffed tackle
-const JUKE_SPEED := 13.0
-const JUKE_TIME := 0.24
-const JUKE_COOLDOWN := 1.3
+# The light's swipe: a quick reach at the ball with a small step on top of the run-up. Its reach is Match.SWIPE_REACH.
+const SWIPE_TIME := 0.2
+const SWIPE_KICK := 2.5
+const SWIPE_MIN := 3.0
+const SWIPE_MAX := 13.0
+const SWIPE_COOLDOWN := 1.0
+const SWIPE_MISS := 0.5        # off balance after a whiff (a swipe at nothing, or at the body side)
+# The light's spin: a 360 that keeps its speed and swings its run up to SPIN_SWING toward the stick.
+const SPIN_TIME := 0.35
+const SPIN_SWING := 1.2217     # 70 degrees
+const SPIN_MIN := 3.0          # from a standstill it still steps off this fast
+const SPIN_COOLDOWN := 1.3
+# The medium's dash: a short burst along the stick, faster than a sprint, nearly straight.
+const DASH_TIME := 0.25
+const DASH_SPEED := 18.0       # x DASH_TIME = 4.5 m
+const DASH_TURN := 0.7         # rad/s (about 40 degrees a second) of steering during it
+const DASH_COOLDOWN := 1.5
+# The heavy's truck: head down, a charge of about 5 m that turns slowly; the ball can't be stripped from him.
+const TRUCK_TIME := 0.6
+const TRUCK_SPEED := 8.6       # (his sprint is 9.4, 8.0 carrying) x TRUCK_TIME = 5.2 m
+const TRUCK_TURN := 1.05       # rad/s: 60 degrees a second
+const TRUCK_COOLDOWN := 2.0
+const TRUCK_SLOW := 0.9        # speed kept through each defender he runs into
+# The ball hand.
+const HAND_SIDE := 0.45        # x size: how far to the side of the body the carried ball sits
+const HAND_FWD := 0.3         # x size: and how far in front
+const HAND_UP := 1.15          # x size: at hand height (a throw leaves from here, centred: throw_point())
+const SWAP_TIME := 0.2         # a cross-over: the ball moves across in front of the body
+const WIND_TIME := 0.12        # winding up a throw brings the ball to the throwing position in this long
 const DOWN_TIME := 0.9         # in bits after a big hit
 const GETUP_TIME := 0.45       # flying back together
 const GETUP_SHIELD := 0.6      # can't be flattened again straight after standing up
@@ -52,16 +87,17 @@ const JET_FORWARD := 4.0
 ##   crusher: heavy, hits hardest, hardest to flatten. SLAM: ground pound that blows apart opponents close by.
 ##   dasher:  all-rounder. BOOST: rockets for a moment (faster, quicker to turn).
 ##   hopper:  light, jumps highest. JET: a thrust in mid-air (once per jump), up and forward.
+## defence / offence: the melee button's move without / with the ball (see the top).
 const ROLES := {
 	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.5, "brake": 0.42, "grip": 0.45, "turn": 8.0,
 			"power": 1.6, "jump": 0.9, "stamina": 1.0,
-			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0},
+			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0, "defence": "tackle", "offence": "truck"},
 	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.8, "brake": 0.75, "grip": 0.75, "turn": 12.0,
 			"power": 1.0, "jump": 1.0, "stamina": 1.0,
-			"arm": 23.0, "aoe": false, "ability": "boost", "cooldown": 7.0},
+			"arm": 23.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "shoulder", "offence": "dash"},
 	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.15, "brake": 1.25, "grip": 1.2, "turn": 16.0,
 			"power": 0.65, "jump": 1.15, "stamina": 1.7,
-			"arm": 18.0, "aoe": false, "ability": "jet", "cooldown": 3.0},
+			"arm": 18.0, "aoe": false, "ability": "jet", "cooldown": 3.0, "defence": "swipe", "offence": "spin"},
 }
 
 var id := 0
@@ -80,6 +116,8 @@ var sprint_mult := 1.0             # extra on top of speed_mult when sprinting (
 var stamina_mult := 1.0            # how long a full tank of sprint lasts, x STAMINA_DRAIN's (the light's lungs)
 var arm := 23.0                    # fastest throw, m/s: how far you can throw (the medium's arm)
 var aoe_tackle := false            # tackles hit everyone round you at once (the heavy's shoulders)
+var defence := "shoulder"          # the melee move without the ball: tackle / shoulder / swipe
+var offence := "dash"              # and with it: truck / dash / spin
 var power := 1.0
 var jump_mult := 1.0
 var human := false
@@ -115,6 +153,16 @@ var shoot_was := false             # shoot was held last tick (a person's throw 
 var rim_t := 0.0                  # sliding round the hole's rim: grip doesn't cancel it
 var call_t := 0.0                 # a person calling for the ball: teammates pass to them while this runs
 var boost_dir := Vector3.ZERO      # a person's boost keeps going this way while the stick is let go
+var ball_side := 1.0               # the hand the ball is in: +1 right, -1 left
+var hand_t := 0.0                  # how long the wanted hand (Match.wanted_hand) has differed from ball_side
+var swap_t := 0.0                  # a cross-over: seconds left of the ball moving across into ball_side's hand
+var move_dir := Vector3.ZERO       # spin, dash, truck: the way the move carries you (flat, unit)
+var move_goal := Vector3.ZERO      # spin: the way the run swings round to
+var move_speed := 0.0              # spin, dash, truck: how fast
+var move_from := 0.0               # dash: the speed before it (it hands back no more than this, or a sprint)
+var spin_side := 1.0               # spin: +1 turns counter-clockwise seen from above (toward the run's swing)
+var truck_hits: Array[int] = []    # truck: who it has run into already
+var whiffed := false               # a swipe just ran out with nothing (Match reads and clears it)
 
 
 func set_role(r: String) -> void:
@@ -130,6 +178,8 @@ func set_role(r: String) -> void:
 	stamina_mult = d.stamina
 	arm = d.arm
 	aoe_tackle = d.aoe
+	defence = d.defence
+	offence = d.offence
 	power = d.power
 	jump_mult = d.jump
 	ability = d.ability
@@ -154,6 +204,10 @@ func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	has_ball = false
 	charge = -1.0
 	air_time = 0.0
+	ball_side = 1.0
+	hand_t = 0.0
+	swap_t = 0.0
+	whiffed = false
 
 
 func radius() -> float:
@@ -168,12 +222,53 @@ func center() -> Vector3:
 	return pos + up * (0.95 * size)
 
 
-## Where a carried ball sits: out in front of the chest.
-func hand() -> Vector3:
+## The body's forward, along the surface it stands on.
+func _fwd() -> Vector3:
 	var fwd := (facing - up * facing.dot(up)).normalized()
 	if fwd.length_squared() < 0.01:
 		fwd = facing
-	return pos + up * (1.15 * size) + fwd * (0.55 * size)
+	return fwd
+
+
+## The body's right, along the surface (a robot facing +z has its right at -x).
+func right() -> Vector3:
+	var r := _fwd().cross(up)
+	return r.normalized() if r.length_squared() > 1e-6 else Vector3(-facing.z, 0, facing.x)
+
+
+## Where a carried ball sits: in the hand on ball_side's side, a little in front. During a cross-over it swings
+## across in front of the body, out a little and down.
+func hand() -> Vector3:
+	var s := ball_side
+	var k := 0.0
+	if swap_t > 0.0:
+		var f := 1.0 - swap_t / SWAP_TIME
+		s = lerpf(-ball_side, ball_side, f * f * (3.0 - 2.0 * f))
+		k = sin(PI * f)
+	var off := up * ((HAND_UP - 0.12 * k) * size) + _fwd() * ((HAND_FWD + 0.25 * k) * size) + right() * (HAND_SIDE * s * size)
+	if state == State.SPIN:
+		off = off.rotated(up.normalized(), spin_angle())   # the ball goes round with the body
+	return pos + off
+
+
+## How far round a spin the body is (radians about its up, + counter-clockwise seen from above); 0 when not spinning.
+func spin_angle() -> float:
+	if state != State.SPIN:
+		return 0.0
+	return spin_side * TAU * clampf(1.0 - timer / SPIN_TIME, 0.0, 1.0)
+
+
+## Where a throw leaves from: out in front of the chest, centred (every throw's maths starts here).
+func throw_point() -> Vector3:
+	return pos + up * (HAND_UP * size) + _fwd() * (0.55 * size)
+
+
+## Where a held ball is now: in the hand, or on its way to the throwing position while a throw winds up.
+func ball_point() -> Vector3:
+	if charge >= 0.0:
+		var k := clampf(charge / WIND_TIME, 0.0, 1.0)
+		return hand().lerp(throw_point(), k * k * (3.0 - 2.0 * k))
+	return hand()
 
 
 func is_down() -> bool:
@@ -181,11 +276,21 @@ func is_down() -> bool:
 
 
 func can_be_hit() -> bool:
-	return not is_down() and shield <= 0.0 and state != State.JUKE
+	return not is_down() and shield <= 0.0
 
 
 func can_grab() -> bool:
-	return (state == State.RUN or state == State.TACKLE) and grab_cd <= 0.0
+	return not is_down() and state != State.DUNK and grab_cd <= 0.0
+
+
+## Lunging at someone: a tackle, a shoulder or a swipe.
+func lunging() -> bool:
+	return state == State.TACKLE or state == State.SWIPE
+
+
+## Carried along by a move of its own: spin, dash, truck.
+func driving() -> bool:
+	return state == State.SPIN or state == State.DASH or state == State.TRUCK
 
 
 func boosting() -> bool:
@@ -274,15 +379,79 @@ func lunge_speed(dir: Vector3) -> float:
 	return clampf(run + TACKLE_LUNGE * 0.6, TACKLE_MIN * 0.8, TACKLE_AIR_SPEED)
 
 
-func start_juke(dir: Vector3) -> void:
-	state = State.JUKE
-	timer = JUKE_TIME
-	tackle_cd = JUKE_COOLDOWN
+## The run-up's share along dir (the lunge's swing: all of it straight ahead, 60% thrown square).
+func _run_along(dir: Vector3) -> float:
+	var flat := Vector3(vel.x, 0, vel.z)
+	if flat.length() <= 0.01:
+		return 0.0
+	var c := flat.normalized().dot(dir)
+	return flat.length() * (0.6 + 0.4 * c) if c > 0.0 else flat.length() * 0.6 * (1.0 + c)
+
+
+## The light's swipe at the ball: a quick reach the way dir points, with a little step on top of the run-up.
+func start_swipe(dir: Vector3) -> void:
+	state = State.SWIPE
+	timer = SWIPE_TIME
+	tackle_cd = SWIPE_COOLDOWN
+	tackle_dir = dir
+	facing = dir
+	hit_someone = false
+	whiffed = false
+	charge = -1.0
+	var sp := clampf(_run_along(dir) + SWIPE_KICK, SWIPE_MIN, SWIPE_MAX)
 	if grounded:
-		set_ground_vel(dir, JUKE_SPEED)
+		set_ground_vel(dir, sp)
 	else:
-		vel.x = dir.x * JUKE_SPEED * 0.6
-		vel.z = dir.z * JUKE_SPEED * 0.6
+		vel.x = dir.x * sp * 0.7
+		vel.z = dir.z * sp * 0.7
+
+
+## The light's spin: keeps its speed (at least SPIN_MIN) and swings the run toward dir, by up to SPIN_SWING.
+## (Match switches the ball's hand.)
+func start_spin(dir: Vector3) -> void:
+	state = State.SPIN
+	timer = SPIN_TIME
+	tackle_cd = SPIN_COOLDOWN
+	charge = -1.0
+	var flat := Vector3(vel.x, 0, vel.z)
+	var cur := flat.normalized() if flat.length() > 0.5 else Vector3(facing.x, 0, facing.z).normalized()
+	var d := Vector3(dir.x, 0, dir.z)
+	d = d.normalized() if d.length_squared() > 1e-6 else cur
+	var ang := cur.signed_angle_to(d, Vector3.UP)
+	spin_side = signf(ang) if absf(ang) > 0.05 else (1.0 if id % 2 == 0 else -1.0)
+	move_dir = cur
+	move_goal = cur.rotated(Vector3.UP, clampf(ang, -SPIN_SWING, SPIN_SWING))
+	move_speed = maxf(flat.length(), SPIN_MIN)
+
+
+func start_dash(dir: Vector3) -> void:
+	state = State.DASH
+	timer = DASH_TIME
+	tackle_cd = DASH_COOLDOWN
+	charge = -1.0
+	move_from = Vector3(vel.x, 0, vel.z).length()
+	move_dir = dir
+	move_speed = DASH_SPEED
+	facing = dir
+	if grounded:
+		set_ground_vel(dir, DASH_SPEED)
+	else:
+		move_speed = DASH_SPEED * 0.6
+		vel.x = dir.x * move_speed
+		vel.z = dir.z * move_speed
+
+
+## The heavy's truck (on the ground): charges dir at TRUCK_SPEED (or the run-up's speed that way, if more).
+func start_truck(dir: Vector3) -> void:
+	state = State.TRUCK
+	timer = TRUCK_TIME
+	tackle_cd = TRUCK_COOLDOWN
+	charge = -1.0
+	move_dir = dir
+	move_speed = maxf(TRUCK_SPEED, Vector3(vel.x, 0, vel.z).dot(dir))
+	facing = dir
+	truck_hits.clear()
+	set_ground_vel(dir, move_speed)
 
 
 ## A big hit: off your feet, flung along dir, down for a second.
@@ -317,6 +486,15 @@ func after_hit(hard: bool) -> void:
 		vel *= -0.15
 
 
+## The medium after its shoulder lands: on through a strip (after the ball), else stopped short by the bump.
+func after_bump(stripped: bool) -> void:
+	hit_someone = true
+	state = State.RUN
+	timer = 0.0
+	stagger = 0.15 if stripped else 0.25
+	vel *= 0.45 if stripped else 0.3
+
+
 func _leave_ground() -> void:
 	grounded = false
 	air_time = 0.0
@@ -326,6 +504,7 @@ func _leave_ground() -> void:
 
 func tick(dt: float) -> void:
 	tackle_cd = maxf(tackle_cd - dt, 0.0)
+	swap_t = maxf(swap_t - dt, 0.0)
 	call_t = maxf(call_t - dt, 0.0)
 	rim_t = maxf(rim_t - dt, 0.0)
 	grab_cd = maxf(grab_cd - dt, 0.0)
@@ -342,8 +521,19 @@ func tick(dt: float) -> void:
 				State.TACKLE:
 					state = State.RUN
 					stagger = MISS_RECOVER
-				State.JUKE:
+				State.SWIPE:
 					state = State.RUN
+					stagger = SWIPE_MISS
+					whiffed = true
+				State.SPIN, State.TRUCK:
+					state = State.RUN
+				State.DASH:
+					state = State.RUN
+					# Back to normal: no faster than before it or a sprint.
+					var flat := Vector3(vel.x, 0, vel.z)
+					var keep := maxf(move_from, (SPRINT_SPEED * sprint_mult * speed_mult) * (CARRY_SPEED if has_ball else 1.0))
+					if flat.length() > keep:
+						vel = vel * (keep / flat.length())
 				State.DOWN:
 					state = State.GETUP
 					timer = GETUP_TIME
@@ -399,7 +589,9 @@ func _move_ground(dt: float) -> void:
 	var v := vel - n * vel.dot(n)
 	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
-	if ctl > 0.0 and want.length_squared() > 0.01:
+	if driving():
+		v = along_ground(_steer(dt)) * move_speed
+	elif ctl > 0.0 and want.length_squared() > 0.01:
 		# Speed along the way you want to go builds at ACCEL (or drops at BRAKE if you're going faster than you want,
 		# or backwards); speed across it bleeds off at GRIP. Heavier robots have less of all three: they carry on.
 		# On a slope "the way you want to go" is the stick's direction laid along the ground.
@@ -417,7 +609,7 @@ func _move_ground(dt: float) -> void:
 	else:
 		var brake := BRAKE * brake_mult
 		match state:
-			State.TACKLE, State.JUKE:
+			State.TACKLE, State.SWIPE:
 				brake = 3.0
 			State.DOWN, State.GETUP:
 				brake = 16.0
@@ -499,9 +691,30 @@ func _keep_out_of_hole(v: Vector3) -> Vector3:
 	return Vector3(v2.x, v.y, v2.y)
 
 
+## Spin, dash, truck: turns move_dir toward where the move wants to go (the spin to its goal, the dash and the truck
+## slowly toward the stick) and faces it. Returns move_dir.
+func _steer(dt: float) -> Vector3:
+	var goal := move_goal
+	var rate := SPIN_SWING / (SPIN_TIME * 0.6)
+	if state != State.SPIN:
+		goal = Vector3(intent.move.x, 0, intent.move.z)
+		rate = DASH_TURN if state == State.DASH else TRUCK_TURN
+	if goal.length_squared() > 0.01 and move_dir.length_squared() > 0.01:
+		var ang := move_dir.signed_angle_to(goal.normalized(), Vector3.UP)
+		move_dir = move_dir.rotated(Vector3.UP, clampf(ang, -rate * dt, rate * dt)).normalized()
+	if move_dir.length_squared() > 0.01:
+		facing = move_dir
+	return move_dir
+
+
 func _move_air(dt: float) -> void:
 	air_time += dt
 	vel.y -= GRAVITY * dt
+	if state == State.SPIN:
+		var h := Vector3(vel.x, 0, vel.z).length()
+		var d := _steer(dt)
+		vel.x = d.x * h
+		vel.z = d.z * h
 	var want := intent.move
 	if _control() > 0.0 and want.length_squared() > 0.01:
 		var h := Vector3(vel.x, 0, vel.z)

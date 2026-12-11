@@ -21,10 +21,22 @@ extends Node
 ##            Throws ("shot", "pass") carry inherit: the velocity the ball took from the thrower's own motion (run-up,
 ##            jump; Match.INHERIT of it), v being the whole launch; people's also falling (let go on the way down) and
 ##            short (the aimed point was out of the arm's reach). "fake": a person held a throw to the bottom of the
-##            meter and it was called off (who, air)
+##            meter and it was called off (who, air).
+##            The melee button (each class its own move; Athlete.defence without the ball, Athlete.offence with it):
+##              tackle {who, move (tackle: the heavy's / shoulder: the medium's / swipe: the light's), dir}: a press
+##              without the ball. Its outcomes: "hit" (the heavy's tackle, as before; hits by a trucking heavy carry
+##              truck: true), "strip" (a shoulder on the ball's side, aimed at it: the ball knocked loose) or "bump"
+##              (any other shoulder: shoved and staggered, the ball kept), both {by, on, impact, move, ball (on had
+##              it), dir (the lunge), at (the ball), stuffed (a dunk stopped), charge_lost, speed, by_role, on_role};
+##              "steal" {who, on, stuffed, air, by_role, on_role}: a swipe took the ball; "whiff" {who, on (the
+##              carrier whose body it hit; -1: it ran out at nothing)}.
+##              spin {who, dir (where the run swings to), side (the hand the ball went to)}, dash {who, dir}, truck
+##              {who, dir}: a press with the ball.
+##              hand {who, side (left / right), why (run: the court side it was running toward, for a second;
+##              spin)}: the ball changed hands
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
-##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / juke / down / getup / dunk), b (has the
-##            ball), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
+##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
+##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
 ##            the button, moving, not winded), w (winded)}, ball {p, v (speed), h (holder id, -1 loose), k (kind)}
 ##   in       an input edge of a robot with a camera, stamped with the tick it acts in (that tick's events have the
 ##            same t): k = throw (down: true on the press, false on the release), tackle, ability, jump, sprint (on;
@@ -274,9 +286,12 @@ func _snap(m: Match) -> void:
 		var it := a.intent
 		var sprinting := it.sprint and a.state == Athlete.State.RUN and it.move.length() > 0.2 and not a.winded \
 				and not a.boosting()
-		r.append({"i": a.id, "p": a.pos, "v": _num(Vector2(a.vel.x, a.vel.z).length()), "s": _state_name(a.state),
+		var row := {"i": a.id, "p": a.pos, "v": _num(Vector2(a.vel.x, a.vel.z).length()), "s": _state_name(a.state),
 				"b": int(a.has_ball), "e": _num(a.stamina), "c": _num(a.charge), "g": int(a.grounded),
-				"spr": int(sprinting), "w": int(a.winded)})
+				"spr": int(sprinting), "w": int(a.winded)}
+		if a.has_ball:
+			row["bh"] = "right" if a.ball_side > 0.0 else "left"
+		r.append(row)
 	var b := m.ball
 	write({"log": "snap", "t": m.time, "ph": _phase_name(m.phase), "clk": _num(m.clock), "sc": m.score, "r": r,
 			"ball": {"p": b.pos, "v": _num(b.vel.length()), "h": b.holder.id if b.holder != null else -1, "k": b.kind}})

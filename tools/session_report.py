@@ -9,7 +9,8 @@ Sessions live in %APPDATA%/Godot/app_userdata/Slampipe/sessions/<start time>/log
 --log-dir=PATH writes to PATH/<start time>/log.jsonl instead (every match, bots only and headless too).
 
 For each match: the score; per person (and the bots' totals, with a per-bot average, to compare) time on the ball,
-carries, passes, throws at the hole (and what the run-up added to them), fakes, dunks, hits, tackles, sprinting and
+carries, passes, throws at the hole (and what the run-up added to them), fakes, dunks, hits, the melee button (tackles,
+shoulders: strips and bumps, steals and whiffs; with the ball spins, dashes, trucks), ball-hand switches, sprinting and
 speed, abilities and inputs; the robot types
 side by side; every score with the possession chain that led to it; possessions and how passing paid off; and how the
 field was used (thirds along the length, five lanes across, x-spread, which way passes go).
@@ -23,7 +24,7 @@ else:
     BASE = os.path.join(os.path.expanduser("~"), ".local", "share", "godot", "app_userdata", APP, "sessions")
 
 TEAM = ["ORANGE", "TEAL"]
-GAIN = ("catch", "intercept", "pickup", "block")
+GAIN = ("catch", "intercept", "pickup", "block", "steal")
 # Fallbacks when a log has no session line (they are read from it otherwise).
 ARENA = {"HALF_LEN": 26.0, "HALF_WID": 15.5, "LIP_Z": 32.928, "BACK_Z": 38.428, "HOLE_IN": 2.8}
 
@@ -134,8 +135,10 @@ class Robot:
         self.dunks = []       # outcome
         self.hits_given = []  # event dicts
         self.hits_taken = []
-        self.tackles = []     # outcome
-        self.jukes = 0
+        self.tackles = []     # outcome of each melee press without the ball
+        self.moves = {}       # melee presses with the ball: spin / dash / truck -> count
+        self.melee = {}       # what came of them: strips, bumps, steals, whiffs (given), stolen, stripped (taken),
+                              # truck_hits, hand (ball-hand switches: run / spin)
         self.jumps = 0
         self.abilities = 0
         self.fumbles = 0
@@ -195,8 +198,8 @@ class Match:
             return p[i]
         return None
 
-    # Who had the ball when: carries from gaining it (catch, interception, pickup, block) to letting go of it (pass,
-    # shot, dunk, fumble) or the ball going dead.
+    # Who had the ball when: carries from gaining it (catch, interception, pickup, block, steal) to letting go of it
+    # (pass, shot, dunk, fumble: a hard hit or a shoulder's strip, stolen: a light's swipe) or the ball going dead.
     def _possession(self):
         holder = None
         cur = None
@@ -207,6 +210,10 @@ class Match:
                 end_how = {"pass": "pass", "shot": "shot", "dunk_start": "dunk"}[ty]
             elif ty == "hit" and e.get("fumble") and e.get("on") == holder:
                 end_how = "fumble"
+            elif ty == "strip" and e.get("on") == holder:
+                end_how = "fumble"
+            elif ty == "steal" and e.get("on") == holder:
+                end_how = "stolen"
             elif ty in ("kickoff", "over", "goal", "give") and holder is not None:
                 end_how = "dead"   # (give: the sandbox handed the ball back)
             if end_how and cur is not None:
@@ -306,7 +313,7 @@ class Match:
                     if f.get("type") == "goal":
                         out = "made" if f.get("by") == who and f.get("kind") == "dunk" else out
                         break
-                    if f.get("type") == "hit" and f.get("on") == who and f.get("stuffed"):
+                    if f.get("type") in ("hit", "strip", "steal") and f.get("on") == who and f.get("stuffed"):
                         out = "stuffed"
                         break
                     if f.get("type") in ("kickoff", "over"):
@@ -325,6 +332,8 @@ class Match:
                 a, b = self.robots.get(e.get("by")), self.robots.get(e.get("on"))
                 if a:
                     a.hits_given.append(e)
+                    if e.get("truck"):
+                        a.melee["truck_hits"] = a.melee.get("truck_hits", 0) + 1
                 if b:
                     b.hits_taken.append(e)
                     if e.get("fumble"):
@@ -337,18 +346,39 @@ class Match:
                         continue
                     if f["t"] > t + 0.4:
                         break
-                    if f.get("type") == "hit" and f.get("by") == who and not f.get("slam"):
+                    fty = f.get("type")
+                    if fty == "hit" and f.get("by") == who and not f.get("slam") and not f.get("truck"):
                         out = "blew apart" if f.get("hard") else "bump"
                         break
-                    if f.get("type") == "juked" and f.get("by") == who:
-                        out = "juked"
+                    if fty in ("strip", "bump") and f.get("by") == who:
+                        out = "strip" if fty == "strip" else "bump"
                         break
-                    if f.get("type") == "clash" and who in (f.get("a"), f.get("b")):
+                    if fty in ("steal", "whiff") and f.get("who") == who:
+                        out = "steal" if fty == "steal" else "missed"
+                        break
+                    if fty == "clash" and who in (f.get("a"), f.get("b")):
                         out = "clash"
                         break
                 self.robots[who].tackles.append(out)
-            elif ty == "juke" and e.get("who") in self.robots:
-                self.robots[e["who"]].jukes += 1
+            elif ty in ("spin", "dash", "truck") and e.get("who") in self.robots:
+                mv = self.robots[e["who"]].moves
+                mv[ty] = mv.get(ty, 0) + 1
+            elif ty in ("strip", "bump"):
+                a, b = self.robots.get(e.get("by")), self.robots.get(e.get("on"))
+                if a:
+                    a.melee[ty + "s"] = a.melee.get(ty + "s", 0) + 1
+                if b and ty == "strip":
+                    b.melee["stripped"] = b.melee.get("stripped", 0) + 1
+                    b.fumbles += 1
+            elif ty in ("steal", "whiff"):
+                a, b = self.robots.get(e.get("who")), self.robots.get(e.get("on"))
+                if a:
+                    a.melee[ty + "s"] = a.melee.get(ty + "s", 0) + 1
+                if b and ty == "steal":
+                    b.melee["stolen"] = b.melee.get("stolen", 0) + 1
+            elif ty == "hand" and e.get("who") in self.robots:
+                ml = self.robots[e["who"]].melee
+                ml["hand_" + e.get("why", "run")] = ml.get("hand_" + e.get("why", "run"), 0) + 1
             elif ty == "jump" and e.get("who") in self.robots:
                 self.robots[e["who"]].jumps += 1
             elif ty == "ability" and e.get("who") in self.robots:
@@ -429,7 +459,7 @@ class Match:
                 ch["end"] = "score"
             else:
                 ch["end"] = {"pass": "pass lost", "shot": "missed shot", "dunk": "dunk stopped", "fumble": "fumble",
-                             "dead": "dead ball", "end": "time", "lost": "lost"}.get(last["end"], last["end"])
+                             "stolen": "stolen", "dead": "dead ball", "end": "time", "lost": "lost"}.get(last["end"], last["end"])
 
     # --- printing ---
 
@@ -529,13 +559,13 @@ class Match:
         rows = [
             ("time on the ball", cnt(lambda r: sum(c["dur"] for c in r.carries), 1) + " s"),
             ("carries", cnt(lambda r: len(r.carries))),
-            ("  got it: catch/intercept/pickup/block", " / ".join(
-                "%d" % sum(1 for c in carries if c["start"] == k) for k in ("catch", "intercept", "pickup", "block"))),
+            ("  got it: catch/intercept/pickup/block/steal", " / ".join(
+                "%d" % sum(1 for c in carries if c["start"] == k) for k in ("catch", "intercept", "pickup", "block", "steal"))),
             ("  carried, avg / longest", "%s / %s m" % (avg([c["path"] for c in carries]),
                                                         num(max([c["path"] for c in carries])) if carries else "-")),
             ("  gained toward goal, avg", "%s m" % avg([c["fwd"] for c in carries])),
-            ("  ended: pass/shot/dunk/fumble/dead", " / ".join(
-                "%d" % sum(1 for c in carries if c["end"] == k) for k in ("pass", "shot", "dunk", "fumble", "dead"))),
+            ("  ended: pass/shot/dunk/fumble/stolen/dead", " / ".join(
+                "%d" % sum(1 for c in carries if c["end"] == k) for k in ("pass", "shot", "dunk", "fumble", "stolen", "dead"))),
             ("passes thrown", cnt(lambda r: len(r.passes))),
             ("  completed", "%d (%s)" % (len(comp), pct(len(comp), len(passes)))),
             ("  intercepted", "%d" % sum(1 for p in passes if p["outcome"] == "intercepted")),
@@ -570,8 +600,16 @@ class Match:
             ("  bumped", cnt(lambda r: sum(1 for h in r.hits_taken if not h.get("hard")))),
             ("  fumbles", cnt(lambda r: r.fumbles)),
             ("tackles", cnt(lambda r: len(r.tackles))),
-            ("  apart / bump / juked / clash / miss", " / ".join("%d" % tackles.count(o) for o in ("blew apart", "bump", "juked", "clash", "missed"))),
-            ("jukes / jumps", "%d / %d" % (tot(lambda r: r.jukes), tot(lambda r: r.jumps))),
+            ("  apart / bump / strip / steal / clash / miss", " / ".join("%d" % tackles.count(o) for o in (
+                "blew apart", "bump", "strip", "steal", "clash", "missed"))),
+            ("  lost the ball: stripped / stolen", "%d / %d" % (tot(lambda r: r.melee.get("stripped", 0)),
+                                                                tot(lambda r: r.melee.get("stolen", 0)))),
+            ("with the ball: spin / dash / truck", " / ".join("%d" % tot(lambda r, k=k: r.moves.get(k, 0))
+                                                              for k in ("spin", "dash", "truck"))),
+            ("  truck hits", cnt(lambda r: r.melee.get("truck_hits", 0))),
+            ("ball-hand switches: run / spin", "%d / %d" % (tot(lambda r: r.melee.get("hand_run", 0)),
+                                                            tot(lambda r: r.melee.get("hand_spin", 0)))),
+            ("jumps", cnt(lambda r: r.jumps)),
             ("abilities used", cnt(lambda r: r.abilities)),
             ("sprinting", cnt(lambda r: r.sprint_t, 0) + " s  " + pct(tot(lambda r: r.sprint_t), tot(lambda r: r.play_t))),
             ("winded", cnt(lambda r: r.winded_t, 0) + " s"),
@@ -605,7 +643,8 @@ class Match:
                     "throws at the hole", "  run-up added, avg / max", "fakes",
                     "  made / missed / blocked", "dunks made / tried", "hits given: blew apart", "  bumps",
                     "  impact apart / bump", "  of them slams", "hits taken: blown apart", "  bumped", "  fumbles", "tackles",
-                    "  apart / bump / juked / clash / miss", "abilities used", "sprinting", "speed avg / top")
+                    "  apart / bump / strip / steal / clash / miss", "  lost the ball: stripped / stolen",
+                    "with the ball: spin / dash / truck", "  truck hits", "abilities used", "sprinting", "speed avg / top")
             return [x for x in self.stat_rows(rs) if x[0] in keep]
 
         self.table(cols, rows)
@@ -674,7 +713,7 @@ class Match:
                       + ("   held-power throws %d, avg power %.2f (%d let go on the way down)" % (
                           len(held), mean(held), sum(1 for d, h in thrown if h.get("real") and d.get("falling")))
                          if held else ""))
-            print("      tackle presses %d (%d with the ball: jukes), ability %d, jump %d" % (
+            print("      melee presses %d (%d with the ball: spin / dash / truck), ability %d, jump %d" % (
                 len(tk), sum(1 for d in tk if d.get("ball")), sum(1 for d in ins if d.get("k") == "ability"),
                 sum(1 for d in ins if d.get("k") == "jump")))
             if r.person:
@@ -722,7 +761,7 @@ class Match:
             rb = self.robots.get(c["who"])
             who = rb.short() if rb else "?"
             if k == 0:
-                lead = {"pickup": "picked up by", "intercept": "intercepted by", "block": "blocked by",
+                lead = {"pickup": "picked up by", "intercept": "intercepted by", "block": "blocked by", "steal": "stolen by",
                         "catch": "caught by"}.get(c["start"], c["start"])
             else:
                 prev = cs[k - 1]
@@ -733,6 +772,8 @@ class Match:
                     lead = "missed shot, rebound to"
                 elif prev["end"] == "fumble":
                     lead = "fumble, recovered by"
+                elif prev["end"] == "stolen":
+                    lead = "stolen by"
                 elif prev["end"] == "dunk":
                     lead = "dunk stopped, recovered by"
                 else:
@@ -755,7 +796,7 @@ class Match:
         print("    %d possessions, %.1f s and %.1f passes each on average; ended: %s" % (
             len(ch), mean([c["t1"] - c["t0"] for c in ch]), mean([c["passes"] for c in ch]),
             ", ".join("%s %d" % (k, sum(1 for c in ch if c["end"] == k))
-                      for k in ("score", "missed shot", "dunk stopped", "fumble", "pass lost", "dead ball", "time", "lost")
+                      for k in ("score", "missed shot", "dunk stopped", "fumble", "stolen", "pass lost", "dead ball", "time", "lost")
                       if any(c["end"] == k for c in ch))))
         for label, f in (("no pass", lambda c: c["passes"] == 0), ("1 pass", lambda c: c["passes"] == 1),
                          ("2+ passes", lambda c: c["passes"] >= 2)):

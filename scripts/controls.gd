@@ -7,7 +7,7 @@ extends RefCounted
 ##   move      WASD                    left stick / d-pad
 ##   aim       mouse                   right stick
 ##   throw     Q                       RT                 - pass or shot, by where you aim; in the air near the hole: dunk
-##   tackle    E                       X or RB            (juke while carrying)
+##   tackle    E                       X or RB            (MELEE: the robot's own move; another with the ball)
 ##   ability   F                       LB or Y
 ##   jump      Space                   A
 ##   sprint    Shift                   LT or L3

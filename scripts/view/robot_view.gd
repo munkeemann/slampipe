@@ -10,6 +10,11 @@ extends Node3D
 ## A heavy's tackle that lands hits everyone round him: a ground ring races out to the radius it reached, with dust
 ## rolling out behind it (shockwave()).
 ##
+## Carrying, one arm holds the ball where the sim has it (Athlete.ball_side's hand: posed onto the ball each frame) and
+## the other runs free; winding up a throw both arms go round it and the right winds back. The melee moves each have a
+## pose: the tackle and the shoulder lead with a dropped left shoulder, the swipe reaches across, the spin turns the
+## whole body round once (Athlete.spin_angle), the dash leans hard into it and the truck puts its head down.
+##
 ## Contract with Game: add as a child of the world, setup(role, team, tag) once, then sync(athlete, alpha, dt) every
 ## rendered frame; shockwave(pos, radius) on Match's "shockwave" event. Needs no camera and no other nodes. The feet
 ## are at this node's origin.
@@ -86,7 +91,7 @@ var _m_glow: StandardMaterial3D
 var _m_flame: StandardMaterial3D
 var _m_flame_core: StandardMaterial3D
 
-var _body: Node3D               # at the feet; lean, juke spin, wobble; scaled by size
+var _body: Node3D               # at the feet; lean, the spin move, wobble; scaled by size
 var _chest: Node3D
 var _arm_l: Node3D
 var _arm_r: Node3D
@@ -96,6 +101,10 @@ var _leg_l: Node3D
 var _leg_r: Node3D
 var _knee_l: Node3D
 var _knee_r: Node3D
+var _tip_l: Node3D              # the end of each arm (the fist / hand), for posing it onto the ball
+var _tip_r: Node3D
+var _arm_len := PackedFloat32Array([0.6, 0.0])   # shoulder to elbow and elbow to hand (0: no elbow), size 1
+var _grip := PackedFloat32Array([0.0, 0.0])      # how much the left / right arm holds the ball, easing 0..1
 var _pieces: Array[Piece] = []
 var _core: Piece
 var _visors: Array[MeshInstance3D] = []
@@ -207,6 +216,7 @@ func sync(a: Athlete, alpha: float, dt: float) -> void:
 	else:
 		_animate(a, p, dt)
 	_apply_pose()
+	_grip_arms(a, p, dt)
 	if _exploded:
 		_update_pieces(a, p, dt)
 	_update_fx(a, p, dt)
@@ -254,6 +264,20 @@ func piece_rest(i: int) -> Transform3D:
 
 func is_exploded() -> bool:
 	return _exploded
+
+
+## For tools: where the end of the right (side > 0) or left arm is, in the world.
+func hand_tip(side: float) -> Vector3:
+	return (_tip_r if side > 0.0 else _tip_l).global_position
+
+
+## For tools: which arm holds the ball now: +1 right, -1 left, 0 neither.
+func holding_side() -> float:
+	if _grip[1] > 0.5:
+		return 1.0
+	if _grip[0] > 0.5:
+		return -1.0
+	return 0.0
 
 
 func debug_info() -> Dictionary:
@@ -454,6 +478,9 @@ func _build_crusher() -> void:
 	for arm: Node3D in [_arm_l, _arm_r]:
 		_part(arm, _cyl(0.09, 0.09, 0.5), _m_metal, Vector3(0, -0.26, 0))
 		_part(arm, _box(0.34, 0.4, 0.36), _m_panel, Vector3(0, -0.66, 0))
+	_tip_l = _pivot(_arm_l, Vector3(0, -0.66, 0))
+	_tip_r = _pivot(_arm_r, Vector3(0, -0.66, 0))
+	_arm_len = PackedFloat32Array([0.66, 0.0])
 	# Exhaust vent on the back.
 	_part(_chest, _box(0.5, 0.36, 0.14), _m_frame, Vector3(0, 0.42, -0.38))
 
@@ -474,6 +501,9 @@ func _build_dasher() -> void:
 	_arm_r = _pivot(_chest, Vector3(-0.38, 0.5, 0))
 	_elb_l = _dasher_arm(_arm_l)
 	_elb_r = _dasher_arm(_arm_r)
+	_tip_l = _pivot(_elb_l, Vector3(0, -0.31, 0))
+	_tip_r = _pivot(_elb_r, Vector3(0, -0.31, 0))
+	_arm_len = PackedFloat32Array([0.29, 0.31])
 	# Backpack with two rocket nozzles pointing down and back.
 	_part(_chest, _box(0.3, 0.3, 0.12), _m_frame, Vector3(0, 0.38, -0.24))
 	for sd: float in [1.0, -1.0]:
@@ -518,6 +548,9 @@ func _build_hopper() -> void:
 	_arm_r = _pivot(_chest, Vector3(-0.44, -0.04, 0))
 	for arm: Node3D in [_arm_l, _arm_r]:
 		_part(arm, _cap(0.065, 0.34), _m_frame, Vector3(0, -0.13, 0))
+	_tip_l = _pivot(_arm_l, Vector3(0, -0.3, 0))
+	_tip_r = _pivot(_arm_r, Vector3(0, -0.3, 0))
+	_arm_len = PackedFloat32Array([0.3, 0.0])
 	# Little jetpack: two tanks and a nozzle.
 	_part(_chest, _cap(0.09, 0.38), _m_accent, Vector3(0.11, 0.02, -0.44))
 	_part(_chest, _cap(0.09, 0.38), _m_accent, Vector3(-0.11, 0.02, -0.44))
@@ -770,8 +803,19 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 			_want[BOB] = -0.16
 		else:
 			_slam_t = -1.0
-	# Carrying: arms out front round the ball. Charging a throw: the right arm winds back with the charge.
-	if a.has_ball:
+	# Carrying: one arm on the ball (posed onto it after this, in _grip_arms), the other free and held out a little.
+	# Winding up a throw (the ball at the throwing position) or dunking: both arms round it, the right winds back.
+	if a.has_ball and a.charge < 0.0 and a.state != Athlete.State.DUNK:
+		var right := _hold_side(a) > 0.0
+		_want[ARM_R_R if right else ARM_L_R] = 0.0
+		_want[ARM_L_R if right else ARM_R_R] += 0.3 if right else -0.3
+		if right:
+			_want[ARM_R_P] = -0.9
+			_want[ARM_R_Y] = 0.4
+		else:
+			_want[ARM_L_P] = -0.9
+			_want[ARM_L_Y] = -0.4
+	elif a.has_ball:
 		var pitch := -1.0
 		var inward := 0.45
 		var elbow := -0.8
@@ -803,9 +847,14 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 			_want[ELB_R] = lerpf(elbow, -1.5, k)
 			_want[TWIST] = -0.45 * k
 			_want[LEAN] -= 0.1 * k
+	var held := a.has_ball and a.charge < 0.0
+	var free_r := held and _hold_side(a) < 0.0     # the free arm, when one hand is on the ball
 	match a.state:
 		Athlete.State.TACKLE:
-			# Shoulder first: the left shoulder leads, the right arm swings back.
+			# Shoulder first: the left shoulder leads, the right arm swings back. The medium drops it lower.
+			if role == "dasher":
+				_want[ROLL] = -0.24
+				_want[TWIST] = -0.8
 			_want[LEAN] = 0.5
 			_want[TWIST] = -0.65
 			_want[CROUCH] = 0.15
@@ -820,10 +869,59 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 			_want[KNEE_L] = 0.4
 			_want[KNEE_R] = 0.9
 			_want[BOB] = -0.05
-		Athlete.State.JUKE:
-			_want[ARM_L_R] = 0.9
-			_want[ARM_R_R] = -0.9
-			_want[LEAN] = 0.1
+			if role == "dasher":
+				_want[CROUCH] = 0.3
+		Athlete.State.SWIPE:
+			# A quick reach: the right arm sweeps across in front, the body leaning and turning into it.
+			var t := clampf(_state_t / Athlete.SWIPE_TIME, 0.0, 1.0)
+			_want[LEAN] = 0.35
+			_want[CROUCH] = 0.1
+			_want[TWIST] = lerpf(0.35, -0.35, t)
+			_want[ARM_R_P] = -1.55
+			_want[ARM_R_Y] = lerpf(-0.8, 0.6, t)
+			_want[ARM_R_R] = 0.0
+			_want[ELB_R] = -0.1
+			_want[ARM_L_P] = 0.5
+			_want[ARM_L_R] = 0.4
+			_want[LEG_L] = -0.6
+			_want[LEG_R] = 0.5
+			_want[KNEE_R] = 0.6
+		Athlete.State.SPIN:
+			# Arms in tight while the body goes round (the spin itself is _spin, below).
+			_want[LEAN] = 0.05
+			_want[CROUCH] = 0.1
+			_want[ARM_L_R] = 0.15
+			_want[ARM_R_R] = -0.15
+			_want[ARM_L_P] = -0.6
+			_want[ARM_R_P] = -0.6
+			_want[LEG_L] = -0.25
+			_want[LEG_R] = 0.25
+		Athlete.State.DASH:
+			# Lean hard into the burst, a long stride, the free arm driving back.
+			_want[LEAN] = 0.5
+			_want[CROUCH] = 0.12
+			_want[LEG_L] = -0.95
+			_want[LEG_R] = 0.75
+			_want[KNEE_L] = 0.25
+			_want[KNEE_R] = 1.1
+			_want[BOB] = -0.06
+			_want[ARM_R_P if free_r or not held else ARM_L_P] = 0.95
+			_want[ELB_R if free_r or not held else ELB_L] = -0.5
+		Athlete.State.TRUCK:
+			# Head down, chest pitched over, the free forearm up in front like a battering ram.
+			_want[LEAN] = 0.3
+			_want[CROUCH] = 0.24
+			_want[BOB] = -0.08
+			if free_r:
+				_want[ARM_R_P] = -1.25
+				_want[ARM_R_Y] = 0.55
+				_want[ARM_R_R] = 0.0
+				_want[ELB_R] = -1.3
+			else:
+				_want[ARM_L_P] = -1.25
+				_want[ARM_L_Y] = -0.55
+				_want[ARM_L_R] = 0.0
+				_want[ELB_L] = -1.3
 		Athlete.State.DUNK:
 			_want[ARM_L_P] = -2.95
 			_want[ARM_R_P] = -2.95
@@ -852,14 +950,8 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 	var kk := 1.0 - exp(-POSE_RATE * dt)
 	for i in N_POSE:
 		_pose[i] = lerpf(_pose[i], _want[i], kk)
-	# Juke: one full spin, towards the side it is moving.
-	if a.state == Athlete.State.JUKE:
-		var side := signf(_last_fwd.cross(a.vel).y)
-		if side == 0.0:
-			side = 1.0
-		_spin = side * TAU * clampf(_state_t / Athlete.JUKE_TIME, 0.0, 1.0)
-	else:
-		_spin = 0.0
+	# Spin: the whole body goes round once (the sim's angle, so the ball in its hand goes round with it).
+	_spin = a.spin_angle()
 
 
 func _apply_pose() -> void:
@@ -876,6 +968,61 @@ func _apply_pose() -> void:
 	if _knee_l != null:
 		_knee_l.rotation = Vector3(_pose[KNEE_L], 0, 0)
 		_knee_r.rotation = Vector3(_pose[KNEE_R], 0, 0)
+
+
+## Which hand the ball is in now, as drawn: during a cross-over the old hand gives it up half way.
+func _hold_side(a: Athlete) -> float:
+	return -a.ball_side if a.swap_t > Athlete.SWAP_TIME * 0.5 else a.ball_side
+
+
+## Poses the arm holding the ball onto it (over whatever the pose channels said, by how much it holds: _grip): the
+## arm turns to point at a spot under the outside of the ball, and an arm with an elbow bends so its hand lands there.
+func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
+	if _exploded:
+		_grip.fill(0.0)
+		return
+	var want := [0.0, 0.0]
+	if a.has_ball and a.charge < 0.0 and a.state != Athlete.State.DUNK:
+		want[1 if _hold_side(a) > 0.0 else 0] = 1.0
+	var k := 1.0 - exp(-POSE_RATE * 1.4 * dt)
+	for i in 2:
+		_grip[i] = move_toward(lerpf(_grip[i], want[i], k), want[i], dt * 0.5)
+	if _grip[0] < 0.001 and _grip[1] < 0.001:
+		return
+	var ball := p + (a.ball_point() - a.pos)
+	var up := Basis(_q).y
+	var r_ball := Ball.RADIUS
+	for i in 2:
+		if _grip[i] < 0.001:
+			continue
+		var arm := _arm_r if i == 1 else _arm_l
+		var elbow := _elb_r if i == 1 else _elb_l
+		var out := (arm.global_position - _chest.global_position)
+		out = (out - up * out.dot(up)).normalized()
+		var spot := ball + (-up * 0.5 + out * 0.45) * r_ball
+		_reach(arm, elbow, spot, _grip[i])
+
+
+## Turns an arm (and bends its elbow, if it has one) so its hand lands on `spot` (world), blended in by w.
+func _reach(arm: Node3D, elbow: Node3D, spot: Vector3, w: float) -> void:
+	var chest := arm.get_parent() as Node3D
+	var d := chest.global_transform.affine_inverse() * spot - arm.position   # chest space: size-1 units
+	var dist := d.length()
+	if dist < 0.01:
+		return
+	var e := Vector3(0, -1, 0)
+	var bend := 0.0
+	if elbow != null and _arm_len[1] > 0.0:
+		var l1 := _arm_len[0]
+		var l2 := _arm_len[1]
+		var reach := clampf(dist, absf(l1 - l2) + 0.02, l1 + l2 - 0.002)
+		var inner := acos(clampf((l1 * l1 + l2 * l2 - reach * reach) / (2.0 * l1 * l2), -1.0, 1.0))
+		bend = -(PI - inner)
+		e = (Vector3(0, -l1, 0) + Vector3(0, -cos(bend), -sin(bend)) * l2).normalized()
+	var q := Quaternion(e, d / dist)
+	arm.quaternion = arm.quaternion.slerp(q, w)
+	if elbow != null:
+		elbow.rotation = Vector3(lerpf(elbow.rotation.x, bend, w), 0, 0)
 
 
 # --- blowing apart and putting back together ---

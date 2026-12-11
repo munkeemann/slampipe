@@ -366,7 +366,7 @@ func home_of(a: Athlete) -> Vector2:
 # --- judging a throw ---
 
 func _thrown(e: Dictionary) -> void:
-	var from: Vector3 = e.get("from", me.hand())
+	var from: Vector3 = e.get("from", me.throw_point())
 	var c := Arena.hole_center(Match.attack_side(me.team))
 	_fly = {"shot": e.type == "shot", "t": 0.0, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(),
 			"power": e.get("power", -1.0), "real": e.get("real", true), "reach": e.get("short", false),
@@ -461,7 +461,7 @@ func _throw_in(e: Dictionary) -> void:
 	_fly = {}
 	_trail_age = 0.0
 	if f.is_empty():
-		var from := me.hand()
+		var from := me.throw_point()
 		var c := Arena.hole_center(Match.attack_side(me.team))
 		f = {"shot": false, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(), "power": -1.0,
 				"real": true, "reach": false, "role": me.role, "spot": spot_name(), "foes": FOE_NAMES[foes], "rim": false}
@@ -616,7 +616,7 @@ static func look_at_hole(pc: PlayerCam, me: Athlete, pitch: float) -> void:
 ## launch, which carries the run-up or the jump it's let go in.
 static func arc_for(m: Match, me: Athlete) -> Dictionary:
 	var pts: Array[Vector3] = []
-	var from := me.hand()
+	var from := me.throw_point()
 	var pt := m.person_throw(me, from)
 	var b := Ball.new()
 	b.pos = from
