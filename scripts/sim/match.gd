@@ -34,13 +34,22 @@ const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other
 # can see): the ball flies exactly through that point, at passing pace. On open air (above a deck, the glass, the
 # roof): a real throw - hold shoot for power (THROW_MIN up to the thrower's arm, m/s, over Athlete.POWER_TIME), let go, and the
 # ball leaves along the crosshair at that speed; gravity does the rest, so a long shot means aiming above the hole.
+# Held past full the power falls back at the same rate; held to the bottom (Athlete.FAKE_TIME) the wind-up is called
+# off - no throw, the ball kept, a "fake" event - and a throw takes a fresh press. Letting go on the way down throws
+# at the power the meter shows then. A fake works with the crosshair on anything.
 # That launch line is pointed from the hand to cross the crosshair's ray where the ray hits (no sideways parallax
 # from the over-the-shoulder camera). Anyone can catch a person's throw; it's called a shot when it's headed at the
 # hole they attack, else a pass.
+# Every throw (people's and bots', not dunks or fumbles) carries INHERIT of the thrower's own velocity, like a
+# basketball: a run-up at the hole throws further, a jump on the way up adds lift, running away throws shorter. The arm
+# limits only the throw's own part (the ball's launch less the inherited part), so an exact throw still goes exactly
+# through its point (running at it, it reaches further), and bots still land theirs where they meant.
 const AIM_HOLE_R := 4.0        # how near the hole an exact throw's point must be to count as a shot
 const AIM_RANGE := 100.0
 const THROW_MIN := 6.0
 const THROW_MAX := 26.0         # (unused by people now: each robot has its own arm, Athlete.arm)
+const INHERIT := 0.6            # share of the thrower's velocity the ball leaves with (reach grows with speed squared:
+								# a full sprint at the hole already reaches ~40% further, the light's ~65%)
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -229,7 +238,8 @@ func _actions(dt: float) -> void:
 		if it.pass_ball:
 			pass_ball(a)
 		elif aiming(a):
-			# A person's throw: press to start winding up, hold for power (it waits at full), let go to throw.
+			# A person's throw: press to start winding up, hold for power (up to full, then back down), let go to
+			# throw. Held to the bottom it's a fake: called off, ball kept, and it takes a fresh press to wind up again.
 			# Pressed in the air near the hole it's a dunk.
 			if shoot_press and not a.grounded and can_dunk(a):
 				start_dunk(a)
@@ -237,7 +247,11 @@ func _actions(dt: float) -> void:
 				a.charge = 0.0
 			elif a.charge >= 0.0:
 				if it.shoot:
-					a.charge = minf(a.charge + dt, Athlete.POWER_TIME)
+					a.charge += dt
+					if a.charge >= Athlete.FAKE_TIME - 0.0001:
+						a.charge = -1.0
+						_count("fakes")
+						_event({"type": "fake", "who": a.id, "air": not a.grounded})
 				else:
 					shoot(a)
 		elif it.shoot:
@@ -416,6 +430,7 @@ func pass_ball(a: Athlete) -> void:
 		return
 	var r := pick_receiver(a)
 	var from := a.hand()
+	var w := inherited(a)
 	var target: Vector3
 	if r == null:
 		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
@@ -427,24 +442,28 @@ func pass_ball(a: Athlete) -> void:
 			var d0 := target - from
 			var hd0 := Vector2(d0.x, d0.z).length()
 			var t0 := clampf(hd0 / PASS_SPEED, 0.25, 1.6)
-			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0), a.arm)
+			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
+					a.arm, w)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
 			target = c + rv * est
 		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
 	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
-	v = within_arm(from, target, v, a.arm)
+	# The ball flies v (the run-up is part of it): the arm only has to make up the rest.
+	v = within_arm(from, target, v, a.arm, w)
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
-	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1})
+	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w})
 
 
 ## A person's throw: see the note at the top. Released as a "pass" so anyone can catch it; the event says shot or
 ## pass.
-## What a person's throw would do if they let go now from `from`: {v (launch velocity), real (open air: held
-## power and the crosshair's angle), hit (the aim point), at_hole, power}. No side effects (the sandbox's arc uses it).
+## What a person's throw would do if they let go now from `from`: {v (the ball's launch velocity, the run-up's share
+## included), inherit (that share: INHERIT x the thrower's velocity), real (open air: held power and the crosshair's
+## angle), hit (the aim point), at_hole, power, falling (the power was on its way back down), short (an exact throw at a
+## point out of reach even with this run-up)}. No side effects (the sandbox's arc uses it).
 func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 	var dir := a.intent.aim.normalized()
 	var hit := aim_point(a.intent.aim_from, dir, a)
@@ -452,17 +471,21 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 	var c := Arena.hole_center(side)
 	var real: bool = not (hit.surface or hit.who >= 0)
 	var power := throw_power(a)
+	var w := inherited(a)
 	var v: Vector3
 	var at_hole := false
+	var short := false
 	if real:
-		v = launch_dir(a, from) * lerpf(THROW_MIN, a.arm, power)
+		v = launch_dir(a, from) * lerpf(THROW_MIN, a.arm, power) + w
 		at_hole = dir.z * side > 0.0 and dir.y > 0.0
 	else:
 		var target := _ball_at(hit)
-		v = within_arm(from, target, through(from, target), a.arm)
+		v = within_arm(from, target, through(from, target), a.arm, w)
+		short = not passes_through(from, target, v)
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
-	return {"v": v, "real": real, "hit": hit, "at_hole": at_hole, "power": power}
+	return {"v": v, "inherit": w, "real": real, "hit": hit, "at_hole": at_hole, "power": power,
+			"falling": power_falling(a), "short": short}
 
 
 func _throw_person(a: Athlete, from: Vector3) -> void:
@@ -474,14 +497,14 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 	var v: Vector3 = pt.v
 	var at_hole: bool = pt.at_hole
 	_face_throw(a)
-	var want := v.length()
 	_release(a, from, v, "pass")
 	ball.shot_team = a.team
 	ball.at_hole = at_hole
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
-	# For the play log: where from, how fast, where the crosshair was, and whether the arm fell short of it.
-	var detail := {"from": from, "v": v, "point": hit.get("point", Vector3.ZERO), "arm": a.arm,
-			"short": not real and (want >= a.arm - 0.01 and Match.through(from, _ball_at(hit)).length() > a.arm)}
+	# For the play log: where from, how fast, what it inherited from the thrower's motion, where the crosshair was,
+	# whether the power was falling, and whether the arm fell short of the aimed point.
+	var detail := {"from": from, "v": v, "inherit": pt.inherit, "point": hit.get("point", Vector3.ZERO), "arm": a.arm,
+			"falling": pt.falling, "short": pt.short}
 	if at_hole:
 		_count("shots")
 		_count("shot_dist", hd)
@@ -505,16 +528,21 @@ static func through(from: Vector3, to: Vector3) -> Vector3:
 	return Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
 
 
-## A throw no faster than `arm`: the wanted launch if the arm can manage it, else the flattest launch at full arm
-## that still gets there, else (out of reach) full arm at the angle that goes furthest, which falls short.
-static func within_arm(from: Vector3, to: Vector3, want: Vector3, arm: float) -> Vector3:
-	if want.length() <= arm:
+## A throw whose own part (the launch less `inherit`, what the ball carries from the thrower's motion) is no faster
+## than `arm`: the wanted launch (one that goes through `to`) if the arm can manage it, else the flattest launch that
+## still gets there, else (out of reach) the arm at full in the direction that gets closest, which falls short.
+## Returns the ball's whole launch velocity, the inherited part included. Standing still (no inherit) it's the
+## textbook answer: the low arc at full arm, or full arm at the angle that goes furthest.
+static func within_arm(from: Vector3, to: Vector3, want: Vector3, arm: float, inherit := Vector3.ZERO) -> Vector3:
+	if (want - inherit).length() <= arm:
 		return want
 	var d := to - from
 	var flat := Vector2(d.x, d.z)
 	var x := flat.length()
 	if x < 0.01:
-		return want.normalized() * arm
+		return inherit + (want - inherit).normalized() * arm
+	if inherit.length_squared() > 0.0001:
+		return _within_arm_moving(d, arm, inherit)
 	var g := Ball.GRAVITY
 	var v2 := arm * arm
 	var disc := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)
@@ -525,6 +553,81 @@ static func within_arm(from: Vector3, to: Vector3, want: Vector3, arm: float) ->
 		ang = PI / 4.0 + 0.5 * atan2(d.y, x)
 	var h := flat / x
 	return Vector3(h.x * cos(ang), sin(ang), h.y * cos(ang)) * arm
+
+
+## The launch that carries a ball over `d` (from the hand to the target) in flight time t.
+static func _launch_in(d: Vector3, t: float) -> Vector3:
+	return Vector3(d.x / t, d.y / t + 0.5 * Ball.GRAVITY * t, d.z / t)
+
+
+## within_arm for a thrower on the move: the arm's part of a launch that takes flight time t is
+## |_launch_in(d, t) - inherit|. The flattest launch is the shortest flight whose part is within the arm (found by a
+## scan of flight times, then bisection); none within it, the arm at full toward the flight that needs the least.
+static func _within_arm_moving(d: Vector3, arm: float, inherit: Vector3) -> Vector3:
+	var top := arm + inherit.length()
+	var lo := Vector2(d.x, d.z).length() / top * 0.99           # no launch can cross the ground faster than this
+	var hi := 2.0 * top / Ball.GRAVITY + sqrt(2.0 * maxf(-d.y, 0.0) / Ball.GRAVITY) + 0.5
+	lo = maxf(lo, 0.01)
+	const N := 160
+	var step := (hi - lo) / N
+	var best_t := lo
+	var best := INF
+	var prev := lo
+	for i in range(1, N + 1):
+		var t := lo + step * i
+		var part := (_launch_in(d, t) - inherit).length()
+		if part <= arm:
+			return _launch_in(d, _arm_edge(d, arm, inherit, prev, t))
+		if part < best:
+			best = part
+			best_t = t
+		prev = t
+	# No sampled flight is within the arm: home in on the one that needs the least (golden section round the best
+	# sample). Within the arm after all (a reach right at the edge), take its edge; else full arm that way, short.
+	var a := maxf(best_t - step, lo)
+	var b := minf(best_t + step, hi)
+	const R := 0.6180339887
+	for k in 40:
+		var c1 := b - R * (b - a)
+		var c2 := a + R * (b - a)
+		if (_launch_in(d, c1) - inherit).length() < (_launch_in(d, c2) - inherit).length():
+			b = c2
+		else:
+			a = c1
+	var tm := 0.5 * (a + b)
+	var need := _launch_in(d, tm) - inherit
+	if need.length() <= arm:
+		return _launch_in(d, _arm_edge(d, arm, inherit, maxf(tm - step, lo), tm))
+	return inherit + need.normalized() * arm
+
+
+## Bisects for the flight time where a launch's arm part comes down to `arm`, between t_out (too much) and t_in
+## (within the arm).
+static func _arm_edge(d: Vector3, arm: float, inherit: Vector3, t_out: float, t_in: float) -> float:
+	for k in 30:
+		var mid := 0.5 * (t_out + t_in)
+		if (_launch_in(d, mid) - inherit).length() <= arm:
+			t_in = mid
+		else:
+			t_out = mid
+	return t_in
+
+
+## Whether a ball launched at v from `from` passes (within a couple of centimetres) through `to`.
+static func passes_through(from: Vector3, to: Vector3, v: Vector3) -> bool:
+	var d := to - from
+	var hv := Vector2(v.x, v.z).length()
+	var x := Vector2(d.x, d.z).length()
+	if hv < 0.001:
+		return x < 0.05 and (d.y <= 0.0 or v.y * v.y >= 2.0 * Ball.GRAVITY * d.y)
+	var t := x / hv
+	var at := from + v * t + Vector3(0, -0.5 * Ball.GRAVITY * t * t, 0)
+	return at.distance_to(to) < 0.05
+
+
+## What a throw carries from the thrower's own motion (the run-up, a jump on its way up).
+static func inherited(a: Athlete) -> Vector3:
+	return a.vel * INHERIT
 
 
 ## How far (flat) a throw from `from` can reach the hole's height: the edge of someone's shooting range.
@@ -594,13 +697,15 @@ func shoot(a: Athlete) -> void:
 	var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
 	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - Arena.HOLE_Y) / Ball.GRAVITY)
 	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
-	v = within_arm(from, tgt, v, a.arm)
+	# The ball flies v whatever the bot's run-up: the arm makes up the rest (and running at the hole, needs less).
+	var w := inherited(a)
+	v = within_arm(from, tgt, v, a.arm, w)
 	_release(a, from, v, "shot")
 	ball.shot_team = a.team
 	a.charge = -1.0
 	_count("shots")
 	_count("shot_dist", hd)
-	_event({"type": "shot", "who": a.id, "quality": q, "dist": hd})
+	_event({"type": "shot", "who": a.id, "quality": q, "dist": hd, "inherit": w})
 
 
 func can_dunk(a: Athlete) -> bool:
@@ -722,9 +827,22 @@ func use_ability(a: Athlete) -> void:
 	_event({"type": "ability", "who": a.id, "ability": a.ability})
 
 
-## 0..1: how much of a full-power throw a person's hold has built.
+## 0..1: how much of a full-power throw a person's hold has built: up to full over Athlete.POWER_TIME, then back
+## down at the same rate (0 at Athlete.FAKE_TIME, where the wind-up is called off).
 static func throw_power(a: Athlete) -> float:
-	return clampf(a.charge / Athlete.POWER_TIME, 0.0, 1.0)
+	return power_at(a.charge)
+
+
+## throw_power for a hold of `held` seconds.
+static func power_at(held: float) -> float:
+	if held <= Athlete.POWER_TIME + 0.0001:   # (a tick's rounding either side of the top is the top)
+		return clampf(held / Athlete.POWER_TIME, 0.0, 1.0)
+	return clampf(2.0 - held / Athlete.POWER_TIME, 0.0, 1.0)
+
+
+## A person's power is past full and on its way back down (toward a fake).
+static func power_falling(a: Athlete) -> bool:
+	return a.charge > Athlete.POWER_TIME + 0.0001
 
 
 ## Which way a person's throw leaves the hand: toward the crosshair's ray, crossing it where it hits something.

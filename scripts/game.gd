@@ -509,6 +509,9 @@ func _on_event(e: Dictionary) -> void:
 		"juked":
 			if tags.has(e.who) or tags.has(e.by):
 				hud.toast("JUKED!", Hud.team_color(m.athletes[e.who].team), 0.6)
+		"fake":
+			if tags.has(e.who):
+				hud.toast("FAKE", Hud.team_color(m.athletes[e.who].team), 0.5)
 		"overtime":
 			hud.banner("OVERTIME  -  next score wins", Color(1.0, 0.85, 0.35), 2.5)
 		"kickoff":

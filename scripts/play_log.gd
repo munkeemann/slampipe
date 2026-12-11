@@ -17,7 +17,11 @@ extends Node
 ##            role, ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
 ##            camera), person (a real person plays it; cam without person = a --humans bot)}]
 ##   ev       one sim event (Match.take_events): every field as the sim wrote it ("type", ids, Vector3s as arrays,
-##            athletes as their id), plus "@p": every robot's feet by id and "@b": the ball, right after that tick
+##            athletes as their id), plus "@p": every robot's feet by id and "@b": the ball, right after that tick.
+##            Throws ("shot", "pass") carry inherit: the velocity the ball took from the thrower's own motion (run-up,
+##            jump; Match.INHERIT of it), v being the whole launch; people's also falling (let go on the way down) and
+##            short (the aimed point was out of the arm's reach). "fake": a person held a throw to the bottom of the
+##            meter and it was called off (who, air)
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / juke / down / getup / dunk), b (has the
 ##            ball), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
@@ -27,7 +31,8 @@ extends Node
 ##            real people only: bots flick it). All carry ball / air (carrying / off the ground then). Throws and
 ##            tackles carry aim (Match.aim_info: hole, on_target, mate, who, point, surface, miss) and cam {yaw, pitch}
 ##            in degrees (yaw 0 looks down +z, pitch up positive); a release carries power (0..1, -1: no wind-up
-##            running) and held (seconds since the press).
+##            running: after a fake, say), falling (the power was on its way back down) and held (seconds since the
+##            press).
 ##   menu     start / back pressed in a match, the pause menu or the end screen: dev, press, mode, wall
 ##   mode     the game's screen changed: from, to (lobby / match / pause / over), wall
 ##   focus    the window lost or got back focus: in, wall
@@ -170,6 +175,7 @@ func before_step(g: Node) -> void:
 					"air": not a.grounded}
 			if not it.shoot:
 				d["power"] = Match.throw_power(a) if a.charge >= 0.0 else -1.0
+				d["falling"] = a.charge >= 0.0 and Match.power_falling(a)
 				d["held"] = t - float(was.shoot_t)
 			else:
 				was.shoot_t = t
