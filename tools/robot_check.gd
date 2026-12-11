@@ -1,7 +1,8 @@
 extends SceneTree
 ## Headless check for RobotView (scripts/view/robot_view.gd): builds a robot for every athlete of a Match, knocks two
 ## of them down twice (by the side glass and on a ramp) and checks that the pieces scatter, stay inside the arena and
-## above the ground, and all come back to their slots; then poses every state once. Prints PASS/FAIL lines.
+## above the ground, and all come back to their slots; then poses every state once, and plays the heavy's tackle
+## shockwave on the flat and on a ramp. Prints PASS/FAIL lines.
 ##   Godot_console.exe --headless --path . --script res://tools/robot_check.gd -- --check
 ##   ... -- --glb=C:/somewhere/robots.glb   also writes a lineup (3 orange, 3 teal, one mid-explosion) to render
 
@@ -42,6 +43,7 @@ func _main() -> void:
 			glb = arg.substr(6)
 	_check_knockdowns()
 	_check_states()
+	_check_shockwave()
 	if glb != "":
 		_export(glb)
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
@@ -352,6 +354,71 @@ func _frames(a: Athlete, v: RobotView, n: int, move: bool) -> void:
 		if move:
 			a.pos += Vector3(a.vel.x, 0, a.vel.z) * DT
 		v.sync(a, 1.0, DT)
+
+
+# --- the heavy's tackle shockwave ---
+
+## RobotView.shockwave() on a crusher in its tackle, on the flat and on a ramp: the ring races out to the radius it is
+## given and fades there, the dust rolls out behind it to about the radius, both lie on the surface, and it all goes.
+func _check_shockwave() -> void:
+	var a := Athlete.new()
+	a.set_role("crusher")
+	a.team = 0
+	var v := RobotView.new()
+	root.add_child(v)
+	v.setup("crusher", 0, "P1")
+	_report("crusher: no shockwave showing before one is set off", not v.shockwave_info().visible)
+	for spot: Array in [[3.0, -4.0, RobotView.WAVE_RADIUS, "on the flat"], [-2.0, Arena.HALF_LEN + 3.0, 3.2, "on a ramp"]]:
+		_place(a, spot[0], spot[1])
+		a.state = Athlete.State.TACKLE
+		for i in 6:
+			v.sync(a, 1.0, DT)
+		var radius: float = spot[2]
+		var at := Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z)
+		v.shockwave(at, radius)
+		var shown: bool = v.shockwave_info().visible
+		var ring_max := 0.0
+		var ring_out := -1.0      # when the ring first reaches 95% of the radius
+		var ring_last_alpha := 1.0
+		var dust_max := 0.0
+		var flat := true
+		var gone := -1.0
+		var t := 0.0
+		while t < 1.5:
+			v.sync(a, 1.0, DT)
+			t += DT
+			var d := v.shockwave_info()
+			if not d.visible:
+				gone = t
+				break
+			if d.ring > 0.0:
+				ring_max = maxf(ring_max, d.ring)
+				ring_last_alpha = d.ring_alpha
+				if ring_out < 0.0 and d.ring >= 0.95 * radius:
+					ring_out = t
+			dust_max = maxf(dust_max, d.dust)
+			var c: Vector3 = d.center
+			var n := Arena.surface_normal(Arena.s_at_z(c.z))
+			if absf(c.y - Arena.ground_y(c.z)) > 0.1 or (d.up as Vector3).dot(n) < 0.995 or Vector2(c.x - at.x, c.z - at.z).length() > 0.05:
+				flat = false
+		_report("crusher shockwave %s: ring out to %.2f m of %.1f (95%% by %.2f s), fades (alpha %.2f at the end)" % [spot[3],
+				ring_max, radius, ring_out, ring_last_alpha], shown and ring_max >= 0.97 * radius and ring_max <= 1.02 * radius
+				and ring_out > 0.0 and ring_out <= 0.3 and ring_last_alpha < 0.35,
+				"shown %s ring %.2f out at %.2f alpha %.2f" % [shown, ring_max, ring_out, ring_last_alpha])
+		_report("crusher shockwave %s: dust rolls out to %.2f m (radius %.1f), lies on the surface, all gone after %.2f s" % [
+				spot[3], dust_max, radius, gone], dust_max >= 0.85 * radius and dust_max <= 1.05 * radius and flat
+				and gone > 0.3 and gone <= 1.0, "dust %.2f flat %s gone %.2f" % [dust_max, flat, gone])
+	# Set off again half way through: starts over from the middle.
+	v.shockwave(Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z), 2.6)
+	for i in 8:
+		v.sync(a, 1.0, DT)
+	var mid: float = v.shockwave_info().ring
+	v.shockwave(Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z), 2.6)
+	v.sync(a, 1.0, DT)
+	var again: float = v.shockwave_info().ring
+	_report("crusher shockwave: set off again mid-way it starts over (ring %.2f m -> %.2f m)" % [mid, again],
+			again < mid * 0.6 and again > 0.0)
+	v.queue_free()
 
 
 # --- lineup for a render ---
