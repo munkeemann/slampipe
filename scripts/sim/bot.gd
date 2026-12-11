@@ -5,16 +5,19 @@ extends RefCounted
 ## Positions: each bot plays one, given per team by line-up (team_positions): the biggest robot is the centre, the
 ## next the wing, the smallest the guard (three of a kind: by slot). The position decides where it goes and what it
 ## looks for; the robot's own tools (melee move, ability, arm, speed) decide how.
-##   Centre (the heavy's job, Shaq): on defence stays home in its own paint between the hole and the danger, meets a
-##     carrier or dunker who comes close (hits, slams, jumps to stuff) and leans on anyone camped in its paint, but
-##     doesn't chase out to the perimeter. On offence posts up in their paint on the open side of the ball, takes the
-##     entry pass and finishes with a quick short shot (or a dunk run from the edge); with the ball in the back court it
-##     outlets to the guard. A chaser coming at its ball side: TRUCK (it can't be stripped while trucking).
+##   Centre (the heavy's job, Shaq): on defence stays home up the mound in its own paint, 3.5-4.5 m out between the
+##     hole and the danger (where a heavy reaches a dunker), meets a carrier who comes into the paint, jumps as a dunker
+##     comes in (a medium's dunk is only swatted by a heavy in the air), leans on anyone camped by the hole, but doesn't
+##     chase out to the perimeter. On offence goes up with the play and posts up in their paint once the ball is over
+##     halfway, on the open side of the ball, takes the entry pass and finishes with a quick short shot; with the ball
+##     in its own end it outlets to the guard. A chaser coming at its ball side: TRUCK (it can't be stripped then).
 ##   Wing (the medium, Kobe / LeBron): the slasher. Waits in a slot on the weak side and cuts at the rim; with the
-##     ball attacks the rim off the dribble (around a heavy guarding it, DASH past one in the way, up the mound,
-##     launch, JET to the hole), or takes a long open shot with its arm.
+##     ball attacks the rim off the dribble (around a heavy guarding it, DASH past one in the way or closing on the
+##     ball), dunking off the lip or with the long JET dunk (take off 8-11 m out sprinting straight at the hole, JET
+##     about 0.4 s later), or takes a long open shot with its arm. A heavy anchored on its line: mostly the shot.
 ##   Guard (the light, Iverson): brings it up and moves it on quickly, to a cutting wing or a posted-up centre first;
-##     shoots from range when open, and against a heavy guarding the rim it pulls up or kicks out instead of driving.
+##     pulls up from range when open (8 m or more: a light doesn't lay it in), keeps moving round the arc, and against
+##     a heavy guarding the rim it pulls up or kicks out instead of driving; boosts away from pressure in the open.
 ##     On defence it pressures the carrier (steals) while the wing sits in the passing lane, or the other way round,
 ##     whichever is nearer.
 ## Carrier, any position: throw if open within range, pass under pressure, the class's melee move on a defender close
@@ -25,13 +28,13 @@ extends RefCounted
 ## strips it, a swipe steals it). Loose ball: the nearest two go for where it will come down (the centre is keener
 ## near a hole and leaves the open court to the others).
 
-const PAINT_R := 10.0         # m, flat from either hole's centre: the paint (mirrors the rules' figure, Match.in_paint)
+const PAINT_R := Match.PAINT_R  # m, flat from either hole's centre: the paint (Match.in_paint)
 const POST_R := 7.5           # a centre posts up this far from the hole it attacks (just up the foot of the ramp)
 const HOME_R := 4.0           # a centre waits at home this far from its own hole (3.5-4.5: nearer as the ball comes),
                               # up the mound between the hole and the ball: where a heavy reaches a dunker from
 const SLOT_R := 15.0          # a wing waits this far out on the weak side, room for a run at the rim
 const TRAIL_D := 42.0         # m: a centre goes up to post once our carrier is this close to their hole (over halfway)
-const PICKUP_D := 45.0        # m: an on-ball defender picks the carrier up in front once it's this close to our hole
+const PICKUP_D := 45.0        # m: further than this from our hole, an on-ball defender picks the carrier up in front (no press)
 const ANG_MAX := 1.35         # rad: spots round a hole stay within this of straight out (the mound backs onto the end glass)
 
 var me: Athlete
@@ -49,6 +52,9 @@ var pos_of := {}               # athlete id -> position, for my whole team
 var post_ang := 0.0            # centre: the post spot it holds (angle round the hole, see _round_hole)
 var cutting := false           # wing: on its cut at the rim (else waiting in the slot)
 var doing := ""                # what it did this tick, in a word (tests and tools read it): carry, post, home, ...
+var hold_t := 0.0              # s: how long I've had the ball (a carrier held up too long settles for a contested shot)
+var jet_from := 0.0            # a jetter's long dunk: take off this far (flat) from the hole, then JET ...
+var jet_at := 0.0              # ... this long after take-off; 0 while not on one
 
 
 func _init(athlete: Athlete, match_ref: Match, skill_level: float = 0.6, seed_value: int = 0) -> void:
@@ -81,6 +87,7 @@ static func team_positions(mt: Match, team: int) -> Dictionary:
 func update(dt: float) -> void:
 	pos_of = team_positions(m, me.team)
 	position = pos_of.get(me.id, "wing")
+	hold_t = hold_t + dt if me.has_ball else 0.0
 	var it := me.intent
 	var keep_shoot := it.shoot
 	it.clear()
@@ -197,9 +204,9 @@ static func _ang_of(p: Vector3, side: int) -> float:
 
 
 ## A heavy, up, in either paint: he can't be knocked down, stripped or stolen from there, his hits flatten a carrier,
-## and he swats dunks (mirrors Match.anchored).
+## and he swats dunks (Match.anchored).
 static func _anchored(a: Athlete) -> bool:
-	return a.role == "crusher" and not a.is_down() and minf(_hole_d(a.pos, 1), _hole_d(a.pos, -1)) < PAINT_R
+	return Match.anchored(a)
 
 
 ## An anchored heavy of theirs in the paint I attack (the nearest the hole), or null.
@@ -378,17 +385,32 @@ func _shake_chaser(side: int, opps: Array[Athlete], hoop: Vector3) -> bool:
 ## How keen (per think) this carrier is to go up the ramp for a dunk rather than shoot or pass.
 func _drive_chance(side: int, hd: float, reach: float, lane_clear: bool, rim_guard: Athlete) -> float:
 	var in_range := hd < reach * 0.85
-	if rim_guard != null and _is_light():
-		# A light at the rim with a heavy there gets stuffed: hardly ever (now and then at low skill).
-		return 0.15 * (1.0 - skill)
+	if _is_light():
+		# A light at the rim with a heavy there gets swatted: hardly ever (now and then at low skill). With nobody
+		# home it still mostly pulls up or moves it on: speed, passing and range are its game.
+		if rim_guard != null:
+			return 0.15 * (1.0 - skill)
+		return 0.5 * _position_drive(side, hd, in_range, lane_clear, rim_guard)
+	return _position_drive(side, hd, in_range, lane_clear, rim_guard)
+
+
+## An anchored heavy of theirs on my line to the hole: he swats a dunk (a medium's if he jumps for it).
+func _on_my_line(rim_guard: Athlete, side: int) -> bool:
+	return rim_guard != null and _seg_dist(rim_guard.pos, me.pos, Arena.hole_center(side)) < 3.8
+
+
+func _position_drive(side: int, hd: float, in_range: bool, lane_clear: bool, rim_guard: Athlete) -> float:
 	match position:
 		"wing":
-			# The slasher: goes at the rim from anywhere it can get a run, around a heavy, past one in the way.
-			if hd < 27.0:
-				if lane_clear or rim_guard != null:
-					return 0.65 if in_range else 0.85
-				return 0.4 if me.offence == "dash" else 0.15   # one in the way: dash past it
-			return 0.0
+			# The slasher: in its range it picks the drive or the open shot (best arm); out of it, it drives. A heavy
+			# home on its line: mostly the shot or the pass instead (now and then round him); one in the way: dash past.
+			if hd > 27.0 or (not in_range and hd > Match.arm_reach(me.arm, me.throw_point().y) * 0.92):
+				return 0.85 if hd < 27.0 else 0.0
+			if _on_my_line(rim_guard, side):
+				return 0.2
+			if lane_clear or rim_guard != null:
+				return 0.6
+			return 0.4 if me.offence == "dash" else 0.15
 		"centre":
 			# From the edge of the paint with a lane: a run up (from the post itself there's no run-up: shoot).
 			if hd > Arena.FOOT_R + 1.5 and hd < 17.0 and lane_clear and rim_guard == null:
@@ -415,6 +437,23 @@ func _drive_goal(side: int, hoop: Vector3, rim_guard: Athlete) -> Vector3:
 	return _round_hole(side, theirs + away * 1.2, Arena.FOOT_R + 2.0)
 
 
+## Whether to take off now for a long jet dunk: a jetter with JET ready, on the flat or the foot of the ramp at its
+## take-off distance, sprinting nearly straight at the hole, and no anchored heavy waiting on that line (a medium's
+## dunk is swatted by a heavy who jumps for it).
+func _long_jet_ok(side: int, hoop: Vector3, hd: float, rim_guard: Athlete) -> bool:
+	if me.ability != "jet" or me.ability_cd > 0.0 or me.jet_used or not me.grounded or jet_from <= 0.0:
+		return false
+	if hd > jet_from or hd < jet_from - 1.5:
+		return false
+	var at := _flat(hoop - me.pos) / hd
+	var v := _flat(me.vel)
+	if v.dot(at) < 7.5 or v.normalized().dot(at) < 0.96:
+		return false
+	if rim_guard != null and _seg_dist(rim_guard.pos, me.pos, hoop) < 3.8:
+		return false
+	return true
+
+
 func _pass_to(t: Athlete) -> void:
 	me.intent.pass_dir = _flat(t.pos - me.pos)
 	me.intent.pass_ball = true
@@ -428,17 +467,22 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	var opps := _opponents()
 	var threat := _nearest(opps, me.pos)
 	var threat_d := _flat(threat.pos - me.pos).length() if threat != null else 99.0
-	# In the air off the lip: dunk (the medium jets closer if short).
+	# In the air: dunk when it can start. On a long jet dunk, JET at its moment after take-off; off the lip, the medium
+	# jets closer if short.
 	if not me.grounded:
-		it.move = _flat(hoop - me.pos).normalized() * 0.5
+		it.move = _flat(hoop - me.pos).normalized() * (1.0 if jet_at > 0.0 else 0.5)
 		if m.can_dunk(me):
 			it.shoot = true
 		elif keep_shoot and me.charge >= 0.0:
 			it.shoot = me.charge < release_at
-		elif me.ability == "jet" and not me.jet_used and me.ability_cd <= 0.0 and hd < 7.0 and me.vel.y < 1.0:
-			it.ability = true
-			it.move = _flat(hoop - me.pos).normalized()
+		elif me.ability == "jet" and not me.jet_used and me.ability_cd <= 0.0:
+			if jet_at > 0.0:
+				it.ability = me.air_time >= jet_at
+			elif hd < 7.0 and me.vel.y < 1.0:
+				it.ability = true
+				it.move = _flat(hoop - me.pos).normalized()
 		return
+	jet_at = 0.0
 	# Up on the deck with the ball: jump and slam it in.
 	if Arena.on_deck(me.pos.x, me.pos.z) and signf(me.pos.z) == side:
 		it.move = _flat(hoop - me.pos).normalized() * (0.6 if hd > 2.2 else 0.0)
@@ -484,9 +528,11 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		if o != null:
 			_pass_to(o)
 			return
-	# The guard runs the offence: the cutter or the post first, quickly.
+	# The guard runs the offence: the cutter or the post first, quickly; held a moment, to whoever is open.
 	if think and position == "guard" and hd < 34.0 and rng.randf() < 0.3 + 0.4 * skill:
 		var t := _playmaker_target(side)
+		if t == null and hold_t > 1.2 and rng.randf() < 0.4:
+			t = _open_mate(side)
 		if t != null:
 			_pass_to(t)
 			return
@@ -501,9 +547,14 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	if think:
 		var committed := going_for_dunk and _on_ramp(side) and _flat(me.vel).dot(to_hoop / maxf(hd, 0.01)) > 3.0
 		# The slasher sticks with a drive once it's started (a heavy at home is gone round, one in the way dashed past).
-		committed = committed or (going_for_dunk and position == "wing" and hd < 27.0 and not (_is_light() and rim_guard != null))
+		committed = committed or (going_for_dunk and position == "wing" and hd < 27.0 and not (_is_light() and rim_guard != null)
+				and not (_on_my_line(rim_guard, side) and hd < PAINT_R + 4.0 and not _on_ramp(side)))
 		if not committed:
+			var was := going_for_dunk
 			going_for_dunk = rng.randf() < _drive_chance(side, hd, reach, lane_clear, rim_guard)
+			if going_for_dunk and not was:
+				# A long jet dunk's take-off: further out the better the bot (12 m is the edge; 8-11 is safe).
+				jet_from = rng.randf_range(lerpf(7.5, 9.0, skill), lerpf(9.0, 10.8, skill))
 	if think and not going_for_dunk:
 		var max_range := reach * lerpf(0.7, 0.92, skill)
 		var spread := m.shot_spread(me, 1.0)
@@ -515,9 +566,16 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		if position == "centre" and hd < PAINT_R + 1.0:
 			room = 0.0 if _anchored(me) else 1.6    # in the post: a quick turn and a short shot (a heavy there can't be stripped)
 			quick = 0.5
-		# Shots from the lower ramp (the paint) are fine; not from up the steep part.
+		# Shots from the lower ramp (the paint) are fine; not from up the steep part. A light pulls up from out of the
+		# paint's middle (8 m or more) rather than lay it in.
 		var footing := not Arena.on_mound(me.pos.x, me.pos.z) or Arena.mound_r(me.pos.x, me.pos.z) > 5.0
-		if hd > 4.5 and hd < max_range and threat_d > room and spread < 0.75 + 0.3 * (1.0 - skill) and footing:
+		var min_d := 7.5 if _is_light() else 4.5
+		if hold_t > 3.0:
+			# Held up too long: settle for a contested shot (and closer in), then for any shot in range.
+			room = minf(room, 1.2 if hold_t < 5.0 else 0.0)
+			min_d = 4.5
+			spread = minf(spread, 0.7)
+		if hd > min_d and hd < max_range and threat_d > room and spread < 0.75 + 0.3 * (1.0 - skill) and footing:
 			it.shoot = true
 			release_at = clampf(quick + rng.randfn(0.0, 0.16 * (1.0 - skill) + 0.03), 0.3, 1.3)
 			return
@@ -540,6 +598,14 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		if out != null:
 			_pass_to(out)
 			return
+	# The medium's long dunk: sprinting straight at the hole with the lane open, take off 8-11 m out and JET in the air.
+	if going_for_dunk and _long_jet_ok(side, hoop, hd, rim_guard):
+		it.move = to_hoop / hd
+		it.sprint = true
+		it.jump = true
+		jet_at = clampf(0.4 + rng.randfn(0.0, 0.02 + 0.06 * (1.0 - skill)), 0.3, 0.5)
+		doing = "jet_dunk"
+		return
 	# Run: at the ramp under the ring when going for a dunk, otherwise to my spot (the centre to the post, the others
 	# to the top, in range), around defenders. (A dunk run goes straight up the mound at the hole and on past it, from
 	# whichever side you're on.)
@@ -549,7 +615,12 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	elif position == "centre":
 		goal = _round_hole(side, _ang_of(me.pos, side), POST_R)
 	elif position == "guard" and hd < 24.0:
-		goal = _round_hole(side, _ang_of(me.pos, side) * 0.8, clampf(reach * 0.75, 9.0, 16.0))
+		# Round the arc in my range, never standing still with it (a still ball is an easy steal).
+		var r_g := clampf(reach * 0.75, 9.0, 16.0)
+		var a_g := _ang_of(me.pos, side)
+		if absf(a_g) > 0.9:
+			side_pref = -signf(a_g)
+		goal = _round_hole(side, a_g + side_pref * 0.6, r_g)
 	var dir := _flat(goal - me.pos).normalized()
 	if not _on_ramp(side):
 		for o in opps:
@@ -558,7 +629,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 			if d < 7.0 and d > 0.01 and (o.pos.z - me.pos.z) * side > -1.5:
 				dir += away / d * (7.0 - d) / 7.0 * 1.3
 	var gd := _flat(goal - me.pos).length()
-	it.move = dir.normalized() * (clampf(gd / 2.0, 0.0, 1.0) if not going_for_dunk else 1.0)
+	it.move = dir.normalized() * (clampf(gd / 2.0, 0.0, 1.0) if not going_for_dunk and position == "centre" else 1.0)
 	it.sprint = (me.stamina > 0.2 or going_for_dunk) and (going_for_dunk or gd > 3.0)
 	if think and me.ability == "boost" and me.ability_cd <= 0.0 and not _on_ramp(side):
 		# Into a dunk run, or (quick handles) away from a defender on me in the open court.
@@ -855,11 +926,12 @@ func _defend_rim(side: int, carrier: Athlete, think: bool) -> void:
 	var gap := _flat(carrier.pos - me.pos).length()
 	var my_hd := _hole_d(me.pos, own)
 	if not carrier.grounded and gap < 7.0 and cd < PAINT_R:
-		# A flier at our rim: up to meet it, and hit it if it's in reach.
+		# A flier at our rim: up to meet it (a medium's or heavy's dunk is only swatted by a heavy in the air), and hit
+		# it if it's in reach.
 		doing = "swat"
 		if _try_tackle(carrier, think):
 			return
-		if me.grounded and gap < 5.5:
+		if me.grounded and (gap < 5.0 or carrier.state == Athlete.State.DUNK):
 			me.intent.jump = true
 		var mid := _round_hole(own, _ang_of(carrier.pos, own), HOME_R)
 		_go(mid, false, 0.4)

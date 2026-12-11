@@ -2096,23 +2096,28 @@ func _bot_positions() -> void:
 	hd = Bot._hole_d(c.pos, 1)
 	ok(bc.doing == "post" and hd < Bot.PAINT_R and hd > 5.0, "the centre posts up in their paint (%s, %.1f m from the hole)" % [bc.doing, hd])
 
-	# At the rim with teal's heavy home (five tries each): orange's light pulls up or kicks out, never goes up with it;
-	# orange's medium mostly goes at the rim, round the heavy.
-	var drives := {1: 0, 2: 0}
-	var ups := {1: 0, 2: 0}
-	for who in [2, 1]:
+	# At the rim with teal's heavy home (five tries each). Orange's light, the heavy on its line, never goes up with it
+	# (it pulls up or kicks out). Orange's medium, the heavy on its line and in its range, mostly shoots instead; from
+	# out of range with the heavy off its line it goes at the rim and gets up.
+	var at := Arena.hole_center(1)
+	var cases := [[2, 0.0, 13.0, 0.0], [1, 0.0, 13.0, 0.0], [1, -1.2, 25.5, 0.25]]
+	var drives := []
+	var ups := []
+	for cs in cases:
+		var n_drove := 0
+		var n_up := 0
 		for k in 5:
 			m = fresh()
 			var heavy: Athlete = m.athletes[3]
-			var at := Arena.hole_center(1)
-			heavy.spawn(0.5, at.z - 4.0, Vector3(0, 0, -1))
-			var a: Athlete = m.athletes[who]
-			a.spawn(1.0 - k, at.z - 13.0 - k, Vector3(0, 0, 1))
+			heavy.spawn(at.x + sin(cs[1]) * 4.0, at.z - cos(cs[1]) * 4.0, Vector3(0, 0, -1))
+			var a: Athlete = m.athletes[cs[0]]
+			var ang: float = cs[3] + k * 0.05
+			a.spawn(at.x + sin(ang) * (cs[2] + k * 0.3), at.z - cos(ang) * (cs[2] + k * 0.3), Vector3(0, 0, 1))
 			give(m, a)
 			var b := Bot.new(a, m, 1.0, 13 + k)
 			var drove := false
 			var launched := false
-			for i in int(3.0 / DT):
+			for i in int(4.0 / DT):
 				b.update(DT)
 				m.step(DT)
 				m.take_events()
@@ -2120,10 +2125,13 @@ func _bot_positions() -> void:
 				launched = launched or (a.has_ball and not a.grounded and Arena.hole_dist(a.pos) < Match.DUNK_REACH)
 				if m.phase != Match.Phase.PLAY:
 					break
-			drives[who] += 1 if drove else 0
-			ups[who] += 1 if launched else 0
-	ok(drives[2] == 0 and ups[2] == 0, "a light doesn't drive at an anchored heavy (drove %d of 5, got up %d)" % [drives[2], ups[2]])
-	ok(drives[1] >= 3 and ups[1] >= 2, "a medium goes at the rim round a heavy (drove %d of 5, got up %d)" % [drives[1], ups[1]])
+			n_drove += 1 if drove else 0
+			n_up += 1 if launched else 0
+		drives.append(n_drove)
+		ups.append(n_up)
+	ok(drives[0] == 0 and ups[0] == 0, "a light doesn't drive at an anchored heavy (drove %d of 5, got up %d)" % [drives[0], ups[0]])
+	ok(drives[1] <= 3, "a medium in its range with an anchored heavy on its line mostly shoots instead (drove %d of 5)" % drives[1])
+	ok(drives[2] >= 4 and ups[2] >= 3, "a medium goes at the rim with the heavy off its line (drove %d of 5, got up %d)" % [drives[2], ups[2]])
 
 	# A heavy carrying in the open court trucks when a chaser comes at its ball side.
 	m = fresh()
