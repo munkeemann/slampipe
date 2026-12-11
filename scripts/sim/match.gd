@@ -44,8 +44,11 @@ const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
 # Melee: the medium's shoulder and the light's swipe go for the ball. Either gets it only when the ball is on the side
-# of the carrier that faces them and the move is aimed within MELEE_CONE of the line to it (ball_exposed).
+# of the carrier that faces them and the move is aimed within MELEE_CONE of the line to it (ball_exposed). The
+# shoulder is a body blow: it jars the ball loose from square behind or beside too, and only a ball held clearly on
+# the far side (more than about 110 degrees round from the shoulder) is safe from it.
 const MELEE_CONE := 35.0       # degrees
+const SHOULDER_BEHIND := 0.35  # the shoulder's side rule: ball offset . line to the shoulder (both unit) above minus this
 const SWIPE_REACH := 1.2       # a swipe takes the ball if it's this close to the light's chest
 const SWIPE_BODY := 0.3        # a swipe that gets this close to the carrier (on top of both radii) without the ball whiffs
 const STRIP_SPEED := 6.0       # a stripped ball flies off along the shoulder's lunge this fast (and up STRIP_UP)
@@ -53,13 +56,15 @@ const STRIP_UP := 3.5
 const BUMP_IMPACT := 8.0       # a shoulder's bump shoves at least this hard
 const BUMP_STAGGER := 0.6
 const TRUCK_REACH := 0.3       # the truck runs into defenders this close in front of him (on top of both radii)
-# The ball hand: a carrier moving toward one side of the court (as seen looking at the hole it attacks) wants the ball
-# in that hand; once it has wanted the other hand for HAND_SWITCH s in a row, the ball crosses over.
+# The ball hand: a carrier cutting toward one side wants the ball in that hand, judged by which way it runs up or down
+# the court (not by the hole it attacks: running back toward its own end, its right is the other side); once it has
+# wanted the other hand for HAND_SWITCH s in a row, the ball crosses over.
 const STRIP_GRAB := 0.3         # s: a stripped ball gets away from the shoulder first (a loose ball, not a steal)
 const LOST_CD := 0.8            # s: after losing the ball to a steal or a strip, no melee (no snatching it straight back)
 const HAND_SWITCH := 1.0
 const HAND_STRAIGHT := 15.0    # degrees: running this close to straight at or away from the hole wants neither hand
 const HAND_MOVING := 1.0       # m/s: slower than this wants neither
+const HAND_ACROSS := 12.0      # degrees: running this close to straight across the court wants neither
 const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other team this soon (a defender standing
 							   # beside the thrower doesn't get it for free; one out in front still does)
 # People have one throw (shoot) and no help: no snapping to teammates, no leading, no forgiveness, no random spread.
@@ -523,11 +528,11 @@ func held_ball(b: Athlete) -> Vector3:
 
 ## Whether a move by a going `aim` gets at b's ball: the ball is on the side of b that faces a, and the move is aimed
 ## within MELEE_CONE of the line from a to the ball (all flat).
-func ball_exposed(a: Athlete, b: Athlete, aim: Vector3) -> bool:
+func ball_exposed(a: Athlete, b: Athlete, aim: Vector3, behind: float = 0.0) -> bool:
 	var bp := held_ball(b)
 	var off := Vector3(bp.x - b.pos.x, 0, bp.z - b.pos.z)
 	var to_a := Vector3(a.pos.x - b.pos.x, 0, a.pos.z - b.pos.z)
-	if off.dot(to_a) <= 0.0:
+	if off.length() < 1e-4 or to_a.length() < 1e-4 or off.normalized().dot(to_a.normalized()) <= -behind:
 		return false
 	var line := Vector3(bp.x - a.pos.x, 0, bp.z - a.pos.z)
 	var flat := Vector3(aim.x, 0, aim.z)
@@ -542,14 +547,23 @@ static func _side_name(s: float) -> String:
 	return "right" if s > 0.0 else "left"
 
 
-## The hand a's run asks for: +1 right, -1 left, 0 neither (standing, or running within HAND_STRAIGHT of straight at
-## or away from the hole it attacks). Judged as seen looking at that hole: right = attack direction x up.
-static func wanted_hand(a: Athlete) -> float:
+## The hand a's run asks for: +1 right, -1 left, 0 neither. Judged by the way a runs up or down the court, whichever
+## hole that's toward: right = that way x up, so the ball goes in the hand on the side the robot cuts toward (running
+## back toward its own end it's the same rule, not mirrored by the hole it attacks). Neither when standing, running
+## within HAND_STRAIGHT of straight up or down the court, or running nearly straight across it (no up or down to
+## judge by: the ball stays where it is; a new ball, `fresh`, goes by the hole a attacks then).
+static func wanted_hand(a: Athlete, fresh: bool = false) -> float:
 	var v := Vector3(a.vel.x, 0, a.vel.z)
 	if v.length() < HAND_MOVING:
 		return 0.0
-	var right := Vector3(0, 0, attack_side(a.team)).cross(Vector3.UP)
-	var lat := v.normalized().dot(right)
+	var u := v.normalized()
+	var way := signf(u.z)
+	if absf(u.z) < sin(deg_to_rad(HAND_ACROSS)):
+		if not fresh:
+			return 0.0
+		way = attack_side(a.team)
+	var right := Vector3(0, 0, way).cross(Vector3.UP)
+	var lat := u.dot(right)
 	if absf(lat) < sin(deg_to_rad(HAND_STRAIGHT)):
 		return 0.0
 	return signf(lat)
@@ -582,7 +596,7 @@ func _switch_hand(a: Athlete, why: String) -> void:
 
 ## A new ball (catch, pickup, steal, restart) starts in the hand on the side a runs toward, else the right.
 func _new_hand(a: Athlete) -> void:
-	var want := wanted_hand(a)
+	var want := wanted_hand(a, true)
 	a.ball_side = want if want != 0.0 else 1.0
 	a.hand_t = 0.0
 	a.swap_t = 0.0
@@ -1284,7 +1298,7 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	var had := b.has_ball
 	var dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
-	var strip := had and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir)
+	var strip := had and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND)
 	var bp := held_ball(b) if had else b.center()
 	b.shove(dir, maxf(impact, BUMP_IMPACT))
 	b.stagger = maxf(b.stagger, BUMP_STAGGER)

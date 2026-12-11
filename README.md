@@ -248,13 +248,17 @@ lines record each setting and every throw's result, and `tools/session_report.py
     again, but stays on its feet with the ball.
 - The melee button is each robot's own move: without the ball the heavy tackles, the medium lowers a shoulder and the
   light swipes at the ball; with it the heavy trucks, the medium dashes and the light spins (the table above).
-- The ball rides in one hand, out to the side and a little in front. It goes to the hand on the side of the court
-  you're running toward (as you look at the hole you attack): angle right and after a second it crosses over to the
-  right hand; run straight at the hole or away from it, or stand, and it stays where it is. A catch or pickup lands
-  in the hand on the side you're moving to (the right if you're not). Winding up a throw brings it in to the throwing
+- The ball rides in one hand, out to the side and a little in front. It goes to the hand on the side you're cutting
+  toward, judged by which way you run up or down the court (either way: running back toward your own end, angling to
+  your right still means your right hand): after a second it crosses over. Run straight up or down the court, straight
+  across it, or stand, and it stays where it is. A catch or pickup lands in the hand on the side you're moving to (running
+  straight across, as you look at the hole you attack; the right if you're not moving). Winding up a throw brings it in to the throwing
   spot in front of you, so every throw leaves from the same place. Keep your body between the ball and a defender.
 - The medium's shoulder and the light's swipe only get the ball from its side: the hit has to land on the half of the
-  carrier the ball is on, and be aimed at the ball (within 35 degrees). Anything else is a bump (the shoulder: shoved
+  carrier the ball is on, and be aimed at the ball (within 35 degrees). The shoulder is a body blow, so it also jars it
+  loose from straight behind or beside the ball (only a ball held clearly on the far side, more than about 110 degrees
+  round, is safe from it), and its lunge is longer and faster than the heavy's tackle (0.42 s, up to 17 m/s: from 3.5 m
+  behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
   and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
