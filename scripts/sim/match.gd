@@ -68,6 +68,9 @@ const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other
 const AIM_HOLE_R := 4.0        # how near the hole an exact throw's point must be to count as a shot
 const AIM_RANGE := 100.0
 const THROW_MIN := 6.0
+const LOFT := 0.349             # a held throw into open air leaves 20 degrees above the crosshair's line (a long shot at
+                                # 50 degrees is aimed about 30 up, still looking toward the hole, the camera still up)...
+const LOFT_TOP := 1.396         # ...but never steeper than 80
 const THROW_MAX := 26.0         # (unused by people now: each robot has its own arm, Athlete.arm)
 const INHERIT := 0.6            # share of the thrower's velocity the ball leaves with (reach grows with speed squared:
 								# a full sprint at the hole already reaches ~40% further, the light's ~65%)
@@ -603,7 +606,7 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 	var at_hole := false
 	var short := false
 	if real:
-		v = launch_dir(a, from) * lerpf(THROW_MIN, a.arm, power) + w
+		v = real_dir(a, from) * lerpf(THROW_MIN, a.arm, power) + w
 		at_hole = dir.z * side > 0.0 and dir.y > 0.0
 	else:
 		var target := _ball_at(hit)
@@ -974,13 +977,42 @@ static func power_falling(a: Athlete) -> bool:
 	return a.charge > Athlete.POWER_TIME + 0.0001
 
 
-## Which way a person's throw leaves the hand: toward the crosshair's ray, crossing it where it hits something.
+## The line from the hand to the crosshair's ray, crossing it where it hits something (no parallax).
 func launch_dir(a: Athlete, from: Vector3) -> Vector3:
 	var dir := a.intent.aim.normalized()
 	var hit := aim_point(a.intent.aim_from, dir, a)
 	var dist := clampf((hit.point as Vector3).distance_to(a.intent.aim_from), 6.0, 45.0)
 	var through := a.intent.aim_from + dir * dist
 	return (through - from).normalized()
+
+
+## Which way a held throw into open air leaves the hand: launch_dir lifted by LOFT (CrossHair marks it).
+func real_dir(a: Athlete, from: Vector3) -> Vector3:
+	return lofted(launch_dir(a, from))
+
+
+## d tipped up by LOFT in its own vertical plane, no steeper than LOFT_TOP (already steeper: unchanged).
+static func lofted(d: Vector3) -> Vector3:
+	var flat := Vector2(d.x, d.z)
+	var h := flat.length()
+	if h < 0.0001:
+		return d
+	var el := atan2(d.y, h)
+	var up := minf(el + LOFT, LOFT_TOP)
+	if up <= el:
+		return d
+	var f := flat / h
+	return Vector3(f.x * cos(up), sin(up), f.y * cos(up))
+
+
+## For a crosshair ray (from, dir) of a's: whether it's on open air (a throw now would be a held one, lofted), and the
+## way that throw would leave the hand. The view's CrossHair marks it every frame from the camera itself.
+func real_aim(a: Athlete, from: Vector3, dir: Vector3) -> Dictionary:
+	var hit := aim_point(from, dir, a)
+	if hit.surface or hit.who >= 0:
+		return {"real": false, "dir": Vector3.ZERO}
+	var dist := clampf((hit.point as Vector3).distance_to(from), 6.0, 45.0)
+	return {"real": true, "dir": lofted((from + dir * dist - a.throw_point()).normalized())}
 
 
 func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:

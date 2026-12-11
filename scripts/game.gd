@@ -107,13 +107,20 @@ func _ready() -> void:
 		enter_menu()
 
 
-## WASD moves the focus in the menus like the arrows do (once: the InputMap outlives this node).
+## WASD moves the focus in the menus like the arrows do, and A on any gamepad presses the button in focus (Godot 4's
+## ui_accept has no gamepad button of its own: only Enter and Space). Once: the InputMap outlives this node.
+## (The join screen's buttons take no focus, so A there only joins; B is Controls' cancel, not ui_cancel.)
 func _menu_keys() -> void:
 	for pair in [["ui_up", KEY_W], ["ui_down", KEY_S], ["ui_left", KEY_A], ["ui_right", KEY_D]]:
 		var e := InputEventKey.new()
 		e.physical_keycode = pair[1]
 		if not InputMap.action_has_event(pair[0], e):
 			InputMap.action_add_event(pair[0], e)
+	var pad_a := InputEventJoypadButton.new()
+	pad_a.button_index = JOY_BUTTON_A
+	pad_a.device = -1   # every pad
+	if not InputMap.action_has_event("ui_accept", pad_a):
+		InputMap.action_add_event("ui_accept", pad_a)
 
 
 # --- settings ---

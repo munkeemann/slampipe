@@ -6,6 +6,8 @@ extends Control
 ## Under it, two plain bars: the throw's power while a throw is held (it fills to full, then empties again in another
 ## colour: let go, or hold to the bottom for a fake), and below that the sprint's stamina while it isn't full. The stamina bar's length is the role's tank (Athlete.ROLES[role].stamina: the light's is longer);
 ## it goes grey while the robot is winded.
+## Holding the ball with the crosshair on open air, a small ring above the crosshair marks the way a held throw
+## leaves (Match.LOFT higher: aim the crosshair lower than the arc you want, and the camera stays up).
 ## Their ability's name with a thin cooldown bar sits in a corner: under the tag (top left) when the screen is split,
 ## bottom left on a full screen. Ready is gold; cooling down is grey with the seconds left.
 
@@ -37,6 +39,7 @@ var _abil_cd := 0.0
 var _abil_total := 1.0
 var _role := ""
 var _tag_name := ""
+var loft_at := Vector2(-1, -1)  # the held throw's way out on this overlay (Match.LOFT over the crosshair); off: < 0
 var _top_inset := 0.0          # the tag starts this far down (SplitScreen: the score panel is over this cell's corner)
 
 
@@ -143,6 +146,10 @@ func _draw() -> void:
 	for dir in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		draw_line(c + dir * gap, c + dir * (gap + tick), color, 2.4 * k)
 	draw_circle(c, 2.0 * k, color)
+	# Where a held throw would leave: a small ring above the crosshair.
+	if loft_at.x >= 0.0:
+		draw_arc(loft_at, 6.0 * k, 0.0, TAU, 20, SHADOW, 4.0 * k)
+		draw_arc(loft_at, 6.0 * k, 0.0, TAU, 20, color, 1.8 * k)
 	# The throw's power while it's held: a plain bar under the crosshair (how hard, not whether it's right).
 	if power >= 0.0:
 		var w := 90.0 * k
@@ -169,6 +176,13 @@ func set_power(p: float, p_falling: bool = false) -> void:
 	if not is_equal_approx(p, power) or p_falling != falling:
 		power = p
 		falling = p_falling
+		queue_redraw()
+
+
+## Called every frame: where the held throw would leave on this overlay (Vector2(-1, -1): no mark).
+func set_loft(at: Vector2) -> void:
+	if not at.is_equal_approx(loft_at):
+		loft_at = at
 		queue_redraw()
 
 
@@ -229,6 +243,8 @@ func mock_shapes() -> Array:
 	var tick := 11.0 * k
 	for dir in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		out.append({"line": [c + dir * gap, c + dir * (gap + tick)], "color": color, "width": 2.4 * k})
+	if loft_at.x >= 0.0:
+		out.append({"rect": Rect2(loft_at - Vector2(6, 6) * k, Vector2(12, 12) * k), "color": color, "outline": 1.8 * k})
 	if power >= 0.0:
 		var w := 90.0 * k
 		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, 6.0 * k))

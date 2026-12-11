@@ -38,10 +38,10 @@ const CONTROLS := [
 		["Move", "W A S D", "L stick", ""],
 		["Aim", "Mouse", "R stick", ""],
 		["Jump", "Space", "A", ""],
-		["Sprint", "Shift", "LT|L3", ""],
+		["Sprint", "Shift", "RT|L3", ""],
 	]},
 	{"title": "BALL", "rows": [
-		["Throw", "Q", "RT", "Hold for power, let go."],
+		["Throw", "Q", "LT", "Hold for power, let go."],
 		["Pass", "", "", "aim at a teammate"],
 		["Shot", "", "", "aim at the hole: 2"],
 		["Dunk", "", "", "in the air by the hole: 3"],

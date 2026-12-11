@@ -968,13 +968,13 @@ func high_arc(from: Vector3, to: Vector3, v: float) -> float:
 	return atan((v * v + sqrt(disc)) / (g * d))
 
 
-## Hold shoot for `hold` ticks then let go, aiming from the hand along `pitch` toward `to` (no camera parallax).
-## Returns the events.
+## Hold shoot for `hold` ticks then let go, so the ball leaves from the hand along `pitch` toward `to` (no camera
+## parallax): the crosshair is Match.LOFT lower, as a person aims it. Returns the events.
 func throw_real(m: Match, a: Athlete, to: Vector3, hold: int, pitch_for: Callable, seconds: float = 5.0) -> Array[Dictionary]:
 	return run(m, seconds, func(i):
 		var from := a.hand()
 		var flat := Vector3(to.x - from.x, 0, to.z - from.z).normalized()
-		var pitch: float = pitch_for.call(from)
+		var pitch: float = pitch_for.call(from) - Match.LOFT
 		a.intent.aim = (flat * cos(pitch) + Vector3.UP * sin(pitch)).normalized()
 		a.intent.aim_from = from
 		a.intent.shoot = i >= 1 and i <= hold)
@@ -1060,6 +1060,12 @@ func _aimed_shots() -> void:
 	var hit: Vector3 = m6.aim_point(a6.intent.aim_from, a6.intent.aim, a6).point
 	var along := (hit - a6.hand()).normalized()
 	ok(ld.dot(along) > 0.9999, "the launch line points from the hand at the crosshair's hit point")
+	# Into open air a held throw leaves LOFT above that line (the ring over the crosshair), never steeper than LOFT_TOP.
+	for deg in [0.0, 30.0, 70.0]:
+		var d := Vector3(0, sin(deg_to_rad(deg)), cos(deg_to_rad(deg)))
+		var up := rad_to_deg(asin(Match.lofted(d).y))
+		var want := minf(deg + rad_to_deg(Match.LOFT), rad_to_deg(Match.LOFT_TOP))
+		ok(absf(up - want) < 0.1, "a held throw aimed %d degrees up leaves at %.1f (want %.1f)" % [deg, up, want])
 
 
 ## A quick tap of shoot (press on tick 1, let go on tick 2) while aiming at `at`.
