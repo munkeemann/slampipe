@@ -31,6 +31,7 @@ func _init() -> void:
 	_juke()
 	_contact_speed_and_angle()
 	_class_speeds()
+	_class_contact()
 	_pass_and_catch()
 	_interception()
 	_stuffed_dunk()
@@ -116,7 +117,7 @@ func _ramp_ride() -> void:
 	var came_back := false
 	var n := int(9.0 / DT)
 	for i in n:
-		a.intent.move = Vector3(0, 0, 1) if i < 150 else Vector3(0, 0, -1)
+		a.intent.move = Vector3(0, 0, 1) if i < 230 else Vector3(0, 0, -1)
 		a.intent.sprint = true
 		m.step(DT)
 		if not a.grounded and a.pos.y > Arena.RAMP_H:
@@ -159,18 +160,21 @@ func _dunk() -> void:
 
 
 func _throw() -> void:
-	for dist in [12.0, 20.0, 30.0]:
+	# [who, distance, should it go in]: the light's arm reaches about 15 m, the medium's about 26 m.
+	for spec in [[2, 12.0, true], [2, 20.0, false], [1, 20.0, true], [1, 24.0, true], [0, 20.0, false]]:
 		var m := fresh()
 		m.shot_error_scale = 0.0
-		var a := m.athletes[2]
+		var a := m.athletes[spec[0]]
+		var dist: float = spec[1]
 		var hz := Arena.hole_center(1).z
 		a.spawn(3.0, hz - dist, Vector3(0, 0, 1))
 		give(m, a)
 		var evs := run(m, 5.0, func(i):
 			a.intent.shoot = i < 48)
 		var g := find(evs, "goal")
-		ok(g.get("kind", "") == "throw" and m.score[0] == Match.POINTS_THROW,
-				"a perfect throw from %d m drops in (events %s)" % [int(dist), str(g)])
+		var scored: bool = g.get("kind", "") == "throw" and m.score[0] == Match.POINTS_THROW
+		ok(scored == spec[2], "a bot %s's perfect throw from %d m %s (reach %.1f m)" % [a.role, int(dist),
+				"drops in" if spec[2] else "falls short", Match.arm_reach(a.arm, a.hand().y)])
 	ok(Match.shot_quality(0.33) < 0.8 and Match.shot_quality(0.8) == 1.0 and Match.shot_quality(1.3) < 0.5,
 			"the charge meter has a sweet spot")
 
@@ -269,7 +273,7 @@ func _pass_and_catch() -> void:
 	ok(not find(evs, "catch").is_empty() and r.has_ball, "a pass reaches the teammate")
 	# A pass to a teammate on the run is led.
 	var m2 := fresh()
-	var a2 := m2.athletes[0]
+	var a2 := m2.athletes[1]   # the medium: a long pass needs its arm
 	var r2 := m2.athletes[2]
 	a2.spawn(-4.0, -5.0, Vector3(0, 0, 1))
 	r2.spawn(6.0, 2.0, Vector3(0, 0, 1))
@@ -478,20 +482,20 @@ func throw_real(m: Match, a: Athlete, to: Vector3, hold: int, pitch_for: Callabl
 		a.intent.shoot = i >= 1 and i <= hold)
 
 
-func power_speed(hold: int) -> float:
+func power_speed(hold: int, arm: float) -> float:
 	var charge := minf((hold - 1) * DT, Athlete.POWER_TIME)
-	return lerpf(Match.THROW_MIN, Match.THROW_MAX, charge / Athlete.POWER_TIME)
+	return lerpf(Match.THROW_MIN, arm, charge / Athlete.POWER_TIME)
 
 
 func _aimed_shots() -> void:
 	var c := Arena.hole_center(1)
 	# The right power and the right angle from 14 m: in. Too little or too much power with that angle: out.
-	var hold := 56
-	var v := power_speed(hold)
+	var hold := 70
+	var v := power_speed(hold, fresh().athletes[1].arm)
 	var pitch_box := {"p": 0.0}
 	for spec in [[0, true, "right"], [-10, false, "too little"], [10, false, "too much"]]:
 		var m := fresh()
-		var a := m.athletes[2]
+		var a := m.athletes[1]
 		a.spawn(2.0, c.z - 14.0, Vector3(0, 0, 1))
 		give(m, a)
 		var evs := throw_real(m, a, c, hold + int(spec[0]), func(from):
@@ -501,13 +505,20 @@ func _aimed_shots() -> void:
 		var scored: bool = find(evs, "goal").get("kind", "") == "throw"
 		ok(scored == spec[1], "a real throw from 14 m with %s power %s (pitch %.1f deg)"
 				% [spec[2], "goes in" if spec[1] else "misses", rad_to_deg(pitch_box.p)])
-	# 30 m needs nearly full power; holding past full waits there, and the throw still goes where it's aimed.
+	# 25 m needs the medium's arm at nearly full power; holding past full waits there, and the throw still goes where
+	# it's aimed. The light can't get there at all.
 	var m2 := fresh()
-	var a2 := m2.athletes[2]
-	a2.spawn(-2.0, c.z - 30.0, Vector3(0, 0, 1))
+	var a2 := m2.athletes[1]
+	a2.spawn(-2.0, c.z - 25.0, Vector3(0, 0, 1))
 	give(m2, a2)
-	var evs2 := throw_real(m2, a2, c, 150, func(from): return high_arc(from, c, Match.THROW_MAX), 6.0)
-	ok(find(evs2, "goal").get("kind", "") == "throw", "a full-power throw from 30 m at the right angle goes in")
+	var evs2 := throw_real(m2, a2, c, 150, func(from): return high_arc(from, c, a2.arm), 6.0)
+	ok(find(evs2, "goal").get("kind", "") == "throw", "the medium's full-power throw from 25 m at the right angle goes in")
+	var ml := fresh()
+	var al := ml.athletes[2]
+	al.spawn(-2.0, c.z - 25.0, Vector3(0, 0, 1))
+	give(ml, al)
+	var evl := throw_real(ml, al, c, 150, func(_from): return deg_to_rad(45.0), 6.0)
+	ok(find(evl, "goal").is_empty(), "the light's full-power throw from 25 m falls short")
 	var sh := find(evs2, "shot")
 	ok(not sh.is_empty() and sh.get("power", 0.0) == 1.0, "held past full, the throw waits at full power")
 	# The ball leaves along the crosshair: aimed off to the side, it goes off to the side.
@@ -703,6 +714,67 @@ func _class_speeds() -> void:
 			a.intent.sprint = true
 			box.top = maxf(box.top, Vector3(a.vel.x, 0, a.vel.z).length()))
 		tops[a.role] = box.top
-	ok(tops.dasher > tops.hopper + 1.0 and tops.hopper > tops.crusher + 1.0,
-			"the classes run at clearly different speeds (dasher %.1f, hopper %.1f, crusher %.1f m/s)"
-			% [tops.dasher, tops.hopper, tops.crusher])
+	ok(tops.hopper > tops.dasher + 1.5 and tops.dasher > tops.crusher + 1.5,
+			"the classes run at clearly different speeds (light %.1f, medium %.1f, heavy %.1f m/s)"
+			% [tops.hopper, tops.dasher, tops.crusher])
+	var m := fresh()
+	ok(m.athletes[2].stamina_mult > 1.5 and m.athletes[1].arm > m.athletes[2].arm + 3.0
+			and m.athletes[0].aoe_tackle and not m.athletes[1].aoe_tackle,
+			"the light sprints longest, the medium throws furthest, the heavy's tackles hit all round him")
+
+
+## Heavy: hard to tackle, hits hard, and his tackle hits everyone round him. Light: easy to tackle.
+func _class_contact() -> void:
+	var sprint := Athlete.SPRINT_SPEED   # a medium's sprint
+	# [victim id, what should happen when a sprinting medium hits their side]
+	for spec in [[3, false, "heavy"], [5, true, "light"]]:
+		var m := fresh()
+		var tackler := m.athletes[1]
+		var victim := m.athletes[spec[0]]
+		victim.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		give(m, victim)
+		tackler.spawn(0.0, -1.7, Vector3(0, 0, 1))
+		tackler.vs = sprint
+		tackler.vel = Vector3(0, 0, sprint)
+		var evs := run(m, 0.4, func(i):
+			tackler.intent.move = Vector3(0, 0, 1)
+			tackler.intent.tackle = i == 0)
+		var h := find(evs, "hit")
+		ok(not h.is_empty() and h.hard == spec[1], "a sprinting medium into a %s's side %s (impact %.1f)"
+				% [spec[2], "blows them apart" if spec[1] else "only bumps them", h.get("impact", 0.0)])
+	# A sprinting heavy tackles one robot with two more close by: all three are hit at once, with a shockwave.
+	var m := fresh()
+	var heavy := m.athletes[0]
+	var near := [m.athletes[4], m.athletes[5], m.athletes[3]]
+	heavy.spawn(0.0, -3.0, Vector3(0, 0, 1))
+	near[0].spawn(0.0, -0.5, Vector3(0, 0, -1))
+	near[1].spawn(-1.5, -1.2, Vector3(1, 0, 0))
+	near[2].spawn(-12.0, 10.0, Vector3(0, 0, -1))   # far away: untouched
+	var run_up := Athlete.SPRINT_SPEED * heavy.speed_mult
+	heavy.vs = run_up
+	heavy.vel = Vector3(0, 0, run_up)
+	var evs := run(m, 0.6, func(i):
+		heavy.intent.move = Vector3(0, 0, 1)
+		heavy.intent.sprint = true
+		heavy.intent.tackle = i == 0)
+	var sw := find(evs, "shockwave")
+	var on := {}
+	for e in evs:
+		if e.type == "hit" and e.by == heavy.id:
+			on[e.on] = e
+	ok(not sw.is_empty() and on.has(near[0].id) and on.has(near[1].id) and not on.has(near[2].id),
+			"a heavy's tackle hits everyone round him at once, not those far off (hit %s)" % str(on.keys()))
+	ok(on.has(near[1].id) and on[near[1].id].get("aoe", false), "hits from the shockwave are marked aoe")
+	ok(near[1].state == Athlete.State.DOWN, "a light caught in a sprinting heavy's shockwave is blown apart")
+	# From a standstill the heavy's tackle only bumps a medium.
+	var m2 := fresh()
+	var h2 := m2.athletes[0]
+	var v2 := m2.athletes[4]
+	h2.spawn(0.0, -2.2, Vector3(0, 0, 1))
+	v2.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	give(m2, v2)
+	var evs2 := run(m2, 0.4, func(i):
+		h2.intent.tackle = i == 0)
+	var hh := find(evs2, "hit")
+	ok(not hh.is_empty() and not hh.hard and v2.has_ball, "a standing heavy's tackle only bumps a medium (impact %.1f)"
+			% hh.get("impact", 0.0))

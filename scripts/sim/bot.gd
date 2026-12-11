@@ -121,19 +121,25 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 	var reach := me.radius() + target.radius() + Match.TACKLE_REACH + Athlete.TACKLE_SPEED * Athlete.TACKLE_TIME * 0.55
 	if not me.grounded:
 		reach = me.radius() + target.radius() + Match.TACKLE_REACH + 1.6
+	if me.aoe_tackle:
+		reach = Match.TACKLE_AOE_R + 0.8
 	if d > reach or not think:
 		return false
 	var dir := _flat(lead).normalized()
 	# What the hit would come to with the lunge this tackle would make.
 	var saved := me.vel
-	me.vel = Vector3(dir.x, 0, dir.z) * me.lunge_speed(dir)
-	var hard := Match.hit_impact(me, target, dir) >= Match.HARD_HIT
+	var lunge := me.lunge_speed(dir)
+	me.vel = Vector3(dir.x, 0, dir.z) * lunge
+	var impact := Match.hit_impact(me, target, dir)
+	if me.aoe_tackle:
+		impact = maxf(impact, Match.AOE_SHARE * lunge * sqrt(me.power / target.power))
+	var hard := impact >= Match.HARD_HIT
 	me.vel = saved
 	# Skilled bots don't throw a tackle that will only bump (they run up and come in square instead), except a
 	# carrier right on top of them, whom a bump still slows.
 	if not hard:
 		var worth := target.has_ball and d < 1.6 and rng.randf() < 0.4
-		if not worth and rng.randf() < skill:
+		if not worth:
 			return false
 	me.intent.move = dir
 	me.intent.tackle = true
@@ -177,7 +183,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		for o in opps:
 			if _flat(o.pos - me.pos).length() < Match.SLAM_HARD_R - 0.2 and o.grounded:
 				close += 1
-		if close >= 1 and threat_d < 2.0:
+		if close >= 2 and threat_d < 2.0:
 			it.ability = true
 			return
 	# Juke a tackle that is coming.
@@ -198,16 +204,25 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		if _on_ramp(side):
 			going_for_dunk = true
 		elif hd < 20.0 and lane_clear:
-			going_for_dunk = rng.randf() < 0.75
+			# The long arm (the medium) would mostly rather shoot from range; the others go up the ramp.
+			var in_range := hd < Match.arm_reach(me.arm, me.hand().y) * 0.85
+			going_for_dunk = rng.randf() < (0.3 if in_range else 0.75)
 		elif not lane_clear and not _on_ramp(side):
 			going_for_dunk = false
 	if think and not going_for_dunk:
-		var max_range := lerpf(14.0, 24.0, skill)
+		var max_range := Match.arm_reach(me.arm, me.hand().y) * lerpf(0.7, 0.92, skill)
 		var spread := m.shot_spread(me, 1.0)
 		if hd > 5.0 and hd < max_range and threat_d > 3.0 and spread < 0.75 + 0.3 * (1.0 - skill) \
 				and absf(me.pos.z) < Arena.HALF_LEN:
 			it.shoot = true
 			release_at = clampf(0.82 + rng.randfn(0.0, 0.16 * (1.0 - skill) + 0.03), 0.3, 1.3)
+			return
+	# Out of my range: move it on to someone open further up, or to someone who can shoot from where they are.
+	if think and hd > Match.arm_reach(me.arm, me.hand().y) * 0.9 and rng.randf() < 0.25 + 0.4 * skill:
+		var fwd := _forward_mate(side)
+		if fwd != null:
+			it.pass_dir = _flat(fwd.pos - me.pos)
+			it.pass_ball = true
 			return
 	if think and threat_d < 4.0 + 2.0 * skill:
 		var mate := _open_mate(side)
@@ -236,7 +251,7 @@ func _open_mate(side: int) -> Athlete:
 	var opps := _opponents()
 	for t in _mates():
 		var dist := _flat(t.pos - me.pos).length()
-		if dist < 4.0 or dist > 26.0:
+		if dist < 4.0 or dist > _pass_range():
 			continue
 		var lane := 99.0
 		for o in opps:
@@ -246,6 +261,41 @@ func _open_mate(side: int) -> Athlete:
 		var marked := m.open_space(t)
 		var ahead := (t.pos.z - me.pos.z) * side
 		var sc := minf(marked, 8.0) * 0.6 + minf(lane, 5.0) * 0.4 + ahead * 0.12 - dist * 0.04
+		if sc > best_sc:
+			best_sc = sc
+			best = t
+	return best
+
+
+## How far I can pass on a flat-ish lob without it dying short.
+func _pass_range() -> float:
+	return me.arm * me.arm / Ball.GRAVITY * 0.85
+
+
+## An open teammate worth passing to when I'm out of range: well ahead of me, or already in their own range.
+func _forward_mate(side: int) -> Athlete:
+	var best: Athlete = null
+	var best_sc := 0.0
+	var opps := _opponents()
+	var hoop := Arena.hole_center(side)
+	var my_hd := _flat(hoop - me.pos).length()
+	for t in _mates():
+		if t.is_down() or not t.grounded:
+			continue
+		var dist := _flat(t.pos - me.pos).length()
+		if dist < 5.0 or dist > _pass_range():
+			continue
+		var lane := 99.0
+		for o in opps:
+			lane = minf(lane, _seg_dist(o.pos, me.pos, t.pos))
+		if lane < 2.0 or m.open_space(t) < 3.5:
+			continue
+		var their_hd := _flat(hoop - t.pos).length()
+		var gain := my_hd - their_hd
+		var in_range := their_hd < Match.arm_reach(t.arm, t.hand().y) * 0.85
+		if gain < 4.0 and not in_range:
+			continue
+		var sc := gain * 0.2 + (3.0 if in_range else 0.0) + minf(m.open_space(t), 8.0) * 0.3
 		if sc > best_sc:
 			best_sc = sc
 			best = t
@@ -295,7 +345,8 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 		if think and me.ability_cd <= 0.0:
 			if me.ability == "boost" and gap > 7.0:
 				me.intent.ability = true
-			elif me.ability == "slam" and gap < Match.SLAM_HARD_R - 0.2 and carrier.grounded and me.grounded:
+			elif me.ability == "slam" and gap < Match.SLAM_HARD_R - 0.2 and carrier.grounded and me.grounded \
+					and me.tackle_cd > 0.0:
 				me.intent.ability = true
 				return
 			elif me.ability == "jet" and not carrier.grounded and gap < 6.0 and carrier.pos.y > me.pos.y + 1.5:
@@ -323,7 +374,15 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 				return
 			_go(_on_pitch(danger.pos.lerp(carrier.pos, 0.3)), true)
 			return
-	# Guard the ramp under our ring.
+	# Guard the ramp under our ring, and step up into a carrier coming at it: a hit needs speed, so meet them head on
+	# at a run rather than waiting for them.
+	var to_c := _flat(carrier.pos - me.pos)
+	var coming := (carrier.pos.z - me.pos.z) * own < -1.0 and _flat(carrier.vel).dot(-to_c.normalized()) > 2.0
+	if coming and to_c.length() < 11.0 and carrier.grounded:
+		if _try_tackle(carrier, think):
+			return
+		_go(carrier.pos + _flat(carrier.vel) * 0.15, true)
+		return
 	_go(ramp_base, _flat(ramp_base - me.pos).length() > 4.0)
 
 

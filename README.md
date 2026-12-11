@@ -43,11 +43,14 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
 
 ## Robots
 
-| Robot   | Build                                             | Ability                                              |
-|---------|---------------------------------------------------|------------------------------------------------------|
-| Crusher | heavy, slowest (sprint 9.7 m/s), slow to get going, hits hardest | SLAM (12 s): ground pound blows apart robots within 1.6 m and bumps the rest within 4 m |
-| Dasher  | fastest (sprint 13.1 m/s), a little slow to turn  | BOOST (7 s): 1.6 s of rocket speed                    |
-| Hopper  | light, middling speed (11.5 m/s), the quickest to start and turn, jumps highest | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
+| Robot   | Class  | Speed (sprint) | Signature | Ability |
+|---------|--------|----------------|-----------|---------|
+| Crusher | heavy  | slowest (9.4 m/s), slow to get going | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 26 m, the others only from about 15 m | BOOST (7 s): 1.6 s of rocket speed |
+| Hopper  | light  | fastest (14.2 m/s), quickest to start and turn | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
+
+Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
+(its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
 
 ## Rules worth knowing
 
