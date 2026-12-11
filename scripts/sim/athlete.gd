@@ -9,8 +9,9 @@ extends RefCounted
 ##           knocks the ball loose if it lands on the ball's side)
 ##   light:  SWIPE (a steal: takes the ball if it's in reach on the   SPIN: a 360 spin that swings the run round and puts
 ##           near side; a miss leaves the light off balance)                the ball in the other hand
-## A carrier holds the ball in one hand (ball_side); Match moves it to the hand on the side of the court the robot runs
-## toward after a second (a cross-over in front of the body), and the spin switches it at once.
+## A carrier holds the ball in one hand (ball_side); Match moves it to the hand on the side the robot is cutting toward
+## (judged by which way up or down the court it runs) after a second (a cross-over in front of the body), and the spin
+## switches it at once.
 ##
 ## On the ground an athlete slides over Arena's surface: pos sits on the ground and vel lies along it (so running up
 ## a mound and off its lip needs no physics engine). In the air it is a point under gravity. pos is always the feet.
@@ -42,6 +43,11 @@ const TACKLE_AIR_SPEED := 11.0
 const TACKLE_LUNGE := 3.0
 const TACKLE_MIN := 6.5
 const TACKLE_TIME := 0.28
+# The medium's shoulder lunges further: a bigger, faster kick for longer, so thrown from 4 m behind a carrier running
+# flat out (about 10 m/s) it still gets there (the tackle's lunge ran out short of them from 3 m).
+const SHOULDER_LUNGE := 5.5
+const SHOULDER_TIME := 0.42
+const SHOULDER_SPEED := 17.0
 const TACKLE_COOLDOWN := 1.3
 const MISS_RECOVER := 0.45     # sluggish after a whiffed tackle
 # The light's swipe: a quick reach at the ball with a small step on top of the run-up. Its reach is Match.SWIPE_REACH.
@@ -356,7 +362,7 @@ func nudge(push: Vector3) -> void:
 
 func start_tackle(dir: Vector3) -> void:
 	state = State.TACKLE
-	timer = TACKLE_TIME
+	timer = lunge_time()
 	tackle_cd = TACKLE_COOLDOWN
 	tackle_dir = dir
 	facing = dir
@@ -371,18 +377,25 @@ func start_tackle(dir: Vector3) -> void:
 		vel.y = maxf(vel.y, 1.5)
 
 
-## How fast a tackle thrown this way would lunge: the run-up plus a kick. The lunge swings your speed round to the
-## way you throw it, keeping all of it straight ahead and still 60% of it thrown square to your running (so a tackle
-## aimed a little off your line still lands hard); thrown back the way you came it starts from nothing.
+## How long this robot's tackle lunge lasts: the medium's shoulder longer than the heavy's tackle.
+func lunge_time() -> float:
+	return SHOULDER_TIME if defence == "shoulder" else TACKLE_TIME
+
+
+## How fast a tackle thrown this way would lunge: the run-up plus a kick (the shoulder's bigger). The lunge swings
+## your speed round to the way you throw it, keeping all of it straight ahead and still 60% of it thrown square to
+## your running (so a tackle aimed a little off your line still lands hard); thrown back the way you came it starts
+## from nothing.
 func lunge_speed(dir: Vector3) -> float:
+	var kick := SHOULDER_LUNGE if defence == "shoulder" else TACKLE_LUNGE
 	var flat := Vector3(vel.x, 0, vel.z)
 	var run := 0.0
 	if flat.length() > 0.01:
 		var c := flat.normalized().dot(dir)
 		run = flat.length() * (0.6 + 0.4 * c) if c > 0.0 else flat.length() * 0.6 * (1.0 + c)
 	if grounded:
-		return clampf(run + TACKLE_LUNGE, TACKLE_MIN, TACKLE_SPEED)
-	return clampf(run + TACKLE_LUNGE * 0.6, TACKLE_MIN * 0.8, TACKLE_AIR_SPEED)
+		return clampf(run + kick, TACKLE_MIN, SHOULDER_SPEED if defence == "shoulder" else TACKLE_SPEED)
+	return clampf(run + kick * 0.6, TACKLE_MIN * 0.8, TACKLE_AIR_SPEED)
 
 
 ## The run-up's share along dir (the lunge's swing: all of it straight ahead, 60% thrown square).

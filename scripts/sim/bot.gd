@@ -177,7 +177,7 @@ func _try_shoulder(target: Athlete, think: bool) -> bool:
 	if d > reach or not think or rng.randf() > 0.35 + 0.4 * skill:
 		return false
 	var dir := _at_ball(target, 0.12)
-	if not m.ball_exposed(me, target, dir) and not (d < 1.8 and rng.randf() < 0.3):
+	if not m.ball_exposed(me, target, dir, Match.SHOULDER_BEHIND) and not (d < 1.8 and rng.randf() < 0.3):
 		return false
 	me.intent.move = dir
 	me.intent.tackle = true

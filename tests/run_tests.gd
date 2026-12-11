@@ -473,6 +473,17 @@ func _ball_hand() -> void:
 		p.intent.pass_dir = r.pos - p.pos
 		p.intent.pass_ball = i == 1)
 	ok(r.has_ball and r.ball_side == -1.0, "a catch running to the left of the court lands in the left hand")
+	# Up or down the court, not the hole attacked: orange running back toward its own end while cutting to +x wants
+	# the ball on the +x side too (its right hand, facing -z), the side it cuts toward.
+	for spec in [[Vector3(1, 0, 1), "toward the hole it attacks"], [Vector3(1, 0, -1), "back toward its own end"]]:
+		var m4 := fresh()
+		var c := m4.athletes[0]
+		c.spawn(0.0, 0.0, (spec[0] as Vector3).normalized())
+		m4.give_ball(c)
+		c.ball_side = 1.0 if (spec[0] as Vector3).z > 0.0 else -1.0   # the hand away from the cut
+		run(m4, 1.6, func(_i): c.intent.move = (spec[0] as Vector3).normalized())
+		var side := c.hand().x - c.pos.x
+		ok(side > 0.15, "orange running %s while cutting to +x carries the ball on the +x side (%.2f m out)" % [spec[1], side])
 	# Winding up a throw brings the ball to the throwing position; letting it go leaves from there.
 	var m4 := fresh()
 	var w := m4.athletes[1]
@@ -578,6 +589,30 @@ func _shoulder() -> void:
 	var swapped := shoulder_at(Vector3(0.4, 0, 2.2), 0.0, -1.0)
 	ok(find(swapped.events, "strip").is_empty() and (swapped.carrier as Athlete).has_ball,
 			"with the ball in the other hand, the same shoulder only bumps")
+	# The chase: 3.5 m behind and a little to the ball's side of a carrier sprinting flat out (10-11 m/s), a sprinting
+	# medium's shoulder aimed at the ball gets there and knocks it loose (the lunge used to run out short from 3 m).
+	for spec in [[3.5, true], [6.0, false]]:
+		var mc := fresh()
+		var cc := mc.athletes[4]
+		var tc := mc.athletes[1]
+		cc.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		mc.give_ball(cc)
+		cc.ball_side = 1.0                       # facing +z the right hand is on the -x side
+		cc.vel = Vector3(0, 0, 8.0)
+		tc.spawn(-1.2, -float(spec[0]), Vector3(0, 0, 1))
+		tc.vel = Vector3(0, 0, 11.0)
+		var ce := run(mc, 0.7, func(i):
+			cc.intent.move = Vector3(0, 0, 1)
+			cc.intent.sprint = true
+			tc.intent.sprint = true
+			if i == 0:
+				var bp := mc.held_ball(cc) + cc.vel * 0.15
+				tc.intent.move = Vector3(bp.x - tc.pos.x, 0, bp.z - tc.pos.z).normalized()
+				tc.intent.tackle = true
+			else:
+				tc.intent.move = Vector3(0, 0, 1))
+		ok((not find(ce, "strip").is_empty()) == spec[1], "chasing a sprinting carrier from %.1f m behind on the ball's side, a sprinting shoulder %s" % [
+				spec[0], "gets there and knocks it loose" if spec[1] else "runs out short"])
 	# Never blown apart: a sprinting medium's shoulder into a light without the ball.
 	var m2 := fresh()
 	var t2 := m2.athletes[1]
