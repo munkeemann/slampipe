@@ -3,8 +3,8 @@ extends Control
 ## One person's overlay on their own view (full screen, or their split-screen cell): a plain crosshair in the middle,
 ## and (when the screen is split) their tag in the corner and a thin border. Shots and passes go exactly where the
 ## crosshair points; on purpose it never says whether a shot is lined up or who a pass will reach (skill, not help).
-## Under it, two plain bars: the throw's power while a throw is held, and below that the sprint's stamina while it
-## isn't full. The stamina bar's length is the role's tank (Athlete.ROLES[role].stamina: the light's is longer);
+## Under it, two plain bars: the throw's power while a throw is held (it fills to full, then empties again in another
+## colour: let go, or hold to the bottom for a fake), and below that the sprint's stamina while it isn't full. The stamina bar's length is the role's tank (Athlete.ROLES[role].stamina: the light's is longer);
 ## it goes grey while the robot is winded.
 
 const WHITE := Color(0.95, 0.97, 1.0)
@@ -15,6 +15,7 @@ const STAMINA_Y := 47.0        # below the power bar (34..40)
 const STAMINA_FILL := Color(0.95, 0.97, 1.0, 0.75)
 const STAMINA_WINDED := Color(0.48, 0.5, 0.53, 0.6)
 const STAMINA_BACK := Color(0, 0, 0, 0.45)
+const POWER_DOWN := Color(1.0, 0.5, 0.32)   # the power bar on its way back down (RobotView.POWER_DOWN over the head)
 
 var cam: Camera3D
 var athlete_id := -1
@@ -22,6 +23,7 @@ var team := 0
 var color := WHITE
 var split := false             # one of several cells: draw the border and the tag
 var power := -1.0              # 0..1 while the person holds a throw, else -1
+var falling := false           # the power is past full, on its way back down
 var stamina := 1.0             # 0..1 of the robot's sprint tank
 var tank := 1.0                # the role's tank (Athlete.ROLES[role].stamina): sets the bar's length
 var winded := false
@@ -83,7 +85,7 @@ func _draw() -> void:
 		var h := 6.0 * k
 		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, h))
 		draw_rect(r.grow(2.0 * k), SHADOW)
-		draw_rect(Rect2(r.position, Vector2(w * power, h)), color)
+		draw_rect(Rect2(r.position, Vector2(w * power, h)), POWER_DOWN if falling else color)
 	# Stamina while it isn't full: thin, see-through, grey while winded.
 	if _stamina_shown():
 		var r := _stamina_rect()
@@ -91,11 +93,17 @@ func _draw() -> void:
 		draw_rect(Rect2(r.position, Vector2(r.size.x * stamina, r.size.y)), STAMINA_WINDED if winded else STAMINA_FILL)
 
 
-## Called every frame with the person's athlete: shows the throw's power while it's held.
-func set_power(p: float) -> void:
-	if not is_equal_approx(p, power):
+## Called every frame with the person's athlete: shows the throw's power while it's held, and whether it's falling.
+func set_power(p: float, p_falling: bool = false) -> void:
+	if not is_equal_approx(p, power) or p_falling != falling:
 		power = p
+		falling = p_falling
 		queue_redraw()
+
+
+## For tools: the power bar now (-1: hidden).
+func power_state() -> Dictionary:
+	return {"power": power, "falling": falling, "color": POWER_DOWN if falling else color}
 
 
 ## Called every frame with the person's athlete: its stamina (0..1), its role's tank and whether it's winded.

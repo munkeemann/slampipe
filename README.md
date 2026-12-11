@@ -17,13 +17,23 @@ view is your aim, and there's no aim help. One button throws; where you aim make
 - Crosshair on open air (above the deck, the glass, the roof): a real throw. Hold for power, let go; the ball leaves
   along the crosshair and gravity does the rest, so a long shot means aiming above the hole.
 
+The power meter (over your robot's head and under the crosshair) fills in 0.75 s, then empties again at the same rate
+in another colour. Let go any time: on the way down the throw goes at the lower power the meter shows. Hold it all the
+way to the bottom and the throw is called off: a fake. You keep the ball, and you let go and press again to wind up.
+A fake works wherever the crosshair is.
+
+Your own motion goes into every throw, like a basketball: the ball leaves with 60% of your velocity on top of the
+throw. A run-up at the target throws further, a jump on its way up adds lift, and running away throws shorter. A throw
+at something still goes exactly through that point: the run-up counts toward your arm, so running at a point reaches
+further than standing.
+
 Tackles and abilities go where you look.
 
 |                    | Keyboard + mouse              | Gamepad                         |
 |--------------------|-------------------------------|---------------------------------|
 | move               | WASD                          | left stick / d-pad              |
 | aim (turn camera)  | mouse                         | right stick                     |
-| throw (pass/shot)  | Q (hold for power)            | RT                              |
+| throw (pass/shot)  | Q (hold for power; to the bottom: fake) | RT                    |
 | call for the ball  | Q without the ball            | RT without the ball             |
 | dunk               | Q in the air over the hole    | RT in the air over the hole     |
 | tackle (with the ball: juke) | E                   | X or RB                         |
@@ -47,7 +57,7 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
 | Robot   | Class  | Speed (sprint) | Signature | Ability |
 |---------|--------|----------------|-----------|---------|
 | Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 27 m, the heavy from 16 m, the light from 15 m | BOOST (7 s): 1.6 s of rocket speed |
+| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 27 m standing, the heavy from 16 m, the light from 15 m (a run-up reaches further) | BOOST (7 s): 1.6 s of rocket speed |
 | Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
@@ -68,16 +78,19 @@ first practice spot with the ball. It comes back to you after every goal (no kic
 opponents after it lies dead for 3 s. The throw works exactly as in a match, but the sandbox shows guides (G turns
 them all off):
 - while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
-  it first lands), green when it would drop in;
+  it first lands), green when it would drop in. It carries your run-up and your jump, and shortens again as the power
+  falls;
 - a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, heavy 16 m, light
-  15 m): the farthest you can stand and still drop a full-power throw in. It follows the floor up the ramp and deck,
-  where you reach a little further;
+  15 m): the farthest you can stand still and drop a full-power throw in. It's a standing reach: a run-up at the hole
+  reaches further (the arc shows how far). It follows the floor up the ramp and deck, where you reach a little
+  further;
 - after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
   BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
-The panel at the top left keeps the tally: throws in / tried, and dunks in / tried, and shows your reach.
+The panel at the top left keeps the tally: throws in / tried, and dunks in / tried, and shows your standing reach.
 
 From the flat you can't see into the hole, so a shot is a held throw into the air: look up (up to about 50 degrees;
-the ball leaves at about the crosshair's angle) and hold Q for power. Long shots want 40-50 degrees and full power.
+the ball leaves at about the crosshair's angle) and hold Q for power. Long shots want 40-50 degrees and full power:
+let go as the meter tops out, or run at the hole to need less.
 
 |                                      | Keyboard  | Gamepad              |
 |--------------------------------------|-----------|----------------------|
@@ -109,7 +122,9 @@ lines record each setting and every throw's result, and `tools/session_report.py
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker.
 - People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own
   way: their charge meter's green band is best, and distance, defenders within 2.5 m and throwing in the air all
-  add spread.
+  add spread. A person's meter has no green band: it only fills and empties.
+- Every throw, bots' too, carries 60% of the thrower's velocity (not dunks or fumbles). The arm only has to make up
+  the rest, so bots still land their passes and shots where they meant, and reach further running at the hole.
 - One 3-minute game; a tie goes to overtime, next score wins.
 
 ## Layout
@@ -153,8 +168,9 @@ reach line on the floor ahead, curving up the ramp at the sides).
 
 Matches people play in a window are recorded, so they can be read afterwards: one JSON line per event in
 `%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
-every sim event (with everyone's position), a snapshot of every robot and the ball every 0.25 s, each person's
-presses (throw press and release with power and what the crosshair was on, tackle, ability, jump, sprint), pauses,
+every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
+fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
+release with power, whether it was falling, and what the crosshair was on, tackle, ability, jump, sprint), pauses,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
 
@@ -166,6 +182,6 @@ Godot_console --headless --fixed-fps 60 --path . -- --humans=2 --log-dir=<dir> -
 ```
 
 The report gives, per match: each person next to the bots (time on the ball, carries, passes and where they went,
-throws at the hole, dunks, hits, tackles, sprinting, speed, inputs), the three robot types side by side, every score
+throws at the hole and what the run-up added, fakes, dunks, hits, tackles, sprinting, speed, inputs), the three robot types side by side, every score
 with the possession that led to it, how often passing paid off, and how the field was used (thirds along the length,
 five lanes across, x-spread, which way passes and runs go).

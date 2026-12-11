@@ -816,6 +816,110 @@ func _sb_release_follow(game, me: Athlete, cam_at: Vector3, target: Vector3) -> 
 	return {"pos": m.ball.pos, "in": scored}
 
 
+## A held throw into open air from a sprint toward the hole (W + Shift; the spot moved to midfield so there's room),
+## let go mid-run or, with `jump`, 4 ticks into a jump. Returns the arc on the last held frame, the same throw's arc
+## standing still, the robot's velocity then, and where the ball really came down.
+func _sb_moving_throw(game, me: Athlete, jump: bool) -> Dictionary:
+	var m: Match = game.m
+	me.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	m.give_ball(me)
+	var pc: PlayerCam = game.split.cams[me.id]
+	var cam_at := me.pos + Vector3(0, 3.2, -5.5)
+	var target := me.pos + Vector3(0.0, 11.0, 18.0)
+	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	var run_up := 40
+	var hold := 30   # ticks of Q: 0.5 s, the power still on its way up
+	_key(KEY_W, true)
+	_key(KEY_SHIFT, true)
+	for i in run_up + hold:
+		if i == run_up:
+			_key(KEY_Q, true)
+		if jump and i == run_up + hold - 4:
+			_key(KEY_SPACE, true)
+		if jump and i == run_up + hold - 3:
+			_key(KEY_SPACE, false)
+		pc.global_transform = aim
+		game.step_tick(DT)
+		pc.global_transform = aim
+		game.step_frame(DT)
+		pc.global_transform = aim
+	var arc: Dictionary = game.sandbox.arc_now()
+	var shown: Dictionary = game.sandbox.arc_state()
+	var vel := me.vel
+	me.vel = Vector3.ZERO
+	var still := Sandbox.arc_for(m, me)
+	me.vel = vel
+	var flew := _sb_release_follow(game, me, cam_at, target)
+	_key(KEY_W, false)
+	_key(KEY_SHIFT, false)
+	return {"arc": arc, "shown": shown, "still": still, "vel": vel, "flew": flew}
+
+
+## Holds Q standing (open air) through the whole meter, through the real keyboard: the crosshair's power bar and the
+## meter over the head rise to full then fall (another colour falling), the green band never shows, and at the
+## bottom the throw is called off (bar gone, ball kept, a "fake" event); held on, nothing starts again; a fresh press
+## winds up again.
+func _sb_power_and_fake(game, me: Athlete) -> void:
+	var m: Match = game.m
+	me.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	m.give_ball(me)
+	var pc: PlayerCam = game.split.cams[me.id]
+	var cam_at := me.pos + Vector3(0, 3.2, -5.5)
+	var aim := Transform3D(Basis.looking_at(Vector3(0, 0.5, 1).normalized(), Vector3.UP), cam_at)
+	var hair: CrossHair = game.split.hairs[me.id]
+	var view: RobotView = game.robot_views[me.id]
+	var bars: Array[float] = []
+	var heads: Array[float] = []
+	var falls := 0
+	var zone := false
+	var colors := {}
+	var faked := false
+	var after := -1.0
+	var ticks := int(Athlete.FAKE_TIME / DT) + 20
+	var fakes0: float = m.stats.get("fakes", 0.0)
+	_key(KEY_Q, true)
+	for i in ticks:
+		pc.global_transform = aim
+		game.step_tick(DT)
+		faked = m.stats.get("fakes", 0.0) > fakes0   # (Game drains the events inside step_tick)
+		pc.global_transform = aim
+		game.step_frame(DT)
+		pc.global_transform = aim
+		var ps := hair.power_state()
+		var d := view.debug_info()
+		if faked:
+			after = maxf(after, maxf(me.charge, ps.power))
+		elif ps.power >= 0.0:
+			bars.append(ps.power)
+			heads.append(d.meter_fill)
+			zone = zone or d.meter_zone
+			colors[ps.falling] = ps.color
+			falls += int(ps.falling)
+	_key(KEY_Q, false)
+	pc.global_transform = aim
+	game.step_tick(DT)
+	_key(KEY_Q, true)
+	pc.global_transform = aim
+	game.step_tick(DT)
+	game.step_frame(DT)
+	var again: bool = me.charge >= 0.0 and hair.power_state().power >= 0.0
+	_key(KEY_Q, false)
+	me.charge = -1.0   # (not thrown: the ball stays for the next check)
+	var top: float = bars.max() if bars.size() > 0 else 0.0
+	var peak := bars.find(top)
+	var shape: bool = bars.size() > 60 and top > 0.99 and bars[0] < 0.05 and bars[bars.size() - 1] < 0.05
+	for k in range(1, bars.size()):
+		if (k <= peak and bars[k] < bars[k - 1]) or (k > peak and bars[k] > bars[k - 1] + 0.0001):
+			shape = false
+		if absf(heads[k] - bars[k]) > 0.02:
+			shape = false
+	_report("sandbox: the power bar and the meter over the head fill in %.2f s, then empty (%d of %d frames falling, another colour: %s), no green band (%s)" % [
+			peak * DT, falls, bars.size(), str(colors.size() == 2 and not (colors[true] as Color).is_equal_approx(colors[false])), str(not zone)],
+			shape and falls > 30 and colors.size() == 2 and not (colors[true] as Color).is_equal_approx(colors[false]) and not zone)
+	_report("sandbox: held to the bottom it's a fake (event %s, ball kept %s, bar gone, nothing restarts while held: %s); a fresh press winds up again (%s)" % [
+			faked, me.has_ball, after < 0.0, again], faked and me.has_ball and after < 0.0 and again)
+
+
 ## The sandbox guides: holding Q shows the arc the ball will really fly (it lands where the arc ends, and says when it
 ## would go in), and the reach line on the floor shows the farthest you can stand and still reach the hole, per robot.
 func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
@@ -832,6 +936,21 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	var off := (arc.end as Vector3).distance_to(flew.pos)
 	_report("sandbox: holding Q shows the arc (%d dots, none before %d); the ball lands where it ends (%.2f m off)" % [
 			shown.points, none_yet, off], none_yet == 0 and shown.visible and shown.points > 20 and off < 0.6)
+	_sb_tap(game, KEY_R)
+	# On a sprint (W + Shift), and a few ticks into a jump on that sprint: the throw carries the run-up (and the lift),
+	# the arc shows it (it reaches past the same throw's arc standing), and the ball lands where the arc ends.
+	for jump in [false, true]:
+		var mv := _sb_moving_throw(game, me, jump)
+		var off_m := (mv.arc.end as Vector3).distance_to(mv.flew.pos)
+		var gain: float = (mv.arc.end as Vector3).z - (mv.still.end as Vector3).z
+		var vel: Vector3 = mv.vel
+		_report("sandbox: %s the arc carries it (%.1f m further than standing; robot %.1f m/s fwd, %.1f up) and the ball lands where it ends (%.2f m off)" % [
+				"in a jump on a sprint," if jump else "on a sprint,", gain, vel.z, vel.y, off_m],
+				mv.shown.visible and off_m < 0.3 and gain > 2.0 and vel.z > 6.0 and (vel.y > 3.0 if jump else absf(vel.y) < 0.01))
+		_sb_tap(game, KEY_R)
+	# The power bar under the crosshair (and the meter over the head) fill to full, then empty again in another colour;
+	# held to the bottom it's a fake: the bar goes, the ball stays, and it takes a fresh press to wind up again.
+	_sb_power_and_fake(game, me)
 	_sb_tap(game, KEY_R)
 	# From the deck, aimed at the hole: the arc says IN, and it goes in.
 	var hole := Arena.hole_center(1)

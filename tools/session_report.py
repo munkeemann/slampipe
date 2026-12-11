@@ -9,7 +9,8 @@ Sessions live in %APPDATA%/Godot/app_userdata/Slampipe/sessions/<start time>/log
 --log-dir=PATH writes to PATH/<start time>/log.jsonl instead (every match, bots only and headless too).
 
 For each match: the score; per person (and the bots' totals, with a per-bot average, to compare) time on the ball,
-carries, passes, throws at the hole, dunks, hits, tackles, sprinting and speed, abilities and inputs; the robot types
+carries, passes, throws at the hole (and what the run-up added to them), fakes, dunks, hits, tackles, sprinting and
+speed, abilities and inputs; the robot types
 side by side; every score with the possession chain that led to it; possessions and how passing paid off; and how the
 field was used (thirds along the length, five lanes across, x-spread, which way passes go).
 """
@@ -108,6 +109,13 @@ def avg(v, digits=1):
     return num(mean(v), digits) if v else "-"
 
 
+def speed(v):
+    """The length of a logged vector ([x, y, z]), None when there's none."""
+    if not v or len(v) < 3:
+        return None
+    return math.sqrt(v[0] ** 2 + v[1] ** 2 + v[2] ** 2)
+
+
 # --- one match ---
 
 class Robot:
@@ -121,7 +129,8 @@ class Robot:
         self.person = info.get("person", False)
         self.carries = []
         self.passes = []      # {dist, outcome, dir, real}
-        self.shots = []       # {dist, outcome, how}
+        self.shots = []       # {dist, outcome, how, power, inherit (m/s the ball took from the thrower's motion)}
+        self.fakes = 0        # throws held to the bottom of the meter and called off
         self.dunks = []       # outcome
         self.hits_given = []  # event dicts
         self.hits_taken = []
@@ -283,7 +292,8 @@ class Match:
             elif ty == "shot":
                 o = self._next_gain(k)
                 how = "bot arc" if e.get("real") is None else ("held" if e.get("real") else "exact")
-                d = {"t": e["t"], "dist": e.get("dist", 0.0), "how": how, "outcome": "missed", "power": e.get("power")}
+                d = {"t": e["t"], "dist": e.get("dist", 0.0), "how": how, "outcome": "missed", "power": e.get("power"),
+                     "inherit": speed(e.get("inherit")), "falling": e.get("falling")}
                 if o is not None:
                     if o.get("type") == "goal" and o.get("by") == who:
                         d["outcome"] = "made"
@@ -302,6 +312,8 @@ class Match:
                     if f.get("type") in ("kickoff", "over"):
                         break
                 r.dunks.append(out)
+            elif ty == "fake":
+                r.fakes += 1
             elif ty == "goal":
                 pass
 
@@ -540,7 +552,13 @@ class Match:
             v = shots_by(how)
             if v:
                 rows.append(("  %s throws made" % how, v))
+        inh = [x["inherit"] for x in shots if x.get("inherit") is not None]
+        if inh:
+            rows.append(("  run-up added, avg / max", "%s / %s m/s" % (avg(inh), num(max(inh)))))
+        if any(x.get("falling") for x in shots):
+            rows.append(("  let go on the way down", "%d" % sum(1 for x in shots if x.get("falling"))))
         rows += [
+            ("fakes", cnt(lambda r: r.fakes)),
             ("dunks made / tried", "%d / %d%s" % (sum(1 for d in dunks if d == "made"), len(dunks),
                                                   " (%d stuffed)" % dunks.count("stuffed") if "stuffed" in dunks else "")),
             ("hits given: blew apart", cnt(lambda r: sum(1 for h in r.hits_given if h.get("hard")))),
@@ -584,7 +602,7 @@ class Match:
 
         def rows(rs):
             keep = ("time on the ball", "carries", "  carried, avg / longest", "passes thrown", "  completed",
-                    "throws at the hole",
+                    "throws at the hole", "  run-up added, avg / max", "fakes",
                     "  made / missed / blocked", "dunks made / tried", "hits given: blew apart", "  bumps",
                     "  impact apart / bump", "  of them slams", "hits taken: blown apart", "  bumped", "  fumbles", "tackles",
                     "  apart / bump / juked / clash / miss", "abilities used", "sprinting", "speed avg / top")
@@ -621,6 +639,7 @@ class Match:
             downs = [d for d in throws if d.get("down")]
             thrown = []
             lost = 0
+            faked = 0
             dunked = 0
             for k, d in enumerate(throws):
                 if not d.get("down") or not d.get("ball"):
@@ -630,7 +649,11 @@ class Match:
                     continue
                 up = next((u for u in throws[k + 1:] if not u.get("down")), None)
                 hit = self.event_at(up["t"], r.id, ("pass", "shot")) if up else None
-                if hit is None:
+                t1 = up["t"] if up else float("inf")
+                if hit is None and any(e.get("type") == "fake" and e.get("who") == r.id and d["t"] <= e["t"] <= t1
+                                       for e in self.ev):
+                    faked += 1    # held to the bottom of the meter: called off, ball kept
+                elif hit is None:
                     lost += 1     # bumped or blown apart mid wind-up, or the ball went dead
                 else:
                     thrown.append((up, hit))
@@ -643,11 +666,14 @@ class Match:
             held = [h.get("power", 0) for d, h in thrown if h.get("real")]
             tk = [d for d in ins if d.get("k") == "tackle"]
             print("    %s" % r.name())
-            print("      throw presses %d (%d without the ball): %d throws, %d dunks, %d wind-ups lost (bumped or hit "
-                  "before letting go)" % (len(downs), sum(1 for d in downs if not d.get("ball")), len(thrown), dunked, lost))
+            print("      throw presses %d (%d without the ball): %d throws, %d dunks, %d fakes, %d wind-ups lost (bumped or "
+                  "hit before letting go)" % (len(downs), sum(1 for d in downs if not d.get("ball")), len(thrown), dunked,
+                                              faked, lost))
             if thrown:
                 print("      crosshair at release: " + ", ".join("%s %d" % (k, v) for k, v in sorted(on.items(), key=lambda x: -x[1]))
-                      + ("   held-power throws %d, avg power %.2f" % (len(held), mean(held)) if held else ""))
+                      + ("   held-power throws %d, avg power %.2f (%d let go on the way down)" % (
+                          len(held), mean(held), sum(1 for d, h in thrown if h.get("real") and d.get("falling")))
+                         if held else ""))
             print("      tackle presses %d (%d with the ball: jukes), ability %d, jump %d" % (
                 len(tk), sum(1 for d in tk if d.get("ball")), sum(1 for d in ins if d.get("k") == "ability"),
                 sum(1 for d in ins if d.get("k") == "jump")))

@@ -37,6 +37,8 @@ const BOOT_TIME := 0.45
 const POSE_RATE := 18.0
 const METER_PX := 16.0          # charge meter texture width in pixels
 const METER_W := 0.9            # charge meter width in metres
+const POWER_UP := Color(0.95, 0.97, 1.0)      # a person's power meter on its way up...
+const POWER_DOWN := Color(1.0, 0.5, 0.32)     # ...and falling back (let go now, or hold to the bottom: a fake)
 const WAVE_RADIUS := 2.6        # tackle shockwave: how far it reaches when the event doesn't say
 const WAVE_TIME := 0.28         # the ring's race out to the radius
 const WAVE_DUST_TIME := 0.65    # the dust rolling out behind it and settling
@@ -264,6 +266,7 @@ func debug_info() -> Dictionary:
 		"meter_visible": _meter_fill.visible,
 		"meter_color": _meter_fill.modulate,
 		"meter_fill": _meter_fill.region_rect.size.x / METER_PX,
+		"meter_zone": _meter_zone.visible,
 		"flames": flames_on,
 		"shock_visible": _shock != null and _shock.visible,
 		"shock_radius": _shock.scale.x if _shock != null else 0.0,
@@ -528,7 +531,7 @@ func _build_fx() -> void:
 	var off := GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_overlay = _pivot(self, Vector3(0, 1.9 * _size + 0.35, 0))
 	_overlay.name = "Overlay"
-	# Charge meter: dark back, the sweet spot marked, and a fill that changes colour.
+	# Charge meter: dark back, the sweet spot marked (bots' timing meter only), and a fill that changes colour.
 	_meter_bg = _bar(Color(0.05, 0.05, 0.06, 0.85), 0, 0.0, METER_PX + 1.0, 3.0)
 	_meter_zone = _bar(Color(0.15, 0.42, 0.15, 0.95), 1, METER_PX * 0.72 / Athlete.CHARGE_MAX,
 			METER_PX * 0.2 / Athlete.CHARGE_MAX, 2.0)
@@ -636,9 +639,9 @@ func _bar(c: Color, prio: int, from_px: float, width_px: float, height_px: float
 	return s
 
 
-func _set_meter(on: bool) -> void:
+func _set_meter(on: bool, zone: bool = true) -> void:
 	_meter_bg.visible = on
-	_meter_zone.visible = on
+	_meter_zone.visible = on and zone
 	_meter_fill.visible = on
 
 
@@ -790,7 +793,9 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 		_want[ELB_L] = elbow
 		_want[ELB_R] = elbow
 		if a.charge >= 0.0:
-			var k := clampf(a.charge / Athlete.CHARGE_MAX, 0.0, 1.0)
+			# A person's arm winds back with the power and comes forward again as it falls (a fake is a pump).
+			var k := Match.throw_power(a) if a.intent.aim.length_squared() > 0.5 \
+					else clampf(a.charge / Athlete.CHARGE_MAX, 0.0, 1.0)
 			k = k * (2.0 - k)
 			_want[ARM_R_P] = lerpf(pitch, -3.7, k)
 			_want[ARM_R_Y] = lerpf(inward, 0.0, k)
@@ -1150,15 +1155,16 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 		if flames_on:
 			var flick := 0.8 + 0.4 * _rng.randf()
 			f.scale = Vector3(0.9 + 0.2 * _rng.randf(), flick, 0.9 + 0.2 * _rng.randf())
-	# Charge meter.
+	# Charge meter. The green band is the bots' timing meter's sweet spot: a person's throw has none.
 	var charging := a.charge >= 0.0 and not _exploded
-	if charging != _meter_fill.visible:
-		_set_meter(charging)
-	if charging and a.intent.aim.length_squared() > 0.5:
-		# A person's throw: just how much power the hold has built, no sweet spot.
-		var kp := clampf(a.charge / Athlete.POWER_TIME, 0.0, 1.0)
+	var person := a.intent.aim.length_squared() > 0.5
+	if charging != _meter_fill.visible or (charging and _meter_zone.visible == person):
+		_set_meter(charging, not person)
+	if charging and person:
+		# A person's throw: how much power the hold has now, up to full then back down (another colour on the way down).
+		var kp := Match.throw_power(a)
 		_meter_fill.region_rect = Rect2(0, 0, maxf(METER_PX * kp, 0.01), 2.0)
-		_meter_fill.modulate = Color(0.95, 0.97, 1.0)
+		_meter_fill.modulate = POWER_DOWN if Match.power_falling(a) else POWER_UP
 	elif charging:
 		var k := clampf(a.charge / Athlete.CHARGE_MAX, 0.0, 1.0)
 		_meter_fill.region_rect = Rect2(0, 0, maxf(METER_PX * k, 0.01), 2.0)
