@@ -24,6 +24,10 @@ extends Node
 ## no one playing (watching bots) the listener is the ball, which the broadcast camera follows. Game-wide sounds
 ## (whistle, horns, buzzer, banners, menus) are never attenuated.
 ##
+## Replays (scripts/view/replay.gd): the match's own sounds play again as the replay reaches them (replay_event),
+## from the replay's camera (no distance), pitched down with its speed: REPLAY_PITCH at the slowest, so the hits,
+## the swish and the dunk come out deep and drawn out in the slow motion. replay(true) whooshes it in.
+##
 ## Headless runs stay silent: everything runs and plays counts every sound that would start, but no player starts
 ## (a sound still playing when a smoke run quits would outlive it). tools/sound_check.gd sets headless_play to start
 ## them anyway, on the dummy audio driver.
@@ -82,6 +86,8 @@ const HOOKS := {
 }
 
 const VOICES := 24             # one-shot players
+const REPLAY_PITCH := 0.6       # a replay's sounds at its slowest (Replay.SLOW): this pitch; 1 at normal speed
+const REPLAY_SKIP := ["kickoff", "tipoff_count", "tipoff_drop", "over", "overtime"]
 const NEAR := 7.0              # metres: full volume this close to the listener
 const FAR := 48.0              # and FAR_DB down from here on
 const FAR_DB := 18.0
@@ -116,6 +122,9 @@ static var headless_play := false  # tools: start the players under the headless
 
 var game: Node                     # scripts/game.gd
 var plays := {}                    # name -> how many times it started (tools/sound_check.gd counts these)
+var replay_plays := {}             # the same, in replays: name -> [times, lowest pitch]
+var _rate := 1.0                   # a replay's event: every sound's pitch times this
+var _replaying := false            # playing a replay's event (no distance; counted in replay_plays)
 var loaded := {}                   # name -> how it loaded: "import", "file" or "missing"
 var music: AudioStreamPlayer
 var _streams := {}                 # name -> Array of AudioStream, its variants (empty: missing)
@@ -330,17 +339,42 @@ func play(name: String, db: float = 0.0, pitch: float = 1.0, _global: bool = tru
 	var dv := float(spec.get("dv", 0.0))
 	var pv := float(spec.get("pv", 0.0))
 	p.volume_db = float(spec.db) + db + randf_range(-dv, dv)
-	p.pitch_scale = clampf(pitch * (1.0 + randf_range(-pv, pv)), 0.5, 2.0)
+	p.pitch_scale = clampf(pitch * _rate * (1.0 + randf_range(-pv, pv)), 0.4, 2.0)
 	if not _silent:
 		p.play()
 	_voice_name[slot] = name
 	_voice_t[slot] = _clock
-	plays[name] = int(plays.get(name, 0)) + 1
+	if _replaying:
+		var r: Array = replay_plays.get(name, [0, 9.0])
+		replay_plays[name] = [int(r[0]) + 1, minf(float(r[1]), p.pitch_scale)]
+	else:
+		plays[name] = int(plays.get(name, 0)) + 1
 
 
 ## A sound made at pos: quieter the further it is from the nearest listener.
 func play_at(name: String, pos: Vector3, db: float = 0.0, pitch: float = 1.0) -> void:
-	play(name, db + distance_db(pos), pitch, false)
+	play(name, db + (0.0 if _replaying else distance_db(pos)), pitch, false)
+
+
+## A replay starts (a whoosh into a hit, like a broadcast's) or ends (skipped or played out: a quick whoosh back).
+func replay(on: bool) -> void:
+	if on:
+		play("banner", -4.0, 0.9)
+	else:
+		play("dash", -8.0, 1.15)
+
+
+## A match event the replay just reached, playing at `speed` (1 normal, Replay.SLOW the slowest): its sounds again,
+## pitched down as far as REPLAY_PITCH in the slow motion. Not the ones that belong to the moment rather than the
+## play (whistles, the buzzer, overtime).
+func replay_event(e: Dictionary, speed: float) -> void:
+	if String(e.get("type", "")) in REPLAY_SKIP:
+		return
+	_rate = lerpf(REPLAY_PITCH, 1.0, clampf(inverse_lerp(Replay.SLOW, 1.0, speed), 0.0, 1.0))
+	_replaying = true
+	event(e)
+	_replaying = false
+	_rate = 1.0
 
 
 ## dB down for a sound at pos (0 near the nearest listener, -FAR_DB far away).

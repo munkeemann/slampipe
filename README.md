@@ -7,6 +7,12 @@ each in third person (the screen splits), and bots play the rest.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 
+**Just want to play?** Download `Slampipe-windows-<date>.zip` from the
+[Releases page](https://github.com/munkeemann/slampipe/releases), unzip it and double-click `Slampipe.exe` (64-bit
+Windows, nothing else to install). Windows may warn that it's unsigned: More info, then Run anyway.
+`python tools/build_win.py` makes that zip (the Windows preset in `export_presets.cfg`; the commit goes in, so a play
+log from the build says which version it was).
+
 ## The arena
 
 A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound, 4 m up, with only a
@@ -89,6 +95,42 @@ During play the screen only carries the score and clock, banners, toasts, and on
 crosshair with its power and stamina bars, their ability (gold when ready, grey with the seconds left) and, on a
 split screen, their tag.
 
+## Replays
+
+After every score in a match (bots-only watching too, never in practice) the goal is replayed. Play runs on for
+0.6 s after the ball goes in (the banner, the shake), then the match stops where it is and the replay takes the
+whole screen, split screen or not, on a camera of its own, with a pulsing REPLAY tag top left saying who scored and
+how (`+3 ORANGE - DUNK BY P1`) and the skip keys along the bottom:
+
+- it shows the last 4 s before the ball went in and 0.5 s after it;
+- it plays at full speed until 1.5 s before the ball goes in, eases down over 0.4 s to 0.28x, stays there for the
+  last 1.1 s and 0.1 s after, then eases back up to full speed by the end. About 8.3 s in all, 4.3 of them the last
+  1.2 s;
+- the camera is broadcast-style: high behind the play and off to the side, far enough back for the scorer and the
+  ball (it pulls back when they're far apart), then as it slows down it swings down to a low angle beside the hole,
+  side-on to the way the ball comes in, picked round the hole so no robot crowds the lens, and slowly orbits it
+  through the slow motion. A little shake as it goes in. It never crosses the line (it stays on the follow camera's
+  side) and stays inside the glass;
+- A (any gamepad), Space, Enter or a click skips it. Esc / Start pauses it like play;
+- afterwards everything is exactly where it was and play goes on from the same tick: the rest of the goal's wait
+  (2 s), then the restart. For the goal that ends the match (overtime), the replay, then the final score.
+
+While it plays the match isn't stepped: the clock doesn't run, bots don't think, the audio gets no events or ticks
+(the music plays on), and the live robots, ball and every camera are hidden and left exactly as they were. Its sound
+is the match's own: as the replay reaches each recorded event (throws, catches, hits, the swish and the dunk) that
+sound plays again, from the replay's camera, pitched down with its speed (0.6 at the slowest, so the slow motion
+comes out deep), with a broadcast whoosh as it starts and a quick one back. Whistles and the buzzer aren't replayed. The
+goal banner and toasts are held under it and come back for the rest of their time. The Replays setting turns it off.
+
+How: every match tick goes on a tape (`scripts/view/replay.gd`): the last 6 s, every athlete's, intent's and the
+ball's plain script variables (read by name, so new ones come along by themselves), who holds the ball, the ball's
+spin as drawn and the shockwave effects. The replay draws its own robots and ball (built for each replay) from
+stand-in Athletes and a stand-in Ball filled from the tape, run unseen through 1.5 s before the replay starts so a
+robot already in bits shows that way. `tools/replay_check.gd` checks it all (below). `docs/renders/replay_follow.png`
+is a replay's normal-speed follow 2.2 s before a dunk, `replay_slowmo.png` the slow motion beside the hole 0.2 s
+before it goes in (`scene_shot.gd --shot=replay --kind=dunk --seed=3 --tau=-2.2` / `--tau=-0.2`), and
+`ui_replay.png` the REPLAY tag over a 4-way split.
+
 ## Settings
 
 From the front menu or the pause menu. Saved as you change them to
@@ -103,6 +145,7 @@ From the front menu or the pause menu. Saved as you change them to
 | Invert look up / down | off / on |
 | Help hints | on / off: the controls card at the first kickoff and practice's key strip (F1 works either way) |
 | Bot skill | Easy / Normal / Hard (`--skill=` sets it for one run) |
+| Replays | On / Off: the replay after every score in a match (On) |
 | Music volume | Off to 100% (70%): the Music bus |
 | Effects volume | Off to 100% (90%): the SFX bus (every sound effect, menu clicks too) |
 
@@ -302,14 +345,20 @@ lines record each setting and every throw's result, and `tools/session_report.py
   clock, banners, toasts, practice's panel and key strip), `menus.gd` (front menu, practice setup, join screen,
   settings, how to play, pause, final score), `controls_card.gd`, `ui_option.gd` (one setting on a line),
   `ui_theme.gd` (the one Theme: colours, font sizes, panels, buttons, focus) and `ui_text.gd` (every word about
-  robots and controls, in one table each). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
+  robots and controls, in one table each). `replay.gd`: the replay after a score (its tape, its own robots, ball
+  and camera, the slow motion). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
   devices, `scripts/settings.gd` keeps the settings.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
+  `tools/replay_check.gd`: the replay after a score: the tape, the timing and slow motion, that it starts after a
+  goal, draws everything where and as it was recorded, full screen on its own camera, puts the sim and every live
+  view back exactly, skips (Space, Enter, click), pauses, none in practice or with the setting off, the match-ending
+  goal, and that the same seed ends in exactly the same state with and without replays.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
-  then the menus, the pause menu, the join screen and the settings. `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  then the menus, the pause menu, the join screen and the settings (the ticks a goal's replay holds the match are
+  left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
@@ -327,17 +376,20 @@ Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
 Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
+Godot_console --headless --path . --script res://tools/replay_check.gd -- --x
 Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=dunk --cam=player --who=1
+Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=replay --kind=dunk --tau=-0.2
 blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
 
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's dasher), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
-with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
+with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`). The smoke line also
+counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
 `docs/renders/ui_*.png` are `ui_shot` mock-ups of the menus and the HUD: flat drawings of the real layout (every
 box, colour and line of text where Godot puts it), not screenshots: no 3D, and a stand-in font.

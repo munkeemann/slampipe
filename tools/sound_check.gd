@@ -255,12 +255,16 @@ func _check_game() -> void:
 	# --- a whole bot match
 	var duck0: float = au._duck_until
 	au.plays.clear()
+	au.replay_plays.clear()
+	var shown0: int = game.replays_shown
 	game.watch_bots()
 	_report("bots only: the listener is the ball (%d listener)" % au.listeners().size(),
 			au.listeners().size() == 1 and (au.listeners()[0] as Vector3) == game.m.ball.pos)
 	var ticks := 0
 	while game.mode == game.Mode.MATCH and ticks < 60 * 400:
 		game.step_tick(1.0 / 60.0)
+		if game.in_replay():
+			game.step_frame(1.0 / 60.0)   # a goal's replay plays on frames
 		ticks += 1
 		if ticks % 900 == 0:
 			await process_frame
@@ -290,6 +294,14 @@ func _check_game() -> void:
 			skids > 0 and skids <= secs / 2.0 and int(counts.get("land", 0)) <= secs / 6.0 and int(counts.get("step", 0)) == 0)
 	_report("goals ducked the robots (ducking now or a goal played: %s)" % [goals > 0], goals > 0 and au._duck_until > duck0)
 	_report("no charge hum in a bots-only match (nobody has a camera)", int(counts.get("charge", 0)) == 0)
+	var shown: int = game.replays_shown - shown0
+	var rs: Array = au.replay_plays.get("swish", [0, 9.0])
+	var r_all := 0
+	for k in au.replay_plays:
+		r_all += int(au.replay_plays[k][0])
+	_report("replays: %d shown, each with its swish again (%d), pitched down in the slow motion (lowest %.2f); %d sounds replayed in all, no whistle or buzzer" % [
+			shown, int(rs[0]), float(rs[1]), r_all], shown > 0 and int(rs[0]) == shown and float(rs[1]) < 0.75
+			and r_all > shown * 3 and not au.replay_plays.has("whistle") and not au.replay_plays.has("buzzer"))
 	# --- the ball: dropped on the floor, a ramp and the rim, thrown at the side glass; held, it makes no bounce
 	var m: Match = game.m
 	if m.ball.holder != null:
@@ -371,6 +383,8 @@ func _check_game() -> void:
 		ran += 1.0 / 60.0
 		var st0: int = au2.plays.get("step", 0)
 		g2.step_tick(1.0 / 60.0)
+		if g2.in_replay():
+			g2.step_frame(1.0 / 60.0)   # a goal's replay plays on frames
 		if int(au2.plays.get("step", 0)) > st0:
 			var any_own := false
 			for id in own:
@@ -404,6 +418,8 @@ func _check_game() -> void:
 	g3.watch_bots()
 	for i in 60 * 20:
 		g3.step_tick(1.0 / 60.0)
+		if g3.in_replay():
+			g3.step_frame(1.0 / 60.0)   # a goal's replay plays on frames
 	var au3 = g3.audio
 	var started := 0
 	var counted := 0
