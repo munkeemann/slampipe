@@ -96,3 +96,24 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 `--humans=N` also works in a window (`play.bat --humans=4`) to see the split screen without four gamepads.
 `docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
 the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).
+
+## Play logs
+
+Matches people play in a window are recorded, so they can be read afterwards: one JSON line per event in
+`%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
+every sim event (with everyone's position), a snapshot of every robot and the ball every 0.25 s, each person's
+presses (throw press and release with power and what the crosshair was on, tackle, ability, jump, sprint), pauses,
+and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
+`--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
+
+```
+python tools/session_report.py                the latest session
+python tools/session_report.py <folder>       a session folder name or path, its log.jsonl, or a --log-dir folder
+python tools/session_report.py --list         every session, newest first
+Godot_console --headless --fixed-fps 60 --path . -- --humans=2 --log-dir=<dir> --quit-after=260   (a whole match, fast)
+```
+
+The report gives, per match: each person next to the bots (time on the ball, carries, passes and where they went,
+throws at the hole, dunks, hits, tackles, sprinting, speed, inputs), the three robot types side by side, every score
+with the possession that led to it, how often passing paid off, and how the field was used (thirds along the length,
+five lanes across, x-spread, which way passes and runs go).
