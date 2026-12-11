@@ -16,6 +16,9 @@ var broadcast: CameraRig
 var _cells: Array[Dictionary] = []   # {id (-1: broadcast), cam, box (SubViewportContainer or null), vp, hair}
 var _split := false
 
+const SCORE_HALF_W := 262.0     # Hud's score panel: half its width and its height, with some room
+const SCORE_H := 84.0
+
 
 func _ready() -> void:
 	layer = 0
@@ -153,8 +156,17 @@ func _arrange() -> void:
 			var hair := cell.hair as CrossHair
 			hair.position = r.position
 			hair.size = r.size
+			# The score panel sits over the top middle of the screen: a tag that would be under it goes below it.
+			var mid := get_viewport().get_visible_rect().size.x * 0.5
+			hair.set_top_inset(SCORE_H if (r.position.y < 1.0 and r.position.x + 14.0 < mid + SCORE_HALF_W
+					and r.position.x + 320.0 > mid - SCORE_HALF_W) else 0.0)
 		if cell.cam is PlayerCam:
 			(cell.cam as PlayerCam).fit_aspect(r.size.x / maxf(r.size.y, 1.0))
+
+
+## The cameras' field of view again (the setting changed).
+func refit() -> void:
+	_arrange()
 
 
 ## Cell rectangles on screen (canvas units), in cell order.
@@ -181,6 +193,7 @@ func update(m: Match, alpha: float, dt: float) -> void:
 				var winding := a.charge >= 0.0 and a.has_ball
 				hair.set_power(Match.throw_power(a) if winding else -1.0, winding and Match.power_falling(a))
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
+				hair.set_ability(a.role, a.ability, a.ability_cd, float(Athlete.ROLES[a.role].cooldown))
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
 			cam.global_transform = broadcast.global_transform
