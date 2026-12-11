@@ -199,6 +199,16 @@ func _actions(dt: float) -> void:
 			shoot(a)
 
 
+## What a person's aim (a.intent.aim / aim_from) points at right now, for their crosshair and for their throws.
+## Empty when the athlete isn't aiming (bots). Keys:
+##   hole: bool       a shot now would go at the hole they attack
+##   on_target: bool  that shot is lined up to drop in (before the charge meter's spread)
+##   mate: int        id of the teammate a pass now would go to, -1 for none (a pass into space)
+##   point: Vector3   where the aim ray meets the arena (or a point far along it)
+func aim_info(a: Athlete) -> Dictionary:
+	return {}
+
+
 func _aim(a: Athlete, move: Vector3) -> Vector3:
 	var d := Vector3(move.x, 0, move.z)
 	if d.length_squared() < 0.04:
