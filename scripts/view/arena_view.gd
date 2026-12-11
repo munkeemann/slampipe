@@ -75,10 +75,10 @@ func _environment() -> void:
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
 	# Floodlights: pools of light over each half.
-	for z in [-18.0, 18.0]:
+	for z in [-21.0, 21.0]:
 		for x in [-1.0, 1.0]:
 			var spot := SpotLight3D.new()
-			spot.position = Vector3(x * 22.0, 26.0, z)
+			spot.position = Vector3(x * 24.0, 26.0, z)
 			spot.look_at_from_position(spot.position, Vector3(0, 0, z * 0.8))
 			spot.spot_range = 60.0
 			spot.spot_angle = 40.0

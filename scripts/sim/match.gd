@@ -14,14 +14,18 @@ const GOAL_TIME := 2.6
 const POINTS_THROW := 2
 const POINTS_DUNK := 3
 const PASS_SPEED := 19.0
-const HARD_HIT := 7.0          # closing speed x power ratio a tackle needs to flatten someone
+const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
+const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const TACKLE_REACH := 0.35     # on top of both bodies' radii
 const GRAB_REACH := 0.95       # from the body's axis
 const DUNK_REACH := 3.2        # horizontal distance to the hole a dunk can start from
-const SLAM_R := 4.0            # crusher's ground pound reach
+const SLAM_R := 4.0            # crusher's ground pound reach: bumps everyone in it
+const SLAM_HARD_R := 1.6       # and blows apart those this close
 const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
+const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other team this soon (a defender standing
+							   # beside the thrower doesn't get it for free; one out in front still does)
 # People have one throw (shoot) and no help: no snapping to teammates, no leading, no forgiveness, no random spread.
 # Where the crosshair is decides the throw. On something (a robot, the floor, a ramp, a deck, down into a hole you
 # can see): the ball flies exactly through that point, at passing pace. On open air (above a deck, the glass, the
@@ -74,7 +78,7 @@ func _init(seed_value: int = 1, roles: Array = ["crusher", "dasher", "hopper"]) 
 # --- flow ---
 
 func kickoff() -> void:
-	var spots := [Vector2(0, -6), Vector2(-6, -11), Vector2(6, -11)]
+	var spots := [Vector2(0, -7), Vector2(-7, -13), Vector2(7, -13)]
 	var count := [0, 0]
 	for a in athletes:
 		var sp: Vector2 = spots[count[a.team] % spots.size()]
@@ -486,7 +490,7 @@ func shot_spread(a: Athlete, quality: float) -> float:
 	var c := Arena.hole_center(attack_side(a.team))
 	var from := a.hand()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
-	var sigma := (0.2 + 0.045 * hd) * (1.9 - 1.3 * quality)
+	var sigma := (0.2 + 0.035 * hd) * (1.9 - 1.3 * quality)
 	if pressured(a):
 		sigma *= 1.5
 	if not a.grounded:
@@ -620,12 +624,17 @@ func use_ability(a: Athlete) -> void:
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
-				o.knock_down(dir.normalized(), SLAM_IMPACT)
-				if had:
-					_fumble(o, dir.normalized())
-					_count("fumbles")
-				_count("slam_hits")
-				_event({"type": "hit", "by": a.id, "on": o.id, "hard": true, "impact": SLAM_IMPACT, "fumble": had,
+				var hard := off.length() <= SLAM_HARD_R
+				if hard:
+					o.knock_down(dir.normalized(), SLAM_IMPACT)
+					if had:
+						_fumble(o, dir.normalized())
+						_count("fumbles")
+					_count("slam_hits")
+				else:
+					o.shove(Vector3(dir.x, 0, dir.z).normalized(), SLAM_IMPACT * 0.6)
+					_count("slam_bumps")
+				_event({"type": "hit", "by": a.id, "on": o.id, "hard": hard, "impact": SLAM_IMPACT, "fumble": had and hard,
 						"stuffed": false, "slam": true})
 	a.ability_cd = a.ability_cooldown
 	_count("ability_" + a.ability)
@@ -740,10 +749,23 @@ func _nudge(a: Athlete, push: Vector3) -> void:
 		a.pos += push
 
 
+## How hard a hit lands: the hitter's speed along the line between them (so a glancing hit counts for little and a
+## square one from the side for a lot), less however fast the target is getting away along it (a chase from behind
+## is soft), plus a little of the target's own speed when it runs into the hit; scaled by how much heavier the
+## hitter is. The hitter's speed and angle decide it.
+static func hit_impact(a: Athlete, b: Athlete, n: Vector3) -> float:
+	var av := a.vel.dot(n)
+	var bv := b.vel.dot(n)
+	var closing := av - (bv if bv > 0.0 else bv * 0.3)
+	var impact := maxf(closing, 0.0) * sqrt(a.power / b.power)
+	if not b.grounded:
+		impact *= AIR_HIT
+	return impact
+
+
 func _hit(a: Athlete, b: Athlete, dir: Vector3) -> void:
-	var closing := (a.vel - b.vel).dot(dir)
-	var impact := maxf(closing, 0.0) * a.power / b.power
-	var hard := impact >= HARD_HIT or not b.grounded
+	var impact := hit_impact(a, b, dir)
+	var hard := impact >= HARD_HIT
 	var had_ball := b.has_ball
 	var was_dunking := b.state == Athlete.State.DUNK
 	if hard:
@@ -757,7 +779,9 @@ func _hit(a: Athlete, b: Athlete, dir: Vector3) -> void:
 		if was_dunking:
 			_count("dunks_stuffed")
 	else:
+		# A bump: knocked aside and the wind-up broken (start the throw again), but still on your feet with the ball.
 		b.shove(dir, impact)
+		b.charge = -1.0
 		a.after_hit(false)
 		_count("soft_hits")
 	_event({"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
@@ -812,6 +836,9 @@ func _try_grab() -> void:
 		if not a.can_grab():
 			continue
 		if ball.kind == "shot" and a.team == ball.shot_team:
+			continue
+		if (ball.kind == "shot" or ball.kind == "pass") and ball.flight < CATCH_GRACE and ball.thrower != null \
+				and a.team != ball.thrower.team:
 			continue
 		var d := _dist_to_body(a, ball.pos)
 		if d < best_d:

@@ -7,14 +7,15 @@ extends CanvasLayer
 const ORANGE := Color(1.0, 0.48, 0.1)
 const TEAL := Color(0.1, 0.78, 0.78)
 const ROLE_TEXT := {
-	"crusher": "CRUSHER  heavy, hits hardest  -  SLAM: ground pound blows nearby robots apart",
-	"dasher": "DASHER  all-rounder  -  BOOST: rocket burst of speed",
-	"hopper": "HOPPER  light, jumps highest  -  JET: thrust in mid-air, once per jump",
+	"crusher": "CRUSHER  heavy and slow, hits hardest  -  SLAM: ground pound, blows apart robots right beside you",
+	"dasher": "DASHER  fastest  -  BOOST: rocket burst of speed",
+	"hopper": "HOPPER  light and nimble, jumps highest  -  JET: thrust in mid-air, once per jump",
 }
 const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
 THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk)      TACKLE  E / X or RB  (with the ball: juke)
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
-Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3."""
+Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
+Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
 
 var _match_ui: Control
 var _orange: Label

@@ -5,8 +5,8 @@ extends Camera3D
 ## bots-only matches; when people play, SplitScreen shows their PlayerCams instead (and mirrors this one into a
 ## split-screen cell nobody has).
 
-const HEIGHT := 21.0
-const BACK := -31.0
+const HEIGHT := 24.0
+const BACK := -36.0
 
 var focus := Vector3.ZERO
 var _shake := 0.0

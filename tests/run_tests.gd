@@ -29,6 +29,8 @@ func _init() -> void:
 	_tackle_head_on()
 	_tackle_from_behind()
 	_juke()
+	_contact_speed_and_angle()
+	_class_speeds()
 	_pass_and_catch()
 	_interception()
 	_stuffed_dunk()
@@ -200,18 +202,19 @@ func _tackle_head_on() -> void:
 	var m := fresh()
 	var carrier := m.athletes[4]    # teal
 	var tackler := m.athletes[1]    # orange
-	carrier.spawn(0.0, 3.0, Vector3(0, 0, -1))
-	tackler.spawn(0.0, -2.0, Vector3(0, 0, 1))
+	carrier.spawn(0.0, 6.0, Vector3(0, 0, -1))
+	tackler.spawn(0.0, -10.0, Vector3(0, 0, 1))
 	give(m, carrier)
-	var evs := run(m, 0.6, func(i):
+	var evs := run(m, 1.6, func(i):
 		carrier.intent.move = Vector3(0, 0, -1)
 		tackler.intent.move = Vector3(0, 0, 1)
-		tackler.intent.tackle = i == 10)
+		tackler.intent.sprint = true
+		tackler.intent.tackle = carrier.pos.z - tackler.pos.z < 2.6 and carrier.state == Athlete.State.RUN)
 	var h := find(evs, "hit")
-	ok(h.get("hard", false), "a head-on tackle is a big hit (%s)" % str(h))
+	ok(h.get("hard", false), "a sprinting head-on tackle is a big hit (%s)" % str(h))
 	ok(carrier.state == Athlete.State.DOWN, "the carrier is knocked down")
 	ok(not carrier.has_ball and m.ball.holder != carrier, "the carrier loses the ball")
-	var t0 := m.time
+	var t0: float = h.get("t", m.time)
 	var up_at := -1.0
 	for i in 180:
 		m.step(DT)
@@ -401,7 +404,7 @@ func _abilities() -> void:
 	var far := m4.athletes[1]         # orange, far
 	var mate := m4.athletes[4]        # teal, close
 	cr.spawn(0.0, 0.0, Vector3(0, 0, -1))
-	near.spawn(2.0, 1.0, Vector3(0, 0, 1))
+	near.spawn(1.0, 0.8, Vector3(0, 0, 1))
 	far.spawn(-8.0, 0.0, Vector3(0, 0, 1))
 	mate.spawn(-1.5, -1.0, Vector3(0, 0, 1))
 	give(m4, near)
@@ -409,6 +412,16 @@ func _abilities() -> void:
 		cr.intent.ability = i == 0)
 	ok(near.state == Athlete.State.DOWN and not near.has_ball, "slam blows apart a close opponent and the ball comes loose")
 	ok(far.state == Athlete.State.RUN and mate.state == Athlete.State.RUN, "slam spares the far opponent and teammates")
+	# Further out in the ring it only bumps: still standing, still carrying.
+	var m5 := fresh()
+	var cr5 := m5.athletes[3]
+	var mid := m5.athletes[0]
+	cr5.spawn(0.0, 0.0, Vector3(0, 0, -1))
+	mid.spawn(3.0, 1.0, Vector3(0, 0, 1))
+	give(m5, mid)
+	run(m5, 0.2, func(i):
+		cr5.intent.ability = i == 0)
+	ok(mid.state == Athlete.State.RUN and mid.has_ball and mid.stagger > 0.0, "the slam's outer ring only bumps")
 
 
 func _clock_and_overtime() -> void:
@@ -633,3 +646,63 @@ func _aimed_moves() -> void:
 	give(m3, s)
 	tap_at(m3, s, Vector3(-10.0, 1.0, 0.0), 0.1)
 	ok(s.facing.dot(Vector3(-1, 0, 0)) > 0.9, "a throw turns the robot toward the aim")
+
+
+## Hit outcomes come from speed and angle: a sprint into someone's side blows them apart; a standing tackle, a slow
+## one, a glancing one or a chase from behind only bumps, and the carrier keeps the ball.
+func _contact_speed_and_angle() -> void:
+	# A teal dasher carries across the pitch (+x) at its carrying pace; an orange dasher arrives from `approach` at
+	# `speed` and throws a tackle 1.6 m out.
+	var run := Athlete.RUN_SPEED * 1.14
+	var sprint := Athlete.SPRINT_SPEED * 1.14
+	var cases := [
+		["sprinting into the side", sprint, Vector3(0, 0, 1), true, true],
+		["jogging into the side", run, Vector3(0, 0, 1), false, true],
+		["a standing tackle on a standing carrier", 0.0, Vector3(0, 0, 1), false, false],
+		["a sprint at a shallow angle from behind", sprint, Vector3(0.94, 0, 0.34).normalized(), false, true],
+	]
+	for c in cases:
+		var m := fresh()
+		var carrier := m.athletes[4]
+		var tackler := m.athletes[1]
+		var approach: Vector3 = c[2]
+		var speed: float = c[1]
+		carrier.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		var cv := Athlete.RUN_SPEED * carrier.speed_mult * Athlete.CARRY_SPEED if c[4] else 0.0
+		carrier.vx = cv
+		carrier.vel = Vector3(cv, 0, 0)
+		give(m, carrier)
+		var start := carrier.pos - approach * 1.6
+		tackler.spawn(start.x, start.z, approach)
+		tackler.vx = approach.x * speed
+		tackler.vs = approach.z * speed
+		tackler.vel = approach * speed
+		var evs := run(m, 0.5, func(i):
+			carrier.intent.move = Vector3(1, 0, 0) if c[4] else Vector3.ZERO
+			tackler.intent.move = approach
+			tackler.intent.tackle = i == 0)
+		var h := find(evs, "hit")
+		if h.is_empty():
+			ok(false, "%s: the tackle connects" % c[0])
+			continue
+		var hard: bool = h.hard
+		ok(hard == c[3], "%s %s (impact %.1f)" % [c[0], "blows them apart" if c[3] else "only bumps", h.impact])
+		if not c[3]:
+			ok(carrier.has_ball and carrier.state == Athlete.State.RUN, "%s: the carrier keeps the ball, on their feet" % c[0])
+
+
+func _class_speeds() -> void:
+	var tops := {}
+	for i in 3:
+		var m := fresh()
+		var a := m.athletes[i]
+		a.spawn(0.0, -20.0, Vector3(0, 0, 1))
+		var box := {"top": 0.0}
+		run(m, 3.0, func(_t):
+			a.intent.move = Vector3(0, 0, 1)
+			a.intent.sprint = true
+			box.top = maxf(box.top, Vector3(a.vel.x, 0, a.vel.z).length()))
+		tops[a.role] = box.top
+	ok(tops.dasher > tops.hopper + 1.0 and tops.hopper > tops.crusher + 1.0,
+			"the classes run at clearly different speeds (dasher %.1f, hopper %.1f, crusher %.1f m/s)"
+			% [tops.dasher, tops.hopper, tops.crusher])
