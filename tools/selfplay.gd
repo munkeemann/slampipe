@@ -7,7 +7,7 @@ extends SceneTree
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
-## ball, from theirs while its team has it, and the share of that time inside the paint, Bot.PAINT_R of the hole), and what
+## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
 ## it does with the ball (passes, shots, dunks, points).
 
 const DT := 1.0 / 60.0
@@ -155,7 +155,7 @@ func _print_positions(by_pos: Dictionary, games: int) -> void:
 	print("--- by position (per robot per game; distances in m, paint = share of the time within %.0f m of the hole)" % Tally.PAINT_R)
 	var cols := ["def_hole", "def_set", "def_settled", "def_paint", "att_hole", "att_set", "att_settled", "att_paint",
 			"ball_s", "passes", "shots", "shots_made", "dunk_tries", "dunks", "points", "trucks", "dashes", "spins",
-			"steals_given", "strips_given", "blown_given", "blocks", "stuffs"]
+			"steals_given", "strips_given", "blown_given", "blocks", "swats"]
 	print("  %-24s %s" % ["", " ".join(cols.map(func(c): return "%9s" % c.replace("_settled", "_sett").substr(0, 9)))])
 	var ks := by_pos.keys()
 	ks.sort()
@@ -220,7 +220,7 @@ func _team_roles(opts: Dictionary):
 
 ## Counts what each robot did, from the match's events (and who holds the ball each tick).
 class Tally:
-	const PAINT_R := Bot.PAINT_R  # m, flat from the hole: the paint
+	const PAINT_R := Match.PAINT_R  # m, flat from the hole: the paint
 	const SET_R := 30.0           # m: the carrier this close to the hole in play counts as set play (the half court)
 	const SETTLED := 5.0          # s: ...and a possession this old (the same team holding it, passes included) as settled
 	var poss_team := -1
@@ -341,6 +341,8 @@ class Tally:
 				_add(e.who, "abilities")
 			"hit":
 				var src := "slam" if e.get("slam", false) else ("truck" if e.get("truck", false) else "tackle")
+				if e.get("swat", false):
+					_add(e.by, "swats")
 				if e.hard:
 					_add(e.by, "blown_given")
 					_add(e.on, "blown_taken")
