@@ -33,7 +33,8 @@ const GETUP_TIME := 0.45       # flying back together
 const GETUP_SHIELD := 0.6      # can't be flattened again straight after standing up
 const STAMINA_DRAIN := 0.32
 const STAMINA_REGEN := 0.22
-const CARRY_SPEED := 0.93
+const CARRY_SPEED := 0.85       # the ball slows you: it flies faster than anyone can carry it
+const CARRY_DRAIN := 1.4        # and sprinting with it tires you sooner
 const CHARGE_MAX := 1.4        # a bot's throw held this long goes anyway
 const POWER_TIME := 1.4        # a person's throw: holding shoot this long is full power (it then waits at full)
 const BOOST_SPEED := 15.5
@@ -46,9 +47,12 @@ const JET_FORWARD := 4.0
 ##   dasher:  all-rounder. BOOST: rockets for a moment (faster, quicker to turn).
 ##   hopper:  light, jumps highest. JET: a thrust in mid-air (once per jump), up and forward.
 const ROLES := {
-	"crusher": {"size": 1.2, "speed": 0.84, "accel": 0.75, "power": 1.4, "jump": 0.9, "ability": "slam", "cooldown": 12.0},
-	"dasher": {"size": 1.0, "speed": 1.14, "accel": 0.95, "power": 1.0, "jump": 1.0, "ability": "boost", "cooldown": 7.0},
-	"hopper": {"size": 0.85, "speed": 1.0, "accel": 1.2, "power": 0.75, "jump": 1.15, "ability": "jet", "cooldown": 3.0},
+	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.75, "power": 1.6, "jump": 0.9, "stamina": 1.0,
+			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0},
+	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.95, "power": 1.0, "jump": 1.0, "stamina": 1.0,
+			"arm": 23.0, "aoe": false, "ability": "boost", "cooldown": 7.0},
+	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.2, "power": 0.65, "jump": 1.15, "stamina": 1.7,
+			"arm": 18.0, "aoe": false, "ability": "jet", "cooldown": 3.0},
 }
 
 var id := 0
@@ -60,6 +64,10 @@ var ability_cooldown := 7.0
 var size := 1.0
 var speed_mult := 1.0
 var accel_mult := 1.0
+var sprint_mult := 1.0             # extra on top of speed_mult when sprinting (the light's legs)
+var stamina_mult := 1.0            # how long a full tank of sprint lasts, x STAMINA_DRAIN's (the light's lungs)
+var arm := 23.0                    # fastest throw, m/s: how far you can throw (the medium's arm)
+var aoe_tackle := false            # tackles hit everyone round you at once (the heavy's shoulders)
 var power := 1.0
 var jump_mult := 1.0
 var human := false
@@ -105,6 +113,10 @@ func set_role(r: String) -> void:
 	size = d.size
 	speed_mult = d.speed
 	accel_mult = d.accel
+	sprint_mult = d.sprint
+	stamina_mult = d.stamina
+	arm = d.arm
+	aoe_tackle = d.aoe
 	power = d.power
 	jump_mult = d.jump
 	ability = d.ability
@@ -172,7 +184,7 @@ func boosting() -> bool:
 
 
 func top_speed() -> float:
-	var sp := (SPRINT_SPEED if intent.sprint and not winded else RUN_SPEED) * speed_mult
+	var sp := (SPRINT_SPEED * sprint_mult if intent.sprint and not winded else RUN_SPEED) * speed_mult
 	if boosting():
 		sp = BOOST_SPEED
 	if has_ball:
@@ -239,7 +251,7 @@ func knock_down(dir: Vector3, impact: float) -> void:
 ## A glancing hit: shoved and slowed, but still on your feet.
 func shove(dir: Vector3, impact: float) -> void:
 	stagger = 0.45
-	var push := clampf(impact * 0.5, 1.5, 5.0)
+	var push := clampf(impact * 0.5, 1.5, 5.0) / sqrt(power)   # heavier robots budge less
 	if grounded:
 		vx += dir.x * push
 		vs += dir.z * push
@@ -296,7 +308,8 @@ func tick(dt: float) -> void:
 					state = State.RUN
 					shield = GETUP_SHIELD
 	var sprinting := intent.sprint and state == State.RUN and intent.move.length() > 0.2 and not winded and not boosting()
-	stamina = clampf(stamina + (-STAMINA_DRAIN if sprinting else STAMINA_REGEN) * dt, 0.0, 1.0)
+	var drain := STAMINA_DRAIN / stamina_mult * (CARRY_DRAIN if has_ball else 1.0)
+	stamina = clampf(stamina + (-drain if sprinting else STAMINA_REGEN) * dt, 0.0, 1.0)
 	if stamina <= 0.0:
 		winded = true
 	elif winded and stamina > 0.35:

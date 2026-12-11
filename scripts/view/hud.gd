@@ -7,9 +7,9 @@ extends CanvasLayer
 const ORANGE := Color(1.0, 0.48, 0.1)
 const TEAL := Color(0.1, 0.78, 0.78)
 const ROLE_TEXT := {
-	"crusher": "CRUSHER  heavy and slow, hits hardest  -  SLAM: ground pound, blows apart robots right beside you",
-	"dasher": "DASHER  fastest  -  BOOST: rocket burst of speed",
-	"hopper": "HOPPER  light and nimble, jumps highest  -  JET: thrust in mid-air, once per jump",
+	"crusher": "CRUSHER  heavy: slow, hard to knock down, tackles hit everyone round you  -  SLAM: ground pound",
+	"dasher": "DASHER  medium: the longest throw, shoots from far out  -  BOOST: rocket burst of speed",
+	"hopper": "HOPPER  light: fastest, longest sprint, easy to knock down  -  JET: thrust in mid-air, once per jump",
 }
 const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
 THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk)      TACKLE  E / X or RB  (with the ball: juke)

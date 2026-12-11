@@ -16,6 +16,8 @@ const POINTS_DUNK := 3
 const PASS_SPEED := 19.0
 const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
+const TACKLE_AOE_R := 2.6      # a heavy's tackle goes off as soon as anyone is this close, and hits everyone this close
+const AOE_SHARE := 0.65        # ...each at least this share of his speed, whichever way they stand
 const TACKLE_REACH := 0.35     # on top of both bodies' radii
 const GRAB_REACH := 0.95       # from the body's axis
 const DUNK_REACH := 3.2        # horizontal distance to the hole a dunk can start from
@@ -29,7 +31,7 @@ const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other
 # People have one throw (shoot) and no help: no snapping to teammates, no leading, no forgiveness, no random spread.
 # Where the crosshair is decides the throw. On something (a robot, the floor, a ramp, a deck, down into a hole you
 # can see): the ball flies exactly through that point, at passing pace. On open air (above a deck, the glass, the
-# roof): a real throw - hold shoot for power (THROW_MIN to THROW_MAX m/s over Athlete.POWER_TIME), let go, and the
+# roof): a real throw - hold shoot for power (THROW_MIN up to the thrower's arm, m/s, over Athlete.POWER_TIME), let go, and the
 # ball leaves along the crosshair at that speed; gravity does the rest, so a long shot means aiming above the hole.
 # That launch line is pointed from the hand to cross the crosshair's ray where the ray hits (no sideways parallax
 # from the over-the-shoulder camera). Anyone can catch a person's throw; it's called a shot when it's headed at the
@@ -37,7 +39,7 @@ const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other
 const AIM_HOLE_R := 4.0        # how near the hole an exact throw's point must be to count as a shot
 const AIM_RANGE := 70.0
 const THROW_MIN := 6.0
-const THROW_MAX := 26.0
+const THROW_MAX := 26.0         # (unused by people now: each robot has its own arm, Athlete.arm)
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -45,6 +47,7 @@ var score := [0, 0]
 var clock := LENGTH
 var overtime := false
 var phase := Phase.KICKOFF
+var restart_team := -1         # after a score the team that let it in restarts with the ball (-1: a jump ball)
 var phase_t := KICKOFF_TIME
 var time := 0.0
 var rng := RandomNumberGenerator.new()
@@ -93,9 +96,20 @@ func kickoff() -> void:
 	ball.thrower = null
 	ball.pass_target = null
 	ball.shot_team = -1
+	if restart_team >= 0:
+		# The team that let one in restarts with the ball, from the front of its half.
+		for a in athletes:
+			if a.team == restart_team:
+				for o in athletes:
+					o.has_ball = false
+				ball.holder = a
+				a.has_ball = true
+				ball.pos = a.hand()
+				ball.prev_pos = ball.pos
+				break
 	phase = Phase.KICKOFF
 	phase_t = KICKOFF_TIME
-	_event({"type": "kickoff"})
+	_event({"type": "kickoff", "team": restart_team})
 
 
 func step(dt: float) -> void:
@@ -113,7 +127,8 @@ func step(dt: float) -> void:
 			if phase_t > 0.0:
 				return
 			phase = Phase.PLAY
-			ball.vel = Vector3(rng.randf_range(-1.0, 1.0), 2.0, 0.0)
+			if ball.holder == null:
+				ball.vel = Vector3(rng.randf_range(-1.0, 1.0), 2.0, 0.0)
 			_event({"type": "play"})
 		Phase.GOAL:
 			phase_t -= dt
@@ -400,13 +415,18 @@ func pass_ball(a: Athlete) -> void:
 		var c := r.center()
 		var rv := Vector3(r.vel.x, 0, r.vel.z)
 		target = c
-		for i in 4:   # lead the receiver: where they'll be when the ball arrives
-			var est := clampf(Vector2(target.x - from.x, target.z - from.z).length() / PASS_SPEED, 0.25, 1.6)
+		for i in 4:   # lead the receiver: where they'll be when the ball arrives (the arm may make it a lob)
+			var d0 := target - from
+			var hd0 := Vector2(d0.x, d0.z).length()
+			var t0 := clampf(hd0 / PASS_SPEED, 0.25, 1.6)
+			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0), a.arm)
+			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
 			target = c + rv * est
 		target.y = maxf(target.y, Arena.ground_y(target.z) + 1.1)
 	var d := target - from
 	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+	v = within_arm(from, target, v, a.arm)
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
@@ -425,11 +445,11 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 	var v: Vector3
 	var at_hole := false
 	if real:
-		v = launch_dir(a, from) * lerpf(THROW_MIN, THROW_MAX, power)
+		v = launch_dir(a, from) * lerpf(THROW_MIN, a.arm, power)
 		at_hole = dir.z * side > 0.0 and dir.y > 0.0
 	else:
 		var target := _ball_at(hit)
-		v = through(from, target)
+		v = within_arm(from, target, through(from, target), a.arm)
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
 	_face_throw(a)
@@ -453,6 +473,37 @@ static func through(from: Vector3, to: Vector3) -> Vector3:
 	var hd := Vector2(d.x, d.z).length()
 	var t := maxf(clampf(hd / PASS_SPEED, 0.25, 1.6), hd / 24.0)
 	return Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+
+
+## A throw no faster than `arm`: the wanted launch if the arm can manage it, else the flattest launch at full arm
+## that still gets there, else (out of reach) full arm at the angle that goes furthest, which falls short.
+static func within_arm(from: Vector3, to: Vector3, want: Vector3, arm: float) -> Vector3:
+	if want.length() <= arm:
+		return want
+	var d := to - from
+	var flat := Vector2(d.x, d.z)
+	var x := flat.length()
+	if x < 0.01:
+		return want.normalized() * arm
+	var g := Ball.GRAVITY
+	var v2 := arm * arm
+	var disc := v2 * v2 - g * (g * x * x + 2.0 * d.y * v2)
+	var ang: float
+	if disc >= 0.0:
+		ang = atan((v2 - sqrt(disc)) / (g * x))
+	else:
+		ang = PI / 4.0 + 0.5 * atan2(d.y, x)
+	var h := flat / x
+	return Vector3(h.x * cos(ang), sin(ang), h.y * cos(ang)) * arm
+
+
+## How far (flat) a throw from `from` can reach the hole's height: the edge of someone's shooting range.
+static func arm_reach(arm: float, from_y: float) -> float:
+	var g := Ball.GRAVITY
+	var v2 := arm * arm
+	var h := Arena.HOLE_Y + 0.6 - from_y   # come down into the hole, not graze its rim
+	var r2 := v2 * v2 / (g * g) - 2.0 * h * v2 / g
+	return sqrt(maxf(r2, 0.0))
 
 
 ## Where the ball's centre should go for it to touch the aimed point: a ball's radius off a floor or deck.
@@ -513,6 +564,7 @@ func shoot(a: Athlete) -> void:
 	var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
 	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - Arena.HOLE_Y) / Ball.GRAVITY)
 	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
+	v = within_arm(from, tgt, v, a.arm)
 	_release(a, from, v, "shot")
 	ball.shot_team = a.team
 	a.charge = -1.0
@@ -682,43 +734,85 @@ func _contacts() -> void:
 			if b.team == a.team:
 				continue
 			var d := b.center() - a.center()
-			if d.length() > a.radius() + b.radius() + TACKLE_REACH:
+			if a.aoe_tackle:
+				if Vector2(d.x, d.z).length() > TACKLE_AOE_R or absf(d.y) > 1.8:
+					continue
+			elif d.length() > a.radius() + b.radius() + TACKLE_REACH:
 				continue
 			if not b.can_be_hit():
 				if b.state == Athlete.State.JUKE and not b.intent.jump:
 					_count("juked")
 					_event({"type": "juked", "who": b.id, "by": a.id})
 				continue
-			hits.append([a, b, d.normalized()])
-			break
-	var done := {}
+			hits.append([a, b, d.normalized() if d.length() > 0.01 else a.facing])
+			if not a.aoe_tackle:
+				break
+	# Judge every hit from this moment's speeds before changing anything, so the order robots are listed in never
+	# matters. Two robots tackling each other: the harder hit wins, close to even both bounce off (a clash).
+	var impact := {}
 	for h in hits:
 		var a: Athlete = h[0]
 		var b: Athlete = h[1]
-		if done.has(a.id) or done.has(b.id):
+		var imp := hit_impact(a, b, h[2])
+		if a.aoe_tackle:
+			var flat := Vector3(a.vel.x, 0, a.vel.z)
+			imp = maxf(imp, AOE_SHARE * flat.length() * sqrt(a.power / b.power) * (AIR_HIT if not b.grounded else 1.0))
+		impact[_pair(a, b)] = imp
+	var dropped := {}
+	var clashed := {}
+	for h in hits:
+		var a: Athlete = h[0]
+		var b: Athlete = h[1]
+		var back := _pair(b, a)
+		if not impact.has(back) or a.id > b.id:
 			continue
-		# Two tacklers meeting head on: the one bringing more speed and weight wins; close to even, both bounce.
-		var mutual := false
-		for h2 in hits:
-			if h2[0] == b and h2[1] == a:
-				mutual = true
-		if mutual:
-			var pa := a.vel.length() * a.power
-			var pb := b.vel.length() * b.power
-			done[a.id] = true
-			done[b.id] = true
-			if absf(pa - pb) < 0.15 * maxf(pa, pb):
-				a.after_hit(false)
-				b.after_hit(false)
-				_count("clashes")
-				_event({"type": "clash", "a": a.id, "b": b.id})
-			elif pa > pb:
-				_hit(a, b, h[2])
-			else:
-				_hit(b, a, -h[2])
+		var ia: float = impact[_pair(a, b)]
+		var ib: float = impact[back]
+		if absf(ia - ib) < 0.15 * maxf(ia, ib):
+			dropped[_pair(a, b)] = true
+			dropped[back] = true
+			clashed[a.id] = true
+			clashed[b.id] = true
+			_count("clashes")
+			_event({"type": "clash", "a": a.id, "b": b.id})
+		elif ia > ib:
+			dropped[back] = true
+		else:
+			dropped[_pair(a, b)] = true
+	# Each robot takes only the hardest hit on it this tick; each tackler lands everything it still has.
+	var strongest := {}
+	for h in hits:
+		var key := _pair(h[0], h[1])
+		if dropped.has(key):
 			continue
-		done[a.id] = true
-		_hit(a, b, h[2])
+		var b: Athlete = h[1]
+		if not strongest.has(b.id) or impact[key] > impact[_pair(strongest[b.id][0], b)]:
+			strongest[b.id] = h
+	var by := {}
+	for id in strongest:
+		var h: Array = strongest[id]
+		var a: Athlete = h[0]
+		if not by.has(a.id):
+			by[a.id] = []
+		by[a.id].append(h)
+	for id in clashed:
+		if not by.has(id):
+			athletes[id].after_hit(false)
+	for id in by:
+		var a := athletes[id]
+		var group: Array = by[id]
+		if a.aoe_tackle:
+			_count("shockwaves")
+			_event({"type": "shockwave", "who": a.id, "pos": Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z),
+					"radius": TACKLE_AOE_R})
+		var any_hard := false
+		for h in group:
+			var dir: Vector3 = h[2]
+			if a.aoe_tackle:
+				var fd := Vector3(dir.x, 0, dir.z)
+				dir = fd.normalized() if fd.length() > 0.01 else dir
+			any_hard = _land(a, h[1], dir, impact[_pair(a, h[1])], a.aoe_tackle) or any_hard
+		a.after_hit(any_hard)
 	# Bodies push each other apart (lying bodies and dunkers don't).
 	for i in athletes.size():
 		var a := athletes[i]
@@ -763,8 +857,13 @@ static func hit_impact(a: Athlete, b: Athlete, n: Vector3) -> float:
 	return impact
 
 
-func _hit(a: Athlete, b: Athlete, dir: Vector3) -> void:
-	var impact := hit_impact(a, b, dir)
+## A key for "a hits b".
+static func _pair(a: Athlete, b: Athlete) -> int:
+	return a.id * 100 + b.id
+
+
+## The target's side of a hit: blown apart (and the ball loose) if hard enough, else bumped.
+func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool) -> bool:
 	var hard := impact >= HARD_HIT
 	var had_ball := b.has_ball
 	var was_dunking := b.state == Athlete.State.DUNK
@@ -772,20 +871,21 @@ func _hit(a: Athlete, b: Athlete, dir: Vector3) -> void:
 		b.knock_down(dir, impact)
 		if had_ball:
 			_fumble(b, dir)
-		a.after_hit(true)
 		_count("hard_hits")
 		if had_ball:
 			_count("fumbles")
 		if was_dunking:
 			_count("dunks_stuffed")
+		_count("hard_by_" + a.role)
 	else:
 		# A bump: knocked aside and the wind-up broken (start the throw again), but still on your feet with the ball.
 		b.shove(dir, impact)
 		b.charge = -1.0
-		a.after_hit(false)
 		_count("soft_hits")
+		_count("soft_by_" + a.role + ("_aoe" if aoe else ""))
 	_event({"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
-			"stuffed": was_dunking and hard})
+			"stuffed": was_dunking and hard, "aoe": aoe})
+	return hard
 
 
 func _fumble(b: Athlete, dir: Vector3) -> void:
@@ -822,6 +922,7 @@ func _score(side: int) -> void:
 			"rimmed": ball.rimmed})
 	phase = Phase.GOAL
 	phase_t = GOAL_TIME
+	restart_team = 1 - team
 
 
 func _try_grab() -> void:
@@ -841,7 +942,8 @@ func _try_grab() -> void:
 				and a.team != ball.thrower.team:
 			continue
 		var d := _dist_to_body(a, ball.pos)
-		if d < best_d:
+		# A dead heat (two robots reaching it on the same tick) is a coin toss, not whoever is listed first.
+		if d < best_d - 0.001 or (best != null and absf(d - best_d) <= 0.001 and rng.randf() < 0.5):
 			best_d = d
 			best = a
 	if best == null:
