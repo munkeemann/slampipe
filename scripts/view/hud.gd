@@ -15,9 +15,11 @@ const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP
 THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk; without the ball: call for it)      TACKLE  E / X or RB  (with the ball: juke)
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
 Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
+Power fills, then empties: let go any time; hold to the bottom to fake (you keep it).  Running and jumping add to a throw.
 Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
 const SANDBOX_HELP := """SANDBOX   BALL BACK  R / Back      ROBOT  1 heavy  2 medium  3 light / d-pad left right      SPOT  T / d-pad up
-OPPONENTS (none, dummies, bots)  B / d-pad down      GUIDES (arc while Q is held, reach line, trail)  G / pad B      LEAVE  Esc / Start, then Backspace / Back"""
+OPPONENTS (none, dummies, bots)  B / d-pad down      GUIDES (arc while Q is held, reach line, trail)  G / pad B      LEAVE  Esc / Start, then Backspace / Back
+The reach line is standing still: a run-up at the hole reaches further (the arc shows it)."""
 
 var _match_ui: Control
 var _orange: Label

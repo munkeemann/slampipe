@@ -14,9 +14,10 @@ extends Node
 ##   Space / A               on a device that isn't playing: it takes the robot over
 ##
 ## The ball comes back by itself after any goal (GOAL_WAIT, no kickoff), and with no opponents after it lies dead for
-## DEAD_TIME. No aim help of any kind (no predicted arcs, range rings or snapping): only after a throw, a dotted trail
-## of where it really flew and a word for how it went at the hole: IN, SHORT, LONG, WIDE, RIM or BLOCKED (a throw
-## that wasn't at the hole says PASS and what it was aimed at). Everything is logged as "sandbox" lines (play_log.gd).
+## DEAD_TIME. Guides (G turns them off): while Q is held the arc the ball would fly (run-up and jump included), a reach
+## line on the floor (standing still: a run-up reaches further), and after a throw a dotted trail of where it really
+## flew and a word for how it went at the hole: IN, SHORT, LONG, WIDE, RIM or BLOCKED (a throw that wasn't at the hole
+## says PASS and what it was aimed at). Everything is logged as "sandbox" lines (play_log.gd).
 
 enum Foes { NONE, DUMMIES, BOTS }
 
@@ -219,7 +220,7 @@ func frame(dt: float) -> void:
 
 func panel_text() -> String:
 	var t := tally
-	return "%s  %s (%s)  reach %d m\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
+	return "%s  %s (%s)  reach %d m standing\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
 			game.tags.get(me.id, "P1"), me.role.to_upper(), CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
 			t.throws_in, t.throws,
 			("  (%d%%)" % roundi(100.0 * t.throws_in / t.throws)) if t.throws > 0 else "", t.dunks_in, t.dunks,
@@ -611,7 +612,8 @@ static func look_at_hole(pc: PlayerCam, me: Athlete, pitch: float) -> void:
 	me.intent.aim_from = pc.global_position
 
 
-## The flight a's throw would take if they let go now (any robot holding the ball and aiming).
+## The flight a's throw would take if they let go now (any robot holding the ball and aiming): Match.person_throw's
+## launch, which carries the run-up or the jump it's let go in.
 static func arc_for(m: Match, me: Athlete) -> Dictionary:
 	var pts: Array[Vector3] = []
 	var from := me.hand()
@@ -655,8 +657,9 @@ static func reach_of(arm: float, size: float) -> float:
 	return shot_reach(arm, 1.15 * size)
 
 
-## The farthest a full-power throw from hand height from_y can come down into the hole: it has to get the ball's
-## centre just above the rim by the middle of the hole, and can land up to ~0.8 m past the middle. Checked against
+## The farthest a full-power throw from hand height from_y can come down into the hole, standing still (a run-up at the
+## hole carries Match.INHERIT of its speed into the ball and reaches further; the arc shows that): it has to get the
+## ball's centre just above the rim by the middle of the hole, and can land up to ~0.8 m past the middle. Checked against
 ## people's real throws (camera and all, scripts/view/player_cam.gd) in tools/view_check.gd: the medium scores from
 ## about 27 m, the heavy 16 m, the light 15 m.
 static func shot_reach(arm: float, from_y: float) -> float:

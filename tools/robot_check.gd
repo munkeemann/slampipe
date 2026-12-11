@@ -286,6 +286,37 @@ func _check_states() -> void:
 		meter_ok = meter_ok and not v.debug_info().meter_visible
 		_report("%s: charge meter yellow 0.5 s, green 0.8 s, red 1.2 s, hidden when not charging" % role, meter_ok,
 				str(colours))
+		# A person's throw (aiming): no green band, the fill rises to full then falls back, another colour falling.
+		a.intent.aim = Vector3(0, 0.4, 1).normalized()
+		var fills: Array[float] = []
+		var zone := false
+		var up_c := Color.BLACK
+		var down_c := Color.BLACK
+		var steps := 60
+		for k in steps + 1:
+			a.charge = k * (Athlete.FAKE_TIME * 0.98 / steps)
+			_frames(a, v, 1, true)
+			var d := v.debug_info()
+			fills.append(d.meter_fill)
+			zone = zone or d.meter_zone or not d.meter_visible
+			if k == steps / 4:
+				up_c = d.meter_color
+			if k == steps * 3 / 4:
+				down_c = d.meter_color
+		var top: float = fills.max()
+		var peak := fills.find(top)
+		var rise_fall: bool = top > 0.97 and fills[0] < 0.05 and fills[steps] < 0.08 and absf(peak - steps / 2.0) <= 1.5
+		for k in range(1, steps + 1):
+			if k <= peak - 1 and fills[k] < fills[k - 1]:
+				rise_fall = false
+			if k > peak + 1 and fills[k] > fills[k - 1]:
+				rise_fall = false
+		a.charge = -1.0
+		a.intent.aim = Vector3.ZERO
+		_frames(a, v, 1, true)
+		_report("%s: a person's power meter has no green band, rises then falls (peak %.2f at %d/%d), %s up, %s down" % [
+				role, top, peak, steps, up_c.to_html(false), down_c.to_html(false)],
+				not zone and rise_fall and not up_c.is_equal_approx(down_c) and not v.debug_info().meter_visible)
 		a.has_ball = false
 		# Tackle, juke, dunk, stagger, air.
 		a.state = Athlete.State.TACKLE

@@ -178,7 +178,8 @@ func update(m: Match, alpha: float, dt: float) -> void:
 			(cell.cam as PlayerCam).follow(a, alpha, dt)
 			if cell.hair != null:
 				var hair := cell.hair as CrossHair
-				hair.set_power(Match.throw_power(a) if a.charge >= 0.0 and a.has_ball else -1.0)
+				var winding := a.charge >= 0.0 and a.has_ball
+				hair.set_power(Match.throw_power(a) if winding else -1.0, winding and Match.power_falling(a))
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
