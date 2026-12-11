@@ -60,6 +60,33 @@ robot. A heavy at full tilt slides about 5 m to a stop and swings wide on a hard
 and cuts nearly square. A tackle swings your run-up round to where you throw it, so it still lands hard when it's
 aimed a little off the way you're running.
 
+## Sandbox
+
+Practise alone, with no clock and no score limit: `play.bat --sandbox` (keyboard + mouse; press A on a gamepad to
+hand it over), or P / Y on the join screen (that keyboard or gamepad plays). You play orange's robot and start at the
+first practice spot with the ball. It comes back to you after every goal (no kickoff), on a key, and with no
+opponents after it lies dead for 3 s. The aim works exactly as in a match: no aim help, no arcs, no range rings.
+Only after a throw do you get a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG,
+WIDE, RIM or BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
+The panel at the top left keeps the tally: throws in / tried, and dunks in / tried.
+
+|                                      | Keyboard  | Gamepad              |
+|--------------------------------------|-----------|----------------------|
+| ball back to you (to the spot)       | R         | Back                 |
+| robot: heavy / medium / light        | 1 / 2 / 3 | d-pad left / right   |
+| next practice spot                   | T         | d-pad up             |
+| opponents: none / dummies / bots     | B         | d-pad down           |
+| trail of the last throw on / off     | G         | B                    |
+| leave                                | Esc, then Backspace | Start, then Back |
+
+Spots: short 12 m, medium 22 m (only the dasher reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
+then free (the ball comes to you where you stand). Opponents: none (the other five stand on the far deck and never
+touch the ball), dummies (three teal robots standing at midfield, a heavy and a light 2 m apart for the heavy's area
+tackle; they catch throws that hit them, get blown apart and walk back), or bots (the other five play a real 3v3,
+still no clock). Sandbox sessions are recorded like matches: the match line says `"mode": "sandbox"`, `sandbox`
+lines record each setting and every throw's result, and `tools/session_report.py` sums the practice up.
+`Godot_console --headless --path . -- --sandbox --humans=1 --quit-after=30` lets a bot play it (smoke test).
+
 ## Rules worth knowing
 
 - How hard a tackle lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so

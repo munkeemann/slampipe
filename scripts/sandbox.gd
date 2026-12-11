@@ -1,0 +1,540 @@
+class_name Sandbox
+extends Node
+## Practice mode: one person alone on the pitch, no clock and no score limit, learning to throw, dunk and tackle.
+## Game (scripts/game.gd) makes one for a sandbox match (the join screen's P / Y, or play.bat --sandbox), adds it as a
+## child and calls it every tick (before_step, on_event, after_step) and every frame (frame). The person plays
+## orange's robot; the other five stay in the Match and are kept out of the way, stand as dummies or play as bots.
+##
+##   keyboard / gamepad
+##   R / Back                the ball back to you (to the practice spot, if one is picked)
+##   1 2 3 / d-pad L R       robot class: 1 heavy (crusher), 2 medium (dasher), 3 light (hopper); you keep the ball
+##   T / d-pad up            next practice spot: short 12 m, medium 22 m, wide 14 m, dunk run, free (no spot)
+##   B / d-pad down          opponents: none, dummies (three standing at midfield), bots (the other five play 3v3)
+##   G / pad B               the last throw's trail on / off
+##   Space / A               on a device that isn't playing: it takes the robot over
+##
+## The ball comes back by itself after any goal (GOAL_WAIT, no kickoff), and with no opponents after it lies dead for
+## DEAD_TIME. No aim help of any kind (no predicted arcs, range rings or snapping): only after a throw, a dotted trail
+## of where it really flew and a word for how it went at the hole: IN, SHORT, LONG, WIDE, RIM or BLOCKED (a throw
+## that wasn't at the hole says PASS and what it was aimed at). Everything is logged as "sandbox" lines (play_log.gd).
+
+enum Foes { NONE, DUMMIES, BOTS }
+
+const FOE_NAMES := ["none", "dummies", "bots"]
+const ROLES := ["crusher", "dasher", "hopper"]
+const CLASS_OF := {"crusher": "heavy", "dasher": "medium", "hopper": "light"}
+const GOAL_WAIT := 0.8          # after a goal: a moment to see it drop, then the ball is yours again
+const DEAD_TIME := 3.0          # no opponents: a ball lying still this long comes back
+const DEAD_SPEED := 0.8
+const SETTLE := 1.0             # a throw that came down by the hole (or off the rim) gets this long to drop in
+const NEAR_HOLE := 1.0          # "by the hole": within this of the rim
+const JUDGE_MAX := 8.0          # a throw is judged by now whatever it's doing
+const BENCH_X := [-18.0, -14.0, 10.0, 14.0, 18.0]   # out of the way: along the back glass of the far deck
+# Dummies stand at midfield in the half you attack (x, distance from the centre line), a heavy and a light close
+# enough together for one area tackle to reach both, a medium on its own. In Match order: crusher, dasher, hopper.
+const DUMMY_SPOTS := [Vector2(7.0, 12.0), Vector2(-6.0, 12.0), Vector2(5.0, 12.0)]
+const BOT_SPOTS := [Vector2(0.0, 8.0), Vector2(-12.0, 15.0), Vector2(12.0, 15.0)]   # bots start in their own half
+const TRAIL_MAX := 600          # dots (one per tick: 10 s of flight)
+const TRAIL_DOT := 0.07
+const TRAIL_HOLD := 4.0         # seconds the trail stays after the throw is judged...
+const TRAIL_FADE := 2.0         # ...then fades out over this
+const WORD_COLORS := {"IN": Color(0.4, 1.0, 0.45), "RIM": Color(1.0, 0.85, 0.3), "SHORT": Color(1.0, 0.5, 0.35),
+		"LONG": Color(1.0, 0.5, 0.35), "WIDE": Color(1.0, 0.5, 0.35), "BLOCKED": Color(0.78, 0.6, 1.0),
+		"PASS": Color(0.75, 0.8, 0.88)}
+const FLYING := Color(1.0, 0.95, 0.8)
+
+var game: Node                  # scripts/game.gd
+var m: Match
+var me: Athlete
+var device := ""
+var foes := Foes.NONE
+var spot := 0                   # index into spots(); spots().size() means free: no spot, the ball comes to you
+var trail_on := true
+var tally := {}                 # throws / throws_in / dunks / dunks_in, words {IN: n, ...}, roles {role: the same four}
+var word := ""                  # the last result word shown
+
+var _goal_t := -1.0             # counting down to the hand-back after a goal
+var _dead_t := 0.0
+var _fly := {}                  # the person's last throw until it's judged ({} when none)
+var _dunk := {}                 # their dunk until it scores or is stuffed
+var _homes := {}                # athlete id -> {at: Vector2 (x, z), face: Vector3}: where a held-back robot stands
+var _trail: MultiMeshInstance3D
+var _trail_mat: StandardMaterial3D
+var _trail_pts: Array[Vector3] = []
+var _trail_dirty := false
+var _trail_age := -1.0          # seconds since the trail's throw was judged (-1 while it flies)
+var _trail_color := FLYING
+
+
+## Practice spots on the flat in front of the hole orange attacks (+z): {name, x, z, dist (flat, to the hole)}.
+static func spots() -> Array[Dictionary]:
+	var c := Arena.hole_center(1)
+	var w := deg_to_rad(45.0)
+	var out: Array[Dictionary] = [
+		{"name": "short 12 m", "x": 0.0, "z": c.z - 12.0},
+		{"name": "medium 22 m", "x": 0.0, "z": c.z - 22.0},
+		{"name": "wide 14 m", "x": -14.0 * sin(w), "z": minf(c.z - 14.0 * cos(w), Arena.HALF_LEN - 0.5)},
+		{"name": "dunk run", "x": 0.0, "z": Arena.HALF_LEN - 6.0},
+	]
+	for s in out:
+		s["dist"] = Vector2(s.x - c.x, s.z - c.z).length()
+	return out
+
+
+func spot_name() -> String:
+	return spots()[spot].name if spot < spots().size() else "free"
+
+
+## Game calls this once the match is made and logged: athlete id is the person's, dev their device.
+func begin(g: Node, id: int, dev: String) -> void:
+	game = g
+	m = g.m
+	me = m.athletes[id]
+	device = dev
+	tally = {"throws": 0, "throws_in": 0, "dunks": 0, "dunks_in": 0, "words": {}, "roles": {}}
+	for k in g.controls:
+		(g.controls[k] as Controls).sandbox = true
+	g.hud.show_sandbox(true)
+	_build_trail()
+	_place_others()
+	_log({"do": "start", "role": me.role, "foes": FOE_NAMES[foes], "spot": spot_name(), "dev": device})
+	hand_back("start")
+
+
+## Bots that play this tick: the person's own robot's (a --humans test player), and everyone's with bots on.
+func runs(b: Bot) -> bool:
+	return b.me == me or foes == Foes.BOTS
+
+
+# --- every tick (Game._play_tick) ---
+
+## After everyone's intent is in, before Match.step: the clock, the person's sandbox keys, the held-back robots.
+func before_step(_dt: float, presses: Dictionary) -> void:
+	m.hold_clock()
+	_take_over(presses)
+	var p: Array = presses.get(device, [])
+	if "sb_reset" in p:
+		hand_back("key")
+	for i in ROLES.size():
+		if ["sb_heavy", "sb_medium", "sb_light"][i] in p:
+			set_class(ROLES[i])
+	if "sb_prev" in p or "sb_next" in p:
+		set_class(ROLES[posmod(ROLES.find(me.role) + (-1 if "sb_prev" in p else 1), ROLES.size())])
+	if "sb_spot" in p:
+		next_spot()
+	if "sb_foes" in p:
+		set_foes((foes + 1) % FOE_NAMES.size())
+	if "sb_trail" in p:
+		trail_on = not trail_on
+		game.hud.toast("TRAIL %s" % ("ON" if trail_on else "OFF"), Color(0.9, 0.95, 1.0), 0.8)
+		_log({"do": "trail", "on": trail_on})
+	_hold_others()
+
+
+## One sim event (after Game's own handling).
+func on_event(e: Dictionary) -> void:
+	match e.type:
+		"shot", "pass":
+			if e.who == me.id:
+				_thrown(e)
+		"dunk_start":
+			if e.who == me.id:
+				_dunk = {"role": me.role, "spot": spot_name(), "foes": FOE_NAMES[foes]}
+				_count("dunks")
+		"goal":
+			_goal_t = GOAL_WAIT
+			if e.by != me.id or e.team != me.team:
+				_fly.clear()
+				_dunk.clear()
+			elif e.kind == "dunk":
+				_dunk_result("IN", "+%d  dunk" % e.points)
+			else:
+				_throw_in(e)
+		"catch", "pickup", "block", "intercept":
+			if not _fly.is_empty():
+				if e.who == me.id:
+					_judge()
+				else:
+					_judge("BLOCKED", e.who)
+		"hit":
+			if e.get("stuffed", false) and e.on == me.id and not _dunk.is_empty():
+				_dunk_result("BLOCKED", "dunk stuffed")
+
+
+## After Match.step and its events: the flight being judged, the hand-backs.
+func after_step(dt: float) -> void:
+	_track(dt)
+	if _goal_t >= 0.0:
+		_goal_t -= dt
+		if _goal_t < 0.0:
+			hand_back("goal")
+		return
+	if foes == Foes.NONE and m.ball.holder == null and m.ball.vel.length() < DEAD_SPEED:
+		_dead_t += dt
+		if _dead_t >= DEAD_TIME:
+			hand_back("dead")
+	else:
+		_dead_t = 0.0
+
+
+## Every rendered frame: the trail fading, the HUD panel.
+func frame(dt: float) -> void:
+	if _trail_age >= 0.0:
+		_trail_age += dt
+	var fade := 1.0
+	if _trail_age > TRAIL_HOLD:
+		fade = clampf(1.0 - (_trail_age - TRAIL_HOLD) / TRAIL_FADE, 0.0, 1.0)
+	if _trail_dirty:
+		_trail_dirty = false
+		var mm := _trail.multimesh
+		for i in _trail_pts.size():
+			mm.set_instance_transform(i, Transform3D(Basis(), _trail_pts[i]))
+		mm.visible_instance_count = _trail_pts.size()
+	_trail.visible = trail_on and _trail_pts.size() > 1 and fade > 0.0
+	_trail_mat.albedo_color = Color(_trail_color, 0.85 * fade)
+	game.hud.update_sandbox(panel_text())
+
+
+func panel_text() -> String:
+	var t := tally
+	return "%s  %s (%s)\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
+			game.tags.get(me.id, "P1"), me.role.to_upper(), CLASS_OF[me.role], t.throws_in, t.throws,
+			("  (%d%%)" % roundi(100.0 * t.throws_in / t.throws)) if t.throws > 0 else "", t.dunks_in, t.dunks,
+			FOE_NAMES[foes], spot_name(), "" if trail_on else "      Trail: off"]
+
+
+## For the smoke line.
+func summary() -> String:
+	return "sandbox %s, throws %d/%d, dunks %d/%d, opponents %s, spot %s" % [me.role, tally.throws_in, tally.throws,
+			tally.dunks_in, tally.dunks, FOE_NAMES[foes], spot_name()]
+
+
+# --- what the keys do ---
+
+## The ball back to you: at the practice spot if one is picked (you go there too, facing the hole's end), else where
+## you stand (back on your feet first if you were down or in the air). A throw still being judged is dropped.
+func hand_back(why: String) -> void:
+	_goal_t = -1.0
+	_dead_t = 0.0
+	_fly.clear()
+	_dunk.clear()
+	if spot < spots().size():
+		var s: Dictionary = spots()[spot]
+		me.spawn(s.x, s.z, Vector3(0, 0, Match.attack_side(me.team)))
+		var pc: PlayerCam = game.split.cams.get(me.id)
+		if pc != null:
+			pc.reset_behind(me)
+	elif not (me.grounded and me.state == Athlete.State.RUN):
+		var f := Vector3(me.facing.x, 0, me.facing.z)
+		me.spawn(me.pos.x, me.pos.z, f.normalized() if f.length() > 0.01 else Vector3(0, 0, 1))
+	m.give_ball(me)
+	_log({"do": "ball", "why": why, "at": me.pos, "spot": spot_name()})
+
+
+## A new robot of this class where you stand, ball in hand.
+func set_class(role: String) -> void:
+	if role == me.role or not Athlete.ROLES.has(role):
+		return
+	me.set_role(role)
+	me.ability_cd = 0.0
+	me.ability_t = 0.0
+	game.replace_robot_view(me.id)
+	game.hud.setup_cards(m, game.tags)
+	game.hud.toast("%s  %s" % [role.to_upper(), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
+	_log({"do": "class", "role": role})
+	hand_back("class")
+
+
+func next_spot() -> void:
+	spot = (spot + 1) % (spots().size() + 1)
+	var free := spot >= spots().size()
+	_log({"do": "spot", "spot": spot_name(), "at": Vector3.ZERO if free else Vector3(spots()[spot].x, 0, spots()[spot].z)})
+	game.hud.toast("FREE: THE BALL COMES TO YOU" if free else "SPOT: %s" % spot_name().to_upper(), Color(0.9, 0.95, 1.0), 1.2)
+	if not free:
+		hand_back("spot")
+
+
+func set_foes(f: int) -> void:
+	foes = f as Foes
+	_place_others()
+	var h := m.ball.holder
+	if h != null and h != me:
+		hand_back("foes")
+	_log({"do": "foes", "foes": FOE_NAMES[foes]})
+	var say: String = ["NO OPPONENTS", "DUMMIES AT MIDFIELD", "BOTS: A REAL 3v3, NO CLOCK"][foes]
+	game.hud.toast(say, Color(0.9, 0.95, 1.0), 1.4)
+
+
+## Another device (Space / A on it) takes the robot over.
+func _take_over(presses: Dictionary) -> void:
+	for dev in presses:
+		if dev == device or not (dev == "kb1" or String(dev).begins_with("pad")):
+			continue
+		if "join" in presses[dev]:
+			game.take_over(me.id, dev)
+			device = dev
+			game.hud.toast("%s PLAYS" % Controls.label_for(dev).to_upper(), Color(0.9, 0.95, 1.0), 1.2)
+			_log({"do": "device", "dev": dev})
+			return
+
+
+# --- the other five ---
+
+## Puts everyone else where the opponents setting wants them: on the bench (the far deck), as dummies, or in their
+## own half to play.
+func _place_others() -> void:
+	_homes.clear()
+	var bench := 0
+	var dummy := 0
+	var side := Match.attack_side(me.team)
+	for a in m.athletes:
+		if a == me:
+			continue
+		a.intent.clear()
+		if foes == Foes.BOTS:
+			var k: Vector2 = BOT_SPOTS[a.id % BOT_SPOTS.size()]
+			var dir := Match.attack_side(a.team)
+			a.spawn(k.x, -k.y * dir, Vector3(0, 0, dir))
+			continue
+		var home := {}
+		if foes == Foes.DUMMIES and a.team != me.team:
+			var d: Vector2 = DUMMY_SPOTS[dummy % DUMMY_SPOTS.size()]
+			dummy += 1
+			home = {"at": Vector2(d.x, d.y * side), "face": Vector3(0, 0, -side), "dummy": true}
+		else:
+			home = {"at": Vector2(BENCH_X[bench % BENCH_X.size()], -side * (Arena.BACK_Z - 1.0)), "face": Vector3(0, 0, side),
+					"dummy": false}
+			bench += 1
+		_homes[a.id] = home
+		a.spawn(home.at.x, home.at.y, home.face)
+
+
+## Held-back robots stand still at home (walking back there after a hit). Benched ones never touch the ball; dummies
+## can catch it (a throw into one is BLOCKED) and be tackled for it.
+func _hold_others() -> void:
+	if foes == Foes.BOTS:
+		return
+	for a in m.athletes:
+		if a == me or not _homes.has(a.id):
+			continue
+		a.intent.clear()
+		var home: Dictionary = _homes[a.id]
+		if not home.dummy:
+			a.grab_cd = maxf(a.grab_cd, 0.5)
+		if a.state != Athlete.State.RUN or not a.grounded:
+			continue
+		var to := Vector2(home.at.x - a.pos.x, home.at.y - a.pos.z)
+		var d := to.length()
+		if d > 0.35:
+			a.intent.move = Vector3(to.x, 0, to.y) / d * clampf(d / 1.5, 0.3, 1.0)
+		elif Vector2(a.vel.x, a.vel.z).length() < 0.5:
+			a.facing = home.face
+
+
+func is_benched(a: Athlete) -> bool:
+	return _homes.has(a.id) and not _homes[a.id].dummy
+
+
+func home_of(a: Athlete) -> Vector2:
+	return _homes[a.id].at if _homes.has(a.id) else Vector2.INF
+
+
+# --- judging a throw ---
+
+func _thrown(e: Dictionary) -> void:
+	var from: Vector3 = e.get("from", me.hand())
+	var c := Arena.hole_center(Match.attack_side(me.team))
+	_fly = {"shot": e.type == "shot", "t": 0.0, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(),
+			"power": e.get("power", -1.0), "real": e.get("real", true), "reach": e.get("short", false),
+			"point": e.get("point", Vector3.ZERO), "to": e.get("to", -1), "role": me.role, "spot": spot_name(),
+			"foes": FOE_NAMES[foes], "down": null, "down_t": 0.0, "rim": false}
+	if _fly.shot:
+		_count("throws")
+	_trail_pts = [from]
+	_trail_dirty = true
+	_trail_age = -1.0
+	_trail_color = FLYING
+
+
+## Follows the ball after a throw: the trail, where it came down (through the hole's height on the way down, or its
+## first bounce), and judges it once it can't go in any more.
+func _track(dt: float) -> void:
+	if _fly.is_empty():
+		return
+	_fly.t += dt
+	var b := m.ball
+	if b.holder == null:
+		if _trail_pts.size() < TRAIL_MAX:
+			_trail_pts.append(b.pos)
+			_trail_dirty = true
+		_fly.rim = _fly.rim or b.rimmed
+		if _fly.down == null:
+			if b.prev_pos.y > Arena.HOLE_Y and b.pos.y <= Arena.HOLE_Y:
+				_fly.down = b.prev_pos.lerp(b.pos, (b.prev_pos.y - Arena.HOLE_Y) / (b.prev_pos.y - b.pos.y))
+			elif b.kind == "":
+				_fly.down = b.pos
+	if _fly.down != null:
+		_fly.down_t += dt
+		var near := Arena.hole_dist(_fly.down) < Arena.HOLE_R + NEAR_HOLE
+		if not (near or _fly.rim) or _fly.down_t >= SETTLE:
+			_judge()
+	elif _fly.t >= JUDGE_MAX:
+		_fly.down = b.pos
+		_judge()
+
+
+## How a throw went that didn't go in: by where it came down against the hole, as the thrower saw it (or BLOCKED
+## when someone else took it). A throw that wasn't at the hole is a PASS.
+func _judge(forced: String = "", by: int = -1) -> void:
+	var f := _fly
+	_fly = {}
+	_trail_age = 0.0
+	var c := Arena.hole_center(Match.attack_side(me.team))
+	var p: Vector3 = f.down if f.down != null else m.ball.pos
+	var from: Vector3 = f.from
+	var fwd := Vector3(c.x - from.x, 0, c.z - from.z)
+	fwd = fwd.normalized() if fwd.length() > 0.01 else Vector3(0, 0, Match.attack_side(me.team))
+	var right := fwd.cross(Vector3.UP)
+	var off := Vector3(p.x - c.x, 0, p.z - c.z)
+	var along := off.dot(fwd)
+	var side := off.dot(right)
+	var res := {"do": "result", "what": "throw", "role": f.role, "spot": f.spot, "foes": f.foes, "dist": f.dist,
+			"from": from, "down": p, "along": along, "side": side, "power": f.power, "real": f.real, "rim": f.rim,
+			"reach": f.reach}
+	var w := forced
+	var detail := ""
+	if w == "BLOCKED":
+		var o := m.athletes[by]
+		detail = "taken by %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+		res["by"] = by
+	elif not f.shot:
+		w = "PASS"
+		detail = _pass_detail(f)
+	elif f.rim:
+		w = "RIM"
+		detail = "off the rim"
+	elif absf(side) > Arena.HOLE_R and absf(side) > absf(along):
+		w = "WIDE"
+		detail = _metres(side, "right", "left")
+	elif along < 0.0:
+		w = "SHORT"
+		detail = _metres(-along, "short", "") + _aside(side)
+	else:
+		w = "LONG"
+		detail = _metres(along, "long", "") + _aside(side)
+	if f.shot and w != "BLOCKED":
+		detail += "   (from %.0f m%s)" % [f.dist, _how(f)]
+	res["word"] = w
+	_trail_color = WORD_COLORS.get(w, FLYING)
+	if f.shot:
+		tally.words[w] = tally.words.get(w, 0) + 1
+	_show(w, detail, 1.6 if w == "PASS" else 2.6)
+	_log(res)
+
+
+func _throw_in(e: Dictionary) -> void:
+	var f := _fly
+	_fly = {}
+	_trail_age = 0.0
+	if f.is_empty():
+		var from := me.hand()
+		var c := Arena.hole_center(Match.attack_side(me.team))
+		f = {"shot": false, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(), "power": -1.0,
+				"real": true, "reach": false, "role": me.role, "spot": spot_name(), "foes": FOE_NAMES[foes], "rim": false}
+	if not f.shot:
+		_count("throws")   # aimed somewhere else but it went in: it counts
+	_count("throws_in")
+	tally.words["IN"] = tally.words.get("IN", 0) + 1
+	var rim: bool = e.get("rimmed", false) or f.rim
+	_trail_color = WORD_COLORS.IN
+	_show("IN", "+%d%s   (from %.0f m%s)" % [e.points, "  off the rim" if rim else "", f.dist, _how(f)])
+	_log({"do": "result", "what": "throw", "word": "IN", "role": f.role, "spot": f.spot, "foes": f.foes,
+			"dist": f.dist, "from": f.from, "down": Arena.hole_center(Match.attack_side(me.team)), "along": 0.0,
+			"side": 0.0, "power": f.power, "real": f.real, "rim": rim, "reach": f.reach})
+
+
+func _dunk_result(w: String, detail: String) -> void:
+	var d := _dunk
+	_dunk = {}
+	if w == "IN":
+		_count("dunks_in")
+	_show(w, detail)
+	_log({"do": "result", "what": "dunk", "word": w, "role": d.get("role", me.role), "spot": d.get("spot", spot_name()),
+			"foes": d.get("foes", FOE_NAMES[foes])})
+
+
+func _pass_detail(f: Dictionary) -> String:
+	if int(f.to) >= 0:
+		var o := m.athletes[f.to]
+		return "aimed at %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+	if not f.real:
+		var z := absf((f.point as Vector3).z)
+		var what := "the floor" if z <= Arena.HALF_LEN else ("the ramp" if z < Arena.LIP_Z else "the deck")
+		return "aimed at %s, not the hole: it went exactly there" % what
+	return "a throw away from the hole"
+
+
+func _how(f: Dictionary) -> String:
+	if f.real:
+		return ", power %d%%" % roundi(100.0 * maxf(f.power, 0.0))
+	return ", out of reach of the %s's arm" % f.role if f.reach else ""
+
+
+static func _metres(v: float, pos: String, neg: String) -> String:
+	if neg == "" or v >= 0.0:
+		return "%.1f m %s" % [absf(v), pos]
+	return "%.1f m %s" % [absf(v), neg]
+
+
+static func _aside(side: float) -> String:
+	if absf(side) < 0.5:
+		return ""
+	return ", " + _metres(side, "right", "left")
+
+
+func _count(key: String) -> void:
+	tally[key] += 1
+	var r: Dictionary = tally.roles.get(me.role, {"throws": 0, "throws_in": 0, "dunks": 0, "dunks_in": 0})
+	r[key] += 1
+	tally.roles[me.role] = r
+
+
+func _show(w: String, detail: String, secs: float = 2.6) -> void:
+	word = w
+	game.hud.sandbox_word(w, detail, WORD_COLORS.get(w, Color.WHITE), secs)
+
+
+func _log(d: Dictionary) -> void:
+	game.play_log.sandbox(d, tally)
+
+
+# --- the trail ---
+
+func _build_trail() -> void:
+	_trail_mat = StandardMaterial3D.new()
+	_trail_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_trail_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_trail_mat.albedo_color = FLYING
+	var dot := SphereMesh.new()
+	dot.radius = TRAIL_DOT
+	dot.height = TRAIL_DOT * 2.0
+	dot.radial_segments = 6
+	dot.rings = 3
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = dot
+	mm.instance_count = TRAIL_MAX
+	mm.visible_instance_count = 0
+	_trail = MultiMeshInstance3D.new()
+	_trail.multimesh = mm
+	_trail.material_override = _trail_mat
+	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_trail.top_level = true
+	_trail.visible = false
+	add_child(_trail)
+
+
+## For tools: the trail's dots so far, whether it shows, and its colour (alpha = how faded).
+func trail_state() -> Dictionary:
+	return {"points": _trail_pts.size(), "visible": _trail.visible, "drawn": _trail.multimesh.visible_instance_count,
+			"color": _trail_mat.albedo_color, "flying": not _fly.is_empty()}

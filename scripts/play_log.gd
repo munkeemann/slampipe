@@ -12,7 +12,8 @@ extends Node
 ## Positions are [x, y, z] in metres (x across, z along the length, y up; orange attacks +z), rounded to 1 cm.
 ##   session  once, when the first match is recorded: date, git {commit, branch}, Godot version, window, args,
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
-##   match    a match starts: n, wall, date, seed, bot_skill, skill_i, length, pads [{dev, name}], robots [{id, team,
+##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
+##            bot_skill, skill_i, length, pads [{dev, name}], robots [{id, team,
 ##            role, ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
 ##            camera), person (a real person plays it; cam without person = a --humans bot)}]
 ##   ev       one sim event (Match.take_events): every field as the sim wrote it ("type", ids, Vector3s as arrays,
@@ -33,7 +34,16 @@ extends Node
 ##   pad      a gamepad was connected or disconnected: dev, on, name, wall
 ##   end      a match ended: n, how (over / left: back to the join screen / rematch / quit), score, winner (-1 draw),
 ##            dur (match time), clock, overtime, real (real seconds the match took, pauses included), wall,
-##            possession (s per team), stats (Match.stats)
+##            possession (s per team), stats (Match.stats); a sandbox's also sandbox (its tally, Sandbox.tally)
+##   sandbox  practice mode (scripts/sandbox.gd), what the person set up and how each throw went: "do" says which:
+##              start {role, foes, spot, dev}, ball {why: key / goal / dead / held / spot / class / foes, at, spot},
+##              class {role}, foes {foes: none / dummies / bots}, spot {spot: its name or "free", at}, trail {on},
+##              device {dev: a gamepad or the keyboard took the robot over},
+##              result {what: throw / dunk, word: IN / SHORT / LONG / WIDE / RIM / BLOCKED, role, spot, foes,
+##                dist (m from the hole at the release), from, down (where it came down), along / side (m long + /
+##                short -, right + / left - of the hole as seen from the throw), power, real, rim, reach (an aimed
+##                throw past the arm's reach), by (who took it, BLOCKED)}
+##            Ball hand-backs show as "give" events too.
 ##   quit     the game closed: how (window closed / exit), wall, date
 ## "wall" is real seconds since the log began.
 ## Lines are flushed at least every second, and the file is closed when the game quits or its window is closed.
@@ -58,6 +68,7 @@ var _cams := {}          # athlete id -> PlayerCam, for people's yaw / pitch
 var _person := {}        # athlete id -> true: a real person plays it (not a --humans bot with a camera)
 var _held := {}          # athlete id -> {shoot, sprint, shoot_t}: last tick's held buttons
 var _pending := []       # this tick's input lines, written once the tick's time is known
+var _sandbox_tally := {} # the sandbox's tally, for its end line (empty for a normal match)
 
 
 func _ready() -> void:
@@ -91,6 +102,7 @@ func match_start(g: Node) -> void:
 	_cams.clear()
 	_person.clear()
 	_pending.clear()
+	_sandbox_tally = {}
 	var robots := []
 	for a in m.athletes:
 		var dev: String = g.humans.get(a.id, "")
@@ -117,7 +129,8 @@ func match_start(g: Node) -> void:
 	var pads := []
 	for p in Input.get_connected_joypads():
 		pads.append({"dev": "pad%d" % p, "name": Input.get_joy_name(p)})
-	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "seed": m.rng.seed, "bot_skill": skill,
+	var mode := "sandbox" if g.get("sandbox") != null else "match"
+	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "pads": pads, "robots": robots})
 	flush()
 
@@ -217,6 +230,18 @@ func after_step(g: Node) -> void:
 		flush()
 
 
+## A sandbox line (scripts/sandbox.gd): d has "do" and its fields; tally is the sandbox's tally so far (for the end
+## line).
+func sandbox(d: Dictionary, tally: Dictionary) -> void:
+	_sandbox_tally = tally
+	if not recording or _m == null:
+		return
+	_write_pending()
+	var line := {"log": "sandbox", "t": _m.time}
+	line.merge(d)
+	write(line)
+
+
 func _notification(what: int) -> void:
 	match what:
 		NOTIFICATION_WM_CLOSE_REQUEST:
@@ -266,9 +291,12 @@ func _close_match(how: String) -> void:
 	var w := -1
 	if m.score[0] != m.score[1]:
 		w = 0 if m.score[0] > m.score[1] else 1
-	write({"log": "end", "t": m.time, "n": _n, "how": how, "score": m.score, "winner": w, "dur": m.time,
+	var end := {"log": "end", "t": m.time, "n": _n, "how": how, "score": m.score, "winner": w, "dur": m.time,
 			"clock": m.clock, "overtime": m.overtime, "real": (Time.get_ticks_msec() - _wall0) / 1000.0, "wall": _wall(),
-			"possession": m.possession, "stats": m.stats})
+			"possession": m.possession, "stats": m.stats}
+	if not _sandbox_tally.is_empty():
+		end["sandbox"] = _sandbox_tally
+	write(end)
 	flush()
 
 
