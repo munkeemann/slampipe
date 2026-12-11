@@ -173,7 +173,10 @@ func is_split() -> bool:
 func update(m: Match, alpha: float, dt: float) -> void:
 	for cell in _cells:
 		if cell.id >= 0:
-			(cell.cam as PlayerCam).follow(m.athletes[cell.id], alpha, dt)
+			var a: Athlete = m.athletes[cell.id]
+			(cell.cam as PlayerCam).follow(a, alpha, dt)
+			if cell.hair != null:
+				(cell.hair as CrossHair).set_power(Match.throw_power(a) if a.charge >= 0.0 and a.has_ball else -1.0)
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
 			cam.global_transform = broadcast.global_transform

@@ -1027,7 +1027,12 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 	var charging := a.charge >= 0.0 and not _exploded
 	if charging != _meter_fill.visible:
 		_set_meter(charging)
-	if charging:
+	if charging and a.intent.aim.length_squared() > 0.5:
+		# A person's throw: just how much power the hold has built, no sweet spot.
+		var kp := clampf(a.charge / Athlete.POWER_TIME, 0.0, 1.0)
+		_meter_fill.region_rect = Rect2(0, 0, maxf(METER_PX * kp, 0.01), 2.0)
+		_meter_fill.modulate = Color(0.95, 0.97, 1.0)
+	elif charging:
 		var k := clampf(a.charge / Athlete.CHARGE_MAX, 0.0, 1.0)
 		_meter_fill.region_rect = Rect2(0, 0, maxf(METER_PX * k, 0.01), 2.0)
 		if a.charge < 0.72:

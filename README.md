@@ -10,23 +10,29 @@ Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 ## Controls
 
 Each person plays one robot in third person, the camera over its right shoulder. The crosshair in the middle of your
-view is your aim: shots and passes go exactly where it points (no aim help), and tackles and abilities go that way.
+view is your aim, and there's no aim help. One button throws; where you aim makes it a pass or a shot:
+
+- Crosshair on something (a teammate, the floor, a ramp, a deck, down into a hole you can see): the ball flies
+  exactly through that point. That's a pass, or a shot when it's at the hole (from the ramp, the deck or the air).
+- Crosshair on open air (above the deck, the glass, the roof): a real throw. Hold for power, let go; the ball leaves
+  along the crosshair and gravity does the rest, so a long shot means aiming above the hole.
+
+Tackles and abilities go where you look.
 
 |                    | Keyboard + mouse              | Gamepad                         |
 |--------------------|-------------------------------|---------------------------------|
 | move               | WASD                          | left stick / d-pad              |
 | aim (turn camera)  | mouse                         | right stick                     |
-| shoot              | Q                             | RT                              |
+| throw (pass/shot)  | Q (hold for power)            | RT                              |
 | dunk               | Q in the air over the hole    | RT in the air over the hole     |
-| pass               | E                             | RB                              |
-| tackle (with the ball: juke) | R                   | X                               |
+| tackle (with the ball: juke) | E                   | X or RB                         |
 | ability            | F                             | LB or Y                         |
 | jump               | Space                         | A                               |
 | sprint             | Shift                         | LT or L3                        |
 | pause              | Esc                           | Start                           |
 
 The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The crosshair is plain
-on purpose: it never says whether a shot is lined up or who a pass will reach. The mouse is captured while you play
+on purpose: it never says whether a throw is lined up or who it will reach. The mouse is captured while you play
 a match with it; Esc pauses and frees it, and after switching windows a click in the game takes it back.
 
 Screens: one person full screen, two top / bottom, three or four 2x2, five or six 3x2 (an empty cell shows the
@@ -49,8 +55,9 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
   head-on and side-on hits flatten people, chasing a sprinter from behind only shoves. Anyone in the air goes down.
 - Carrying, the tackle button jukes instead: a quick sidestep that tackles pass straight through.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker.
-- People's shots and passes go exactly where their crosshair points. Bots charge their throws instead: the charge
-  meter's green band is best; distance, defenders within 2.5 m and throwing in the air all add spread.
+- People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own
+  way: their charge meter's green band is best, and distance, defenders within 2.5 m and throwing in the air all
+  add spread.
 - One 3-minute game; a tie goes to overtime, next score wins.
 
 ## Layout

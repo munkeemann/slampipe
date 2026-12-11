@@ -6,9 +6,8 @@ extends RefCounted
 ##             keyboard + mouse        gamepad
 ##   move      WASD                    left stick / d-pad
 ##   aim       mouse                   right stick
-##   shoot     Q                       RT                 - in the air near the hole: dunk
-##   pass      E                       RB
-##   tackle    R                       X                  (juke while carrying)
+##   throw     Q                       RT                 - pass or shot, by where you aim; in the air near the hole: dunk
+##   tackle    E                       X or RB            (juke while carrying)
 ##   ability   F                       LB or Y
 ##   jump      Space                   A
 ##   sprint    Shift                   LT or L3
@@ -16,9 +15,10 @@ extends RefCounted
 ##   start     Enter                   Start
 ##   back      Esc                     Back
 ## On the join screen WASD / the left stick pick team (left/right) and robot (up/down).
-## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; shots
-## and passes go exactly along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's
-## held state: the sim decides what pressing and holding it does.
+## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; the
+## throw goes along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's held state:
+## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
+## a throw at a teammate is the pass.
 
 const DEADZONE := 0.2          # left stick, radial; rescaled so just past it is a slow walk
 const AIM_DEADZONE := 0.15     # right stick, radial
@@ -69,8 +69,8 @@ func held() -> Dictionary:
 	if device == "kb1":
 		h.jump = _key(KEY_SPACE)
 		h.shoot = _key(KEY_Q)
-		h.pass = _key(KEY_E)
-		h.tackle = _key(KEY_R)
+		h.pass = false
+		h.tackle = _key(KEY_E)
 		h.ability = _key(KEY_F)
 		h.sprint = _key(KEY_SHIFT)
 		h.start = _key(KEY_ENTER) or _key(KEY_KP_ENTER)
@@ -84,8 +84,8 @@ func held() -> Dictionary:
 		var st := _stick()
 		h.jump = _btn(JOY_BUTTON_A)
 		h.shoot = _trigger(JOY_AXIS_TRIGGER_RIGHT)
-		h.pass = _btn(JOY_BUTTON_RIGHT_SHOULDER)
-		h.tackle = _btn(JOY_BUTTON_X)
+		h.pass = false
+		h.tackle = _btn(JOY_BUTTON_X) or _btn(JOY_BUTTON_RIGHT_SHOULDER)
 		h.ability = _btn(JOY_BUTTON_Y) or _btn(JOY_BUTTON_LEFT_SHOULDER)
 		h.sprint = _trigger(JOY_AXIS_TRIGGER_LEFT) or _btn(JOY_BUTTON_LEFT_STICK)
 		h.start = _btn(JOY_BUTTON_START)
