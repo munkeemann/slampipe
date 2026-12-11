@@ -1,7 +1,8 @@
 extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
-##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack]
+##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
+##       |sandbox|hand|spin|strip|truck|steal|dash]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -11,8 +12,146 @@ extends SceneTree
 ## sandbox: --who alone with the ball --back=22 m out from the hole it attacks, aiming a held, full-power throw (the
 ## pitch that drops it in, else the one that flies furthest; --pitch=deg forces one), with the sandbox guides: the arc
 ## and the reach line.
+## The melee moves, staged (no bots; the others stand off on a far deck unless they're in it), with --cam=close a camera
+## picked for each: hand: the orange medium running angled to its left, the ball crossed over to its left hand (best
+## with --cam=player: from behind). spin: the light mid-spin past a defender. strip: a medium's shoulder just after it
+## knocks the ball out of a carrier's hand. truck: the heavy trucking, just before he runs into a light. steal: a light's swipe taking
+## the ball. dash: the medium mid-dash.
 
 const DT := 1.0 / 60.0
+const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash"]
+
+
+## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
+## Stops early when until(i) says so. Returns the tick it stopped on.
+func _stage(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam, who: int, ticks: int, each: Callable,
+		until: Callable) -> int:
+	for i in ticks:
+		each.call(i)
+		m.step(DT)
+		for j in views.size():
+			views[j].sync(m.athletes[j], 1.0, DT)
+		ballv.sync(m.ball, 1.0, DT)
+		if pc != null:
+			pc.auto_look(m.athletes[who], DT)
+			pc.follow(m.athletes[who], 1.0, DT)
+		var evs := m.take_events()
+		if until.call(i, evs):
+			return i
+	return ticks
+
+
+## A melee shot, staged. Returns {focus, cam_pos, cam_look, note}.
+func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallView, pc: PlayerCam, who: int) -> Dictionary:
+	m.phase = Match.Phase.PLAY
+	var bx := [-18.0, -14.0, -10.0, 10.0, 14.0, 18.0]
+	for o in m.athletes:
+		o.spawn(bx[o.id], Arena.LIP_Z + 2.5, Vector3(0, 0, -1))
+	var none := func(_i: int, _e: Array) -> bool: return false
+	var out := {}
+	match shot:
+		"hand":
+			# Orange attacks +z, its left is +x: running up and to the left, the ball crosses to the left hand.
+			var me := m.athletes[1]
+			me.spawn(-4.0, -12.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			m.athletes[4].spawn(6.0, 4.0, Vector3(0, 0, -1))
+			m.athletes[5].spawn(-1.0, 8.0, Vector3(0, 0, -1))
+			m.athletes[2].spawn(-10.0, 2.0, Vector3(0, 0, 1))
+			if pc != null:
+				pc.reset_behind(me)
+			var dir := Vector3(0.55, 0, 0.83).normalized()
+			_stage(m, views, ballv, pc, 1, 120, func(_i):
+				me.intent.move = dir
+				m.athletes[4].intent.move = (me.pos - m.athletes[4].pos).normalized() * 0.3
+				m.athletes[5].intent.move = (me.pos - m.athletes[5].pos).normalized() * 0.3
+				m.athletes[2].intent.move = Vector3(0, 0, 0.6), none)
+			var f := me.facing
+			var left := -me.right()
+			out = {"focus": me.pos, "cam_pos": me.pos - f * 4.6 + left * 1.6 + Vector3.UP * 2.3,
+					"cam_look": me.pos + f * 1.5 + Vector3.UP * 1.0,
+					"note": "ball in the %s hand" % ("right" if me.ball_side > 0.0 else "left")}
+		"spin":
+			var me := m.athletes[2]
+			var d := m.athletes[4]
+			me.spawn(0.0, -10.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			_stage(m, views, ballv, pc, 2, 40, func(_i):
+				me.intent.move = Vector3(0, 0, 1)
+				me.intent.sprint = true, none)
+			d.spawn(me.pos.x - 1.6, me.pos.z + 3.2, Vector3(0, 0, -1))
+			var press := {"done": false}
+			_stage(m, views, ballv, pc, 2, 40, func(i):
+				me.intent.move = Vector3(0.7, 0, 0.7).normalized() if i > 0 else Vector3(0.7, 0, 0.7).normalized()
+				me.intent.sprint = true
+				me.intent.tackle = i == 0
+				d.intent.move = (me.pos - d.pos).normalized() * 0.6,
+				func(_i, _e): return me.state == Athlete.State.SPIN and absf(me.spin_angle()) >= PI * 0.7)
+			var f := Vector3(0, 0, 1)
+			out = {"focus": me.pos, "cam_pos": me.pos + Vector3(4.6, 2.2, 2.4), "cam_look": me.pos + Vector3(0, 0.8, 0.4),
+					"note": "spin %.0f deg, ball now in the %s hand" % [rad_to_deg(absf(me.spin_angle())),
+					"right" if me.ball_side > 0.0 else "left"]}
+		"strip", "steal":
+			# A teal medium carries across (+x): teal's right is +x, so the ball rides in its right hand, at +z.
+			var c := m.athletes[4]
+			var t := m.athletes[1] if shot == "strip" else m.athletes[2]
+			c.spawn(-6.0, 0.0, Vector3(1, 0, 0))
+			m.give_ball(c)
+			_stage(m, views, ballv, pc, 4, 50, func(_i): c.intent.move = Vector3(1, 0, 0), none)
+			var bp := m.held_ball(c)
+			t.spawn(bp.x + 1.2, bp.z + 2.4, Vector3(0, 0, -1))
+			var dir := Vector3(bp.x + c.vel.x * 0.15 - t.pos.x, 0, bp.z - t.pos.z).normalized()
+			t.vel = dir * (8.0 if shot == "strip" else 6.0)
+			t.facing = dir
+			var box := {"at": -1}
+			var want := "strip" if shot == "strip" else "steal"
+			_stage(m, views, ballv, pc, 4, 60, func(i):
+				c.intent.move = Vector3(1, 0, 0)
+				t.intent.move = dir
+				t.intent.tackle = i == 0,
+				func(i, evs):
+					for e in evs:
+						if e.type == want and box.at < 0:
+							box.at = i
+					return box.at >= 0 and i >= box.at + (12 if shot == "strip" else 1))
+			# From ahead of the carrier and off to the side the hit came from: the ball flies out across the frame.
+			var mid := (c.pos + t.pos) * 0.5
+			out = {"focus": mid, "cam_pos": mid + Vector3(6.4, 2.3, 2.6), "cam_look": mid + Vector3(-0.4, 0.9, -0.6),
+					"note": "%s %s" % [shot, "happened" if box.at >= 0 else "DID NOT HAPPEN"]}
+		"truck":
+			var me := m.athletes[0]
+			var l := m.athletes[5]
+			me.spawn(0.0, -12.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			_stage(m, views, ballv, pc, 0, 30, func(_i): me.intent.move = Vector3(0, 0, 1), none)
+			l.spawn(0.35, me.pos.z + 3.6, Vector3(0, 0, -1))
+			var box := {"at": -1}
+			_stage(m, views, ballv, pc, 0, 60, func(i):
+				me.intent.move = Vector3(0, 0, 1)
+				me.intent.tackle = i == 0,
+				func(i, _evs):
+					# The moment before contact: head down, the light square in his way.
+					var gap := Vector2(l.pos.x - me.pos.x, l.pos.z - me.pos.z).length() - me.radius() - l.radius()
+					if gap < 0.45 and box.at < 0:
+						box.at = i
+					return box.at >= 0)
+			out = {"focus": me.pos, "cam_pos": me.pos + Vector3(-7.4, 2.0, 3.6), "cam_look": me.pos + Vector3(0, 1.0, 1.2),
+					"note": "truck %s" % ("about to hit" if box.at >= 0 else "NEVER GOT THERE")}
+		"dash":
+			var me := m.athletes[1]
+			me.spawn(0.0, -10.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			_stage(m, views, ballv, pc, 1, 40, func(_i):
+				me.intent.move = Vector3(0, 0, 1)
+				me.intent.sprint = true, none)
+			_stage(m, views, ballv, pc, 1, 30, func(i):
+				me.intent.move = Vector3(-0.6, 0, 0.8).normalized()
+				me.intent.tackle = i == 0,
+				func(i, _e): return i >= 8)
+			out = {"focus": me.pos, "cam_pos": me.pos + Vector3(-5.0, 2.2, 3.0), "cam_look": me.pos + Vector3(0, 1.0, 0.5),
+					"note": "dash, %.1f m/s" % Vector2(me.vel.x, me.vel.z).length()}
+	print("MELEE %s: %s" % [shot, out.get("note", "")])
+	return out
 
 
 ## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch
@@ -145,12 +284,17 @@ func _init() -> void:
 	var focus := Vector3.ZERO
 	var ticks := 0
 	var guide := {}
+	var staged := {}
 	if shot == "sandbox":
 		guide = _sandbox_pose(m, who, float(flags.get("back", "22")), views, ballv, pc,
 				deg_to_rad(float(flags.pitch)) if flags.has("pitch") else NAN)
 		found = m.time
 		focus = m.athletes[who].pos
-	while shot != "sandbox" and ticks < int(300.0 / DT):
+	elif shot in MELEE_SHOTS:
+		staged = _melee_pose(m, shot, views, ballv, pc, who)
+		found = m.time
+		focus = staged.focus
+	while shot != "sandbox" and not shot in MELEE_SHOTS and ticks < int(300.0 / DT):
 		for b in bots:
 			b.update(DT)
 		m.step(DT)
@@ -197,6 +341,9 @@ func _init() -> void:
 		cam_pos = pc.global_position
 		cam_look = cam_pos + pc.aim_dir() * 10.0
 		fov = pc.fov
+	elif flags.cam == "close" and not staged.is_empty():
+		cam_pos = staged.cam_pos
+		cam_look = staged.cam_look
 	elif flags.cam == "close":
 		var sg := signf(focus.z) if absf(focus.z) > 1.0 else 1.0
 		cam_pos = focus + Vector3(-11.0, 5.5, -sg * 7.0)

@@ -7,16 +7,17 @@ extends CanvasLayer
 const ORANGE := Color(1.0, 0.48, 0.1)
 const TEAL := Color(0.1, 0.78, 0.78)
 const ROLE_TEXT := {
-	"crusher": "CRUSHER  heavy: slow, hard to knock down, tackles hit everyone round you  -  SLAM: ground pound",
-	"dasher": "DASHER  medium: the longest throw, shoots from far out  -  BOOST: rocket burst of speed",
-	"hopper": "HOPPER  light: fastest, longest sprint, easy to knock down  -  JET: thrust in mid-air, once per jump",
+	"crusher": "CRUSHER  heavy: slow, hard to knock down  -  MELEE: TACKLE everyone round you / with the ball: TRUCK through  -  SLAM: ground pound",
+	"dasher": "DASHER  medium: the longest throw  -  MELEE: SHOULDER the ball loose / with the ball: DASH  -  BOOST: rocket burst of speed",
+	"hopper": "HOPPER  light: fastest, easy to knock down  -  MELEE: STEAL the ball / with the ball: SPIN to the other hand  -  JET: mid-air thrust",
 }
 const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
-THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk; without the ball: call for it)      TACKLE  E / X or RB  (with the ball: juke)
+THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk; without the ball: call for it)      MELEE  E / X or RB  (your robot's own move; with the ball: its run move)
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
 Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
 Power fills, then empties: let go any time; hold to the bottom to fake (you keep it).  Running and jumping add to a throw.
-Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
+Heavy's tackle: sprint into someone's side to blow them apart.  Shoulder / steal: come at the ball's side, aim at the ball.
+The ball rides in the hand on the side you run toward (it changes over after a second): keep your body between it and them."""
 const SANDBOX_HELP := """SANDBOX   BALL BACK  R / Back      ROBOT  1 heavy  2 medium  3 light / d-pad left right      SPOT  T / d-pad up
 OPPONENTS (none, dummies, bots)  B / d-pad down      GUIDES (arc while Q is held, reach line, trail)  G / pad B      LEAVE  Esc / Start, then Backspace / Back
 The reach line is standing still: a run-up at the hole reaches further (the arc shows it)."""
