@@ -95,21 +95,25 @@ const BOOST_TIME := 1.6
 const JET_UP := 10.0
 const JET_FORWARD := 4.0
 
-## Robot types. Each has its own build and one active ability (Intent.ability):
+## Robot types, as the user sees them (basketball): the heavy is the centre (Shaq: owns the paint at both ends), the
+## medium the star wing (Kobe / LeBron: the slasher and dunker, too fast for bigs, too big for guards), the light the
+## point guard (Iverson: speed, handles, quick hands; attacking the rim is a prayer). Each has its own build and one
+## active ability (Intent.ability):
 ##   crusher: heavy, hits hardest, hardest to flatten. SLAM: ground pound that blows apart opponents close by.
-##   dasher:  all-rounder. BOOST: rockets for a moment (faster, quicker to turn).
-##   hopper:  light, jumps highest. JET: a thrust in mid-air (once per jump), up and forward.
+##   dasher:  medium, jumps highest. JET: a thrust in mid-air (once per jump), up and forward: hang time at the rim.
+##   hopper:  light, fastest. BOOST: rockets for a moment (faster, quicker to turn): the open court.
+## (11 Dec: the user swapped the leap and the rockets between the medium and the light.)
 ## defence / offence: the melee button's move without / with the ball (see the top).
 const ROLES := {
 	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.5, "brake": 0.42, "grip": 0.45, "turn": 8.0,
 			"power": 1.6, "jump": 0.9, "stamina": 1.0,
 			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0, "defence": "tackle", "offence": "truck"},
 	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.8, "brake": 0.75, "grip": 0.75, "turn": 12.0,
-			"power": 1.0, "jump": 1.0, "stamina": 1.0,
-			"arm": 23.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "shoulder", "offence": "dash"},
+			"power": 1.0, "jump": 1.15, "stamina": 1.0,
+			"arm": 23.0, "aoe": false, "ability": "jet", "cooldown": 3.0, "defence": "shoulder", "offence": "dash"},
 	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.15, "brake": 1.25, "grip": 1.2, "turn": 16.0,
-			"power": 0.65, "jump": 1.15, "stamina": 1.7,
-			"arm": 18.0, "aoe": false, "ability": "jet", "cooldown": 3.0, "defence": "swipe", "offence": "spin"},
+			"power": 0.65, "jump": 1.0, "stamina": 1.7,
+			"arm": 18.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "swipe", "offence": "spin"},
 }
 
 var id := 0
@@ -160,7 +164,7 @@ var tackle_dir := Vector3.ZERO
 var hit_someone := false
 var ability_cd := 0.0              # seconds until the ability can be used again
 var ability_t := 0.0               # seconds the ability's effect has left (boost; slam/jet flash for the view)
-var jet_used := false              # hopper: the jet is spent until the next landing
+var jet_used := false              # jet (the medium's): spent until the next landing
 var shoot_was := false             # shoot was held last tick (a person's throw goes on the press)
 var rim_t := 0.0                  # sliding round the hole's rim: grip doesn't cancel it
 var call_t := 0.0                 # a person calling for the ball: teammates pass to them while this runs

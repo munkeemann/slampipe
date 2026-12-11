@@ -16,16 +16,16 @@ const ROBOTS := {
 	},
 	"dasher": {
 		"name": "DASHER", "weight": "Medium",
-		"line": "The strongest arm; shoots from far out.",
-		"good": ["Longest throw", "Shoots from 27 m", "All-rounder"],
-		"ability": "BOOST", "ability_text": "A burst of rocket speed.",
+		"line": "The slasher: jumps highest, dunks, shoots from far out.",
+		"good": ["Jumps highest", "Longest throw", "Too fast for bigs, too big for guards"],
+		"ability": "JET", "ability_text": "Thrust in mid-air, once per jump.",
 		"melee": "Shoulder: knocks the ball loose.", "melee_ball": "Dash.",
 	},
 	"hopper": {
 		"name": "HOPPER", "weight": "Light",
-		"line": "Fastest, jumps highest; easy to knock down.",
-		"good": ["Fastest", "Sprints longest, jumps highest", "Easy to knock down"],
-		"ability": "JET", "ability_text": "Thrust in mid-air, once per jump.",
+		"line": "Fastest, quick hands; easy to knock down.",
+		"good": ["Fastest", "Sprints longest", "Easy to knock down"],
+		"ability": "BOOST", "ability_text": "A burst of rocket speed.",
 		"melee": "Steal the ball.", "melee_ball": "Spin to the other hand.",
 	},
 }
