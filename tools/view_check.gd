@@ -344,7 +344,7 @@ func _check_keyboard() -> void:
 	var a := m.athletes[id]
 	var pc: PlayerCam = game.split.cams[id]
 	var kb: Controls = game.controls["kb1"]
-	for i in 90:   # through the kickoff pause
+	for i in int(Match.TIPOFF_HOLD / DT) + 30:   # through the tip-off's countdown
 		game.step_tick(DT)
 		game.step_frame(DT)
 	# Mouse: 400 px right and 100 px up turns right 1 rad and up 0.25 rad.

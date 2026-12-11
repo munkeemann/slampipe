@@ -170,6 +170,18 @@ lines record each setting and every throw's result, and `tools/session_report.py
 
 ## Rules worth knowing
 
+- The match opens with a tip-off. Everyone stands on a ring round centre court, each team in its own half (the
+  heavy 8 m out, the medium 10.8 m, the light 13.4 m: sprinting straight in, they all get there within about a tenth
+  of a second of each other). The ball hangs 24 m up, at most 1.2 m off the centre spot, and a gold ring on the floor
+  marks where it will land. "TIP-OFF", a 3-2-1 countdown (0.7 s a beat, robots held still), then it drops straight
+  down and everyone is let go together. It takes about 1.5 s to fall to catching height, and a robot that sprints
+  straight in gets there about a quarter of a second ahead of it. Then it's about who is under it and who jumps on
+  time: jump as it passes halfway down (about 14 m up) and you meet it at the top of your jump. Jump early and
+  you're already coming down when it arrives. Hit whoever catches it with your melee move. If nobody gets a hand to
+  it, it bounces and it's a loose ball. Bots send two in and keep one back.
+  After a goal there's no tip-off: the team that let it in restarts with the ball. Overtime plays straight on from
+  the buzzer, with no tip-off either.
+
 - How hard a tackle (the heavy's, or a trucking heavy running into you) lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
   a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
   counts: square into the side or head on is full force, a shallow angle or a chase from behind is little.
@@ -264,6 +276,8 @@ too): `melee_hand_player.png` and `melee_hand_left.png` the medium carrying, the
 as it angles left; `melee_spin.png` the light mid-spin past a defender; `melee_strip.png` a medium's shoulder just
 after it knocked the ball out of a carrier's hand; `melee_truck.png` the heavy, head down, about to run through a
 light; `melee_dash.png` the medium mid-dash.
+`tipoff.png` is the opening drop, 0.9 s after the ball is let go (`--shot=tipoff --after=0.9 --cam=close`): the ball
+16 m up over the gold ring and the line marking where it comes down, the robots sprinting in from the ring.
 
 ## Play logs
 

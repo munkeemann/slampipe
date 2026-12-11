@@ -18,6 +18,7 @@ var _split := false
 
 const SCORE_HALF_W := 262.0     # Hud's score panel: half its width and its height, with some room
 const SCORE_H := 84.0
+const DROP_PITCH := 0.4         # rad (about 23 degrees up): each camera's look at the opening tip-off (look_at_drop)
 
 
 func _ready() -> void:
@@ -204,6 +205,15 @@ func update(m: Match, alpha: float, dt: float) -> void:
 func reset_behind(m: Match) -> void:
 	for id in cams:
 		(cams[id] as PlayerCam).reset_behind(m.athletes[id])
+
+
+## The opening tip-off: every camera turned from its robot toward the ball hanging over centre court, tilted up so
+## the ring on the floor where it lands sits low in the view and the ball high up in it.
+func look_at_drop(m: Match) -> void:
+	for id in cams:
+		var a := m.athletes[id]
+		var to := m.ball.pos - a.pos
+		(cams[id] as PlayerCam).set_look(atan2(to.x, to.z), DROP_PITCH)
 
 
 ## Shake the cameras near a big moment (full amount within a few metres, none past 20 m).
