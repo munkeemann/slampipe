@@ -1,0 +1,534 @@
+class_name Audio
+extends Node
+## All of Slampipe's sound: the music loop and the sound effects. Game adds one Audio node, hands it every sim event
+## (event) and calls tick() after every match tick; Menus calls Audio.ui() for its clicks. Everything else (ball
+## bounces, skids, take-offs, landings, footsteps, robots flying back together, the throw's charge hum) has no sim
+## event, so tick() reads it off the robots and the ball.
+##
+## Files: assets/audio/music/arena.ogg (tools/make_music.py, then tools/loop_music.py cuts it on bar lines) and
+## assets/audio/sfx/<name>.wav for every name in SOUNDS (tools/make_sfx.py). A file that is missing plays nothing.
+## Each file loads through Godot's import when there is one, else straight from the file (a fresh checkout run
+## from play.bat has no import cache), so nothing has to be imported first.
+##
+## Buses: Master, Music and SFX (default_bus_layout.tres; made here if the layout is missing). The two volume
+## settings (Settings "music_vol" / "sfx_vol") set the Music and SFX buses (apply_settings).
+##
+## Distance: a sound made by a robot (or the ball) is quieter the further it is from the nearest robot that has a
+## camera (each person's own robot; with --humans also the bots' that have one): full within NEAR metres, falling
+## evenly in dB to FAR_DB down at FAR metres and beyond. One listener rule for one to six views, no panning. With
+## no one playing (watching bots) the listener is the ball, which the broadcast camera follows. Game-wide sounds
+## (whistle, horns, buzzer, banners, menus) are never attenuated.
+##
+## Headless runs stay silent: everything runs and plays counts every sound that would start, but no player starts
+## (a sound still playing when a smoke run quits would outlive it). tools/sound_check.gd sets headless_play to start
+## them anyway, on the dummy audio driver.
+
+const SFX_DIR := "res://assets/audio/sfx/"
+const MUSIC_FILE := "res://assets/audio/music/arena.ogg"
+
+## name -> db: the mix (on top of the file's own level, set by make_sfx.py), max: how many may play at once
+const SOUNDS := {
+	"ball_floor": {"db": 0.0, "max": 2}, "ball_ramp": {"db": 0.0, "max": 2}, "ball_glass": {"db": 0.0, "max": 2},
+	"rim": {"db": 0.0, "max": 2}, "swish": {"db": -1.0, "max": 1}, "catch": {"db": -3.0, "max": 2},
+	"pickup": {"db": -4.0, "max": 2},
+	"skrrt": {"db": -3.0, "max": 3}, "dash": {"db": -2.0, "max": 2}, "boost": {"db": -3.0, "max": 2},
+	"jet": {"db": -2.0, "max": 2}, "truck": {"db": -1.0, "max": 2}, "spin": {"db": -2.0, "max": 2},
+	"launch": {"db": -2.0, "max": 2}, "land": {"db": -3.0, "max": 3}, "jump": {"db": -6.0, "max": 3},
+	"step": {"db": -10.0, "max": 4}, "reassemble": {"db": -5.0, "max": 3},
+	"bump": {"db": -2.0, "max": 3}, "swipe": {"db": -3.0, "max": 3}, "tackle": {"db": 0.0, "max": 3},
+	"blowup": {"db": 0.0, "max": 3}, "slam": {"db": 0.0, "max": 2}, "shockwave": {"db": -1.0, "max": 2},
+	"throw": {"db": -3.0, "max": 2}, "shot": {"db": -2.0, "max": 2}, "charge": {"db": -6.0, "max": 6},
+	"fake": {"db": -3.0, "max": 2}, "call": {"db": -4.0, "max": 2},
+	"whistle": {"db": -3.0, "max": 1}, "goal": {"db": -2.0, "max": 1}, "dunk": {"db": -1.0, "max": 1},
+	"buzzer": {"db": -2.0, "max": 1}, "banner": {"db": -5.0, "max": 1},
+	"ui_move": {"db": -4.0, "max": 2}, "ui_accept": {"db": -3.0, "max": 2}, "ui_back": {"db": -3.0, "max": 2},
+}
+
+## What plays when: sim event type -> the sounds it can start (event()); "@..." are read off the sim each tick
+## (tick()) or come from the menus (ui()). tools/sound_check.gd checks every sound here has a file, every file is
+## here, and every sound is used.
+const HOOKS := {
+	"kickoff": ["whistle"],
+	"goal": ["swish", "goal", "dunk"],
+	"over": ["buzzer", "banner"],
+	"overtime": ["banner"],
+	"pass": ["throw"], "shot": ["shot"], "dunk_start": ["throw"],
+	"catch": ["catch"], "pickup": ["pickup"], "give": ["pickup"], "intercept": ["catch"], "block": ["catch", "bump"],
+	"tackle": ["swipe", "dash"],
+	"hit": ["tackle", "blowup", "bump"],
+	"shockwave": ["shockwave"],
+	"bump": ["bump"], "strip": ["bump", "swipe"], "steal": ["catch"], "clash": ["bump"],
+	"spin": ["spin"], "dash": ["dash"], "truck": ["truck"],
+	"ability": ["boost", "jet", "slam"],
+	"jump": ["jump"], "fake": ["fake"], "call": ["call"],
+	"@ball": ["ball_floor", "ball_ramp", "ball_glass", "rim"],
+	"@skrrt": ["skrrt"], "@launch": ["launch"], "@land": ["land"], "@step": ["step"], "@reassemble": ["reassemble"],
+	"@charge": ["charge"], "@start": ["banner"],
+	"@ui": ["ui_move", "ui_accept", "ui_back"],
+}
+
+const VOICES := 24             # one-shot players
+const NEAR := 7.0              # metres: full volume this close to the listener
+const FAR := 48.0              # and FAR_DB down from here on
+const FAR_DB := 18.0
+const MUSIC_DB := {"menu": -5.0, "lobby": -5.0, "match": -9.0, "pause": -13.0, "over": -6.0}
+
+# skids: a hard cut at speed. Over the last SKID_WIN ticks the run swung by at least SKID_ANGLE while going at least
+# SKID_FAST before and still moving after; or a stop from a sprint. At most one per robot every SKID_GAP seconds.
+const SKID_WIN := 12
+const SKID_ANGLE := 0.96       # 55 degrees
+const SKID_FAST := 6.5
+const SKID_GAP := 0.7
+const BOUNCE_DV := 2.5         # m/s the ball's velocity jumps by (beyond gravity) in a tick: it hit something
+const CADENCE := {"crusher": 2.4, "dasher": 2.8, "hopper": 3.2}   # footsteps a second at a jog, + 0.08 per m/s
+const STEP_NEAR := -4.0        # footsteps only from robots this close to a listener (dB down: about 16 m)
+const PITCH := {"crusher": 0.82, "dasher": 1.0, "hopper": 1.18}
+
+static var current: Node = null    # the one playing (Menus calls Audio.ui through it)
+static var headless_play := false  # tools: start the players under the headless display too
+
+var game: Node                     # scripts/game.gd
+var plays := {}                    # name -> how many times it started (tools/sound_check.gd counts these)
+var loaded := {}                   # name -> how it loaded: "import", "file" or "missing"
+var music: AudioStreamPlayer
+var _streams := {}                 # name -> AudioStream (null: missing)
+var _voices: Array[AudioStreamPlayer] = []
+var _voice_name: Array[String] = []
+var _voice_t: Array[float] = []    # when each voice started (to steal the oldest)
+var _hums := {}                    # athlete id -> AudioStreamPlayer: a person's charge hum
+var _hum_on := {}                  # athlete id -> true while its hum runs
+var _silent := false               # headless: count, don't start
+var _clock := 0.0                  # real seconds (menus, the hums' timeout, sounds waiting to start)
+var _sim_t := 0.0                  # match seconds, from tick(): the skids' and bounces' spacing
+var _tick_at := -1.0               # the last time tick() ran: no ticks (pause, menus) and the hums stop
+var _later: Array = []             # [time, name]: sounds waiting to start
+var _m: Object = null              # the match the robot memory below belongs to
+var _hist := []                    # athlete id -> Array of flat velocities, the last SKID_WIN ticks
+var _skid_t := []                  # athlete id -> _sim_t of its last skid
+var _was_ground := []
+var _air := []                     # athlete id -> seconds off the ground
+var _was_state := []
+var _stride := []                  # athlete id -> how far into the current step (0..1)
+var _jumped := {}                  # athlete id -> true: a jump event this tick (so leaving the ground isn't a launch)
+var _ball_v := Vector3.ZERO
+var _ball_p := Vector3.ZERO
+var _ball_free := false
+var _ball_t := -1.0                # _sim_t of the last bounce sound
+
+
+func _ready() -> void:
+	current = self
+	_silent = DisplayServer.get_name() == "headless" and not headless_play
+	_make_buses()
+	for n in SOUNDS:
+		_streams[n] = _load(SFX_DIR + n + ".wav", n)
+	var hum := _streams.get("charge") as AudioStreamWAV
+	if hum != null:
+		hum.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		hum.loop_begin = 0
+		hum.loop_end = maxi(1, int(hum.get_length() * hum.mix_rate) - 1)
+	for i in VOICES:
+		var p := AudioStreamPlayer.new()
+		p.bus = &"SFX"
+		add_child(p)
+		_voices.append(p)
+		_voice_name.append("")
+		_voice_t.append(-1.0)
+	music = AudioStreamPlayer.new()
+	music.bus = &"Music"
+	music.volume_db = MUSIC_DB.menu
+	add_child(music)
+	var ms: AudioStream = _load(MUSIC_FILE, "music")
+	if ms is AudioStreamOggVorbis:
+		(ms as AudioStreamOggVorbis).loop = true
+	if ms != null:
+		music.stream = ms
+		if not _silent:
+			music.play()
+	apply_settings()
+	get_viewport().gui_focus_changed.connect(func(_c: Control) -> void: ui("move"))
+
+
+func _exit_tree() -> void:
+	if current == self:
+		current = null
+	# let go of every stream and playback now: a sound still playing at quit would outlive the node
+	for p in _voices + [music] + _hums.values():
+		if p != null:
+			(p as AudioStreamPlayer).stop()
+			(p as AudioStreamPlayer).stream = null
+	_streams.clear()
+
+
+## The imported resource if Godot has imported the file, else the raw file read directly; null if there's none.
+func _load(path: String, key: String) -> AudioStream:
+	var s: AudioStream = null
+	if ResourceLoader.exists(path):
+		s = load(path) as AudioStream
+		loaded[key] = "import"
+	elif FileAccess.file_exists(path):
+		if path.ends_with(".wav"):
+			s = AudioStreamWAV.load_from_file(path)
+		elif path.ends_with(".ogg"):
+			s = AudioStreamOggVorbis.load_from_file(path)
+		loaded[key] = "file"
+	if s == null:
+		loaded[key] = "missing"
+	return s
+
+
+## Master, Music and SFX (default_bus_layout.tres has them; this covers a missing layout).
+static func _make_buses() -> void:
+	for bus in ["Music", "SFX"]:
+		if AudioServer.get_bus_index(bus) < 0:
+			AudioServer.add_bus()
+			var i := AudioServer.bus_count - 1
+			AudioServer.set_bus_name(i, bus)
+			AudioServer.set_bus_send(i, &"Master")
+
+
+## The volume settings (0..1) onto the buses. Called by Game.apply_settings.
+static func apply_settings() -> void:
+	_make_buses()
+	for pair in [["Music", "music_vol"], ["SFX", "sfx_vol"]]:
+		var i := AudioServer.get_bus_index(pair[0])
+		var v := float(Settings.val(pair[1]))
+		AudioServer.set_bus_mute(i, v <= 0.001)
+		AudioServer.set_bus_volume_db(i, linear_to_db(maxf(v, 0.001)))
+
+
+## A menu click: "move" (focus moved, a setting stepped), "accept" or "back".
+static func ui(kind: String) -> void:
+	if current != null:
+		current.play("ui_" + kind, 0.0, 1.0, true)
+
+
+## Starts a sound: db on top of its mix, pitch, and whether it's game-wide (else the caller already attenuated it).
+func play(name: String, db: float = 0.0, pitch: float = 1.0, _global: bool = true) -> void:
+	var s: AudioStream = _streams.get(name)
+	if s == null:
+		return
+	var spec: Dictionary = SOUNDS[name]
+	if name == "ui_move":
+		for i in VOICES:   # a button press moves the focus too: that move is part of the press's click
+			if _voice_name[i] in ["ui_accept", "ui_back"] and _voices[i].playing and _clock - _voice_t[i] < 0.06:
+				return
+	var same := []
+	var free := -1
+	var oldest := 0
+	for i in VOICES:
+		var on := _voices[i].playing
+		if on and _voice_name[i] == name:
+			same.append(i)
+		if not on and free < 0:
+			free = i
+		if _voice_t[i] < _voice_t[oldest]:
+			oldest = i
+	var slot := free
+	if same.size() >= int(spec.max):
+		slot = same[0]
+		for i in same:
+			if _voice_t[i] < _voice_t[slot]:
+				slot = i
+	elif slot < 0:
+		slot = oldest
+	var p := _voices[slot]
+	p.stop()
+	p.stream = s
+	p.volume_db = float(spec.db) + db
+	p.pitch_scale = clampf(pitch, 0.5, 2.0)
+	if not _silent:
+		p.play()
+	_voice_name[slot] = name
+	_voice_t[slot] = _clock
+	plays[name] = int(plays.get(name, 0)) + 1
+
+
+## A sound made at pos: quieter the further it is from the nearest listener.
+func play_at(name: String, pos: Vector3, db: float = 0.0, pitch: float = 1.0) -> void:
+	play(name, db + distance_db(pos), pitch, false)
+
+
+## dB down for a sound at pos (0 near the nearest listener, -FAR_DB far away).
+func distance_db(pos: Vector3) -> float:
+	var best := INF
+	for p in listeners():
+		best = minf(best, (p as Vector3).distance_to(pos))
+	if best == INF:
+		return 0.0
+	return -FAR_DB * clampf((best - NEAR) / (FAR - NEAR), 0.0, 1.0)
+
+
+## Where the sound is heard from: every robot with a camera (people's own), else the ball.
+func listeners() -> Array:
+	var out := []
+	if game == null or game.m == null:
+		return out
+	var m: Match = game.m
+	for p in game.players:
+		out.append(m.athletes[int(p.id)].pos)
+	if out.is_empty():
+		out.append(m.ball.pos)
+	return out
+
+
+func _process(dt: float) -> void:
+	_clock += dt
+	while not _later.is_empty() and float(_later[0][0]) <= _clock:
+		var it: Array = _later.pop_front()
+		play(it[1])
+	if _tick_at >= 0.0 and _clock - _tick_at > 0.15:
+		_stop_hums()   # paused, or the match is over or gone
+	if game != null and music != null:
+		var mode := "menu"
+		var i := int(game.mode)
+		if i >= 0 and i < PlayLog.MODES.size():
+			mode = PlayLog.MODES[i]
+		music.volume_db = move_toward(music.volume_db, float(MUSIC_DB.get(mode, -6.0)), 12.0 * dt)
+
+
+func _after(secs: float, name: String) -> void:
+	_later.append([_clock + secs, name])
+	_later.sort_custom(func(a, b): return a[0] < b[0])
+
+
+# --- sim events ---
+
+## One sim event (Game._play_tick hands over every one).
+func event(e: Dictionary) -> void:
+	if game == null or game.m == null:
+		return
+	var m: Match = game.m
+	var who: Athlete = null
+	if e.has("who") and int(e.who) >= 0 and int(e.who) < m.athletes.size():
+		who = m.athletes[int(e.who)]
+	match String(e.type):
+		"kickoff":
+			play("whistle")
+		"goal":
+			play("swish")
+			play("dunk" if e.get("kind", "") == "dunk" else "goal")
+		"over":
+			play("buzzer")
+			_after(1.1, "banner")
+		"overtime":
+			play("banner")
+		"pass", "shot", "dunk_start":
+			if who != null:
+				# louder and a touch higher the harder it's thrown (the ball has just left the hand)
+				var f := clampf((m.ball.vel.length() - 8.0) / 22.0, 0.0, 1.0)
+				var nm := "shot" if e.type == "shot" else "throw"
+				play_at(nm, who.pos, lerpf(-7.0, 0.0, f), lerpf(0.92, 1.12, f) * randf_range(0.97, 1.03))
+				_jumped[who.id] = true   # a dunk leaves the ground on purpose
+		"catch", "intercept", "steal":
+			if who != null:
+				play_at("catch", who.pos, 0.0, randf_range(0.95, 1.05))
+		"block":
+			if who != null:
+				play_at("catch", who.pos, 0.0, 0.9)
+				play_at("bump", who.pos, -4.0, 1.1)
+		"pickup", "give":
+			if who != null:
+				play_at("pickup", who.pos, 0.0, randf_range(0.95, 1.08))
+		"tackle":
+			if who != null:
+				match String(e.get("move", "")):
+					"swipe":
+						play_at("swipe", who.pos, 0.0, randf_range(0.95, 1.1))
+					"shoulder":
+						play_at("dash", who.pos, -6.0, 0.85)
+					_:
+						play_at("dash", who.pos, -4.0, 0.7)
+		"hit":
+			var on: Athlete = m.athletes[int(e.on)]
+			if bool(e.get("hard", false)):
+				if not bool(e.get("slam", false)):
+					play_at("tackle", on.pos, 0.0, randf_range(0.92, 1.05) * _pitch(on))
+				play_at("blowup", on.pos, 0.0, randf_range(0.94, 1.06))
+			else:
+				play_at("bump", on.pos, -1.0, randf_range(0.9, 1.05) * _pitch(on))
+		"bump", "strip":
+			var on2: Athlete = m.athletes[int(e.on)]
+			play_at("bump", on2.pos, 0.0, randf_range(0.95, 1.05) * _pitch(on2))
+			if e.type == "strip":
+				play_at("swipe", on2.pos, -2.0, 1.2)
+		"clash":
+			play_at("bump", m.athletes[int(e.a)].pos, -5.0, 0.9)
+		"shockwave":
+			play_at("shockwave", e.get("pos", who.pos if who != null else Vector3.ZERO))
+		"spin", "dash", "truck":
+			if who != null:
+				play_at(String(e.type), who.pos)
+		"ability":
+			if who != null:
+				var ab := String(e.get("ability", ""))
+				if ab in ["boost", "jet", "slam"]:
+					play_at(ab, who.pos)
+				if ab == "jet":
+					_jumped[who.id] = true
+		"jump":
+			if who != null:
+				play_at("jump", who.pos, 0.0, _pitch(who))
+				_jumped[who.id] = true
+		"fake":
+			if who != null:
+				play_at("fake", who.pos)
+		"call":
+			if who != null:
+				play_at("call", who.pos, 0.0, _pitch(who))
+
+
+# --- read off the sim every tick ---
+
+## After every match tick (Game._play_tick, once its events went through event()).
+func tick(dt: float) -> void:
+	if game == null or game.m == null:
+		return
+	var m: Match = game.m
+	_tick_at = _clock
+	_sim_t += dt
+	if m != _m:
+		_new_match(m)
+	for a in m.athletes:
+		_robot(a, dt)
+	_jumped.clear()
+	_ball(m, dt)
+	_charge(m)
+
+
+func _new_match(m: Match) -> void:
+	_m = m
+	var n := m.athletes.size()
+	_hist = []
+	_skid_t = []
+	_was_ground = []
+	_air = []
+	_was_state = []
+	_stride = []
+	for i in n:
+		_hist.append([])
+		_skid_t.append(_sim_t - 10.0)
+		_was_ground.append(true)
+		_air.append(0.0)
+		_was_state.append(Athlete.State.RUN)
+		_stride.append(0.0)
+	_ball_free = false
+	_stop_hums()
+	play("banner")
+
+
+func _robot(a: Athlete, dt: float) -> void:
+	var i := a.id
+	var flat := Vector3(a.vel.x, 0, a.vel.z)
+	var hist: Array = _hist[i]
+	# skid: a hard cut or stop on the ground at speed, in an ordinary run (the moves have their own sounds)
+	if a.grounded and a.state == Athlete.State.RUN:
+		hist.append(flat)
+		if hist.size() > SKID_WIN:
+			hist.pop_front()
+		if hist.size() == SKID_WIN and _sim_t - float(_skid_t[i]) > SKID_GAP:
+			var old: Vector3 = hist[0]
+			var top := 0.0
+			for v in hist:
+				top = maxf(top, (v as Vector3).length())
+			var cut := old.length() >= SKID_FAST and flat.length() > 2.5 and old.angle_to(flat) >= SKID_ANGLE
+			var stop := old.length() >= SKID_FAST + 2.0 and flat.length() < 2.0
+			if cut or stop:
+				_skid_t[i] = _sim_t
+				var f := clampf((top - SKID_FAST) / 7.0, 0.0, 1.0)
+				play_at("skrrt", a.pos, lerpf(-5.0, 0.0, f), _pitch(a) * randf_range(0.95, 1.05))
+				hist.clear()
+	else:
+		hist.clear()
+	# take-off from the lip (not a jump), and landings
+	if _was_ground[i] and not a.grounded and not _jumped.has(i) and a.vel.length() > 5.0 \
+			and Arena.hole_dist(a.pos) < Arena.HOLE_IN + 1.5:
+		play_at("launch", a.pos, 0.0, _pitch(a))
+	if not a.grounded:
+		_air[i] = float(_air[i]) + dt
+	elif not _was_ground[i]:
+		if float(_air[i]) > 0.3 and not a.is_down():
+			play_at("land", a.pos, lerpf(-6.0, 0.0, clampf(float(_air[i]) / 1.2, 0.0, 1.0)), _pitch(a))
+		_air[i] = 0.0
+		_stride[i] = 0.0
+	_was_ground[i] = a.grounded
+	# flying back together after being blown apart
+	if a.state == Athlete.State.GETUP and _was_state[i] != Athlete.State.GETUP:
+		play_at("reassemble", a.pos, 0.0, randf_range(0.95, 1.05))
+	_was_state[i] = a.state
+	# footsteps: quiet, a few a second, and only near a listener
+	if a.grounded and (a.state == Athlete.State.RUN or a.state == Athlete.State.TRUCK) and flat.length() > 2.0:
+		_stride[i] = float(_stride[i]) + (float(CADENCE.get(a.role, 2.8)) + 0.08 * flat.length()) * dt
+		if float(_stride[i]) >= 1.0:
+			_stride[i] = 0.0
+			var d := distance_db(a.pos)
+			if d > STEP_NEAR:
+				play("step", d - (0.0 if a.role == "crusher" else 3.0), _pitch(a) * randf_range(0.9, 1.1), false)
+
+
+func _ball(m: Match, dt: float) -> void:
+	var b := m.ball
+	var free := b.holder == null
+	var in_hole := Arena.hole_dist(b.pos) < Arena.HOLE_R and b.pos.y < Arena.HOLE_Y - 0.3
+	if free and _ball_free and not in_hole and b.pos.distance_to(_ball_p) < 3.0:
+		var hit := b.vel - (_ball_v + Vector3.DOWN * Ball.GRAVITY * dt)
+		var dv := hit.length()
+		if dv > BOUNCE_DV and _sim_t - _ball_t > 0.05:
+			_ball_t = _sim_t
+			var nm := "ball_floor"
+			var hd := Arena.hole_dist(b.pos)
+			if absf(b.pos.x) > Arena.HALF_WID - 0.6 or absf(b.pos.z) > Arena.BACK_Z - 0.6:
+				nm = "ball_glass"
+			elif absf(hd - Arena.HOLE_R) < 0.6 and absf(b.pos.y - Arena.HOLE_Y) < 0.8:
+				nm = "rim"
+			elif Arena.ground_normal(b.pos.x, b.pos.z).y < 0.97:
+				nm = "ball_ramp"
+			var f := clampf((dv - BOUNCE_DV) / 16.0, 0.0, 1.0)
+			play_at(nm, b.pos, lerpf(-16.0, 0.0, f), lerpf(0.94, 1.06, f) * randf_range(0.96, 1.04))
+	_ball_free = free
+	_ball_v = b.vel
+	_ball_p = b.pos
+
+
+## A person's throw being held: a hum that rises with the power meter and falls back with it.
+func _charge(m: Match) -> void:
+	var s: AudioStream = _streams.get("charge")
+	for p in game.players:
+		var a: Athlete = m.athletes[int(p.id)]
+		var on := s != null and a.has_ball and a.charge >= 0.0 and m.aiming(a)
+		var h: AudioStreamPlayer = _hums.get(a.id)
+		if not on:
+			if h != null and _hum_on.has(a.id):
+				h.stop()
+				_hum_on.erase(a.id)
+			continue
+		if h == null:
+			h = AudioStreamPlayer.new()
+			h.bus = &"SFX"
+			h.stream = s
+			add_child(h)
+			_hums[a.id] = h
+		var pw := Match.throw_power(a)
+		h.pitch_scale = lerpf(0.7, 1.6, pw)
+		h.volume_db = float(SOUNDS.charge.db) + lerpf(-6.0, 0.0, pw) + distance_db(a.pos)
+		if not _hum_on.has(a.id):
+			_hum_on[a.id] = true
+			if not _silent:
+				h.play()
+			plays["charge"] = int(plays.get("charge", 0)) + 1
+
+
+## Whether this robot's charge hum is running.
+func hum_on(id: int) -> bool:
+	return _hum_on.has(id)
+
+
+func _stop_hums() -> void:
+	for id in _hums:
+		(_hums[id] as AudioStreamPlayer).stop()
+	_hum_on.clear()
+
+
+## Heavier robots sound lower.
+static func _pitch(a: Athlete) -> float:
+	return float(PITCH.get(a.role, 1.0))
