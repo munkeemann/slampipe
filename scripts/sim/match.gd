@@ -2,8 +2,8 @@ class_name Match
 extends RefCounted
 ## One 3v3 game: the rules on top of Athlete and Ball. Pure logic, no nodes, so bots can play it headless.
 ##
-## Orange (team 0) attacks the +z ring, teal (team 1) the -z ring. A throw that drops through the ring is worth 2,
-## a dunk 3. Tackles that land hard knock the target down for a second and knock the ball loose.
+## Orange (team 0) attacks the +z hole, teal (team 1) the -z hole. A throw that drops into the hole is worth 2,
+## a dunk 3. Tackles that land hard blow the robot apart for a second (it reassembles) and knock the ball loose.
 ## Read what happened from `events` (Game drains it each frame; tools drain it each tick).
 
 enum Phase { KICKOFF, PLAY, GOAL, OVER }
@@ -17,7 +17,9 @@ const PASS_SPEED := 19.0
 const HARD_HIT := 7.0          # closing speed x power ratio a tackle needs to flatten someone
 const TACKLE_REACH := 0.35     # on top of both bodies' radii
 const GRAB_REACH := 0.95       # from the body's axis
-const DUNK_REACH := 3.2        # horizontal distance to the ring centre a dunk can start from
+const DUNK_REACH := 3.2        # horizontal distance to the hole a dunk can start from
+const SLAM_R := 4.0            # crusher's ground pound reach
+const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
 
@@ -124,7 +126,7 @@ func step(dt: float) -> void:
 		else:
 			var was_grounded := a.grounded
 			a.tick(dt)
-			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(a.pos.z) > Arena.HALF_LEN + Arena.RAMP_R - 0.01:
+			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(absf(a.pos.z) - Arena.LIP_Z) < 0.05:
 				_count("lip_launches")
 	_contacts()
 	_ball_step(dt)
@@ -166,6 +168,8 @@ func _actions(dt: float) -> void:
 		if it.jump and a.grounded:
 			a.jump()
 			_event({"type": "jump", "who": a.id})
+		if it.ability and a.ability_cd <= 0.0:
+			use_ability(a)
 		if it.tackle and a.tackle_cd <= 0.0:
 			var dir := _aim(a, it.move)
 			if a.has_ball:
@@ -279,7 +283,7 @@ func pressured(a: Athlete) -> bool:
 
 ## How spread a throw from here would be (metres, one standard deviation at the ring), for the HUD and bots.
 func shot_spread(a: Athlete, quality: float) -> float:
-	var c := Arena.hoop_center(attack_side(a.team))
+	var c := Arena.hole_center(attack_side(a.team))
 	var from := a.hand()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
 	var sigma := (0.2 + 0.045 * hd) * (1.9 - 1.3 * quality)
@@ -292,15 +296,15 @@ func shot_spread(a: Athlete, quality: float) -> float:
 
 func shoot(a: Athlete) -> void:
 	var side := attack_side(a.team)
-	var c := Arena.hoop_center(side)
+	var c := Arena.hole_center(side)
 	var from := a.hand()
 	var q := shot_quality(a.charge)
 	var sigma := shot_spread(a, q) * shot_error_scale
 	var tgt := c + Vector3(rng.randfn(0.0, sigma), 0.0, rng.randfn(0.0, sigma))
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
-	var apex := maxf(from.y, Arena.HOOP_Y) + 2.2 + 0.16 * hd
+	var apex := maxf(from.y, Arena.HOLE_Y) + 2.2 + 0.16 * hd
 	var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
-	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - Arena.HOOP_Y) / Ball.GRAVITY)
+	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - Arena.HOLE_Y) / Ball.GRAVITY)
 	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
 	_release(a, from, v, "shot")
 	ball.shot_team = a.team
@@ -313,9 +317,9 @@ func shoot(a: Athlete) -> void:
 func can_dunk(a: Athlete) -> bool:
 	if a.grounded or not a.has_ball:
 		return false
-	var c := Arena.hoop_center(attack_side(a.team))
+	var c := Arena.hole_center(attack_side(a.team))
 	var hd := Vector2(a.pos.x - c.x, a.pos.z - c.z).length()
-	return hd < DUNK_REACH and a.center().y > Arena.HOOP_Y - 0.6
+	return hd < DUNK_REACH and a.pos.y > Arena.HOLE_Y - 0.4
 
 
 func start_dunk(a: Athlete) -> void:
@@ -324,44 +328,97 @@ func start_dunk(a: Athlete) -> void:
 	a.dunk_from = a.pos
 	a.dunk_side = attack_side(a.team)
 	a.charge = -1.0
-	a.facing = Vector3(0, 0, -a.dunk_side)
+	a.facing = Vector3(0, 0, a.dunk_side)
 	_count("dunk_tries")
 	_event({"type": "dunk_start", "who": a.id})
 
 
-## Feet position for a dunk's hand to be at `hand_at`: reaching out over the ring from the field side of it.
-func _dunk_feet(a: Athlete, hand_at: Vector3) -> Vector3:
-	var toward_field := Vector3(0, 0, -a.dunk_side)
-	return hand_at - Vector3.UP * (2.0 * a.size) + toward_field * 1.45
+## Where a dunker's feet come down: on the deck, on the field side of the hole.
+func _dunk_land(a: Athlete) -> Vector3:
+	return Arena.hole_center(a.dunk_side) + Vector3(0, 0, -a.dunk_side) * (Arena.HOLE_R + 0.35)
 
 
+## Where the ball is during a dunk: overhead on the way up, then slammed down into the hole.
 func dunk_hand(a: Athlete) -> Vector3:
-	var toward_field := Vector3(0, 0, -a.dunk_side)
-	return a.pos + Vector3.UP * (2.0 * a.size) - toward_field * 1.45
+	var overhead := a.pos + Vector3.UP * (2.1 * a.size) + Vector3(0, 0, a.dunk_side) * 0.5
+	if a.dunk_t < 0.6:
+		return overhead
+	var k := minf((a.dunk_t - 0.6) / 0.4, 1.0)
+	return overhead.lerp(Arena.hole_center(a.dunk_side) + Vector3(0, 0.45, 0), k)
 
 
 func _dunk_step(a: Athlete, dt: float) -> void:
 	a.dunk_t += dt / DUNK_TIME
-	var c := Arena.hoop_center(a.dunk_side)
-	var top := _dunk_feet(a, c + Vector3(0, 1.0, 0))
-	var low := _dunk_feet(a, c + Vector3(0, 0.3, 0))
+	var c := Arena.hole_center(a.dunk_side)
+	var land := _dunk_land(a)
+	var top := land + Vector3(0, 1.4, 0)
 	var t := a.dunk_t
-	if t < 0.65:
-		var k := t / 0.65
+	if t < 0.6:
+		var k := t / 0.6
 		k = 1.0 - (1.0 - k) * (1.0 - k)
 		a.pos = a.dunk_from.lerp(top, k)
 	else:
-		a.pos = top.lerp(low, minf((t - 0.65) / 0.35, 1.0))
+		var k := minf((t - 0.6) / 0.4, 1.0)
+		a.pos = top.lerp(land, k * k)
 	a.vel = (a.pos - a.prev_pos) / maxf(dt, 0.0001)
 	a.up = a.up.slerp(Vector3.UP, clampf(10.0 * dt, 0.0, 1.0)).normalized()
 	if t >= 1.0:
-		# Slam: the ball goes down through the ring and the dunker drops off towards the field.
+		# Slam: the ball goes down the hole and the dunker lands on the deck beside it.
 		if a.has_ball:
-			_release(a, c + Vector3(0, 0.35, 0), Vector3(0, -7.0, 0), "dunk")
+			_release(a, c + Vector3(0, 0.45, 0), Vector3(0, -7.0, 0), "dunk")
 			a.grab_cd = 0.8
 		a.state = Athlete.State.RUN
-		a.vel = Vector3(0, -3.0, -a.dunk_side * 2.0)
-		a.grounded = false
+		a.grounded = true
+		a.x = land.x
+		a.s = Arena.s_at_z(land.z)
+		a.vx = 0.0
+		a.vs = 0.0
+		a.pos = Arena.surface_point(a.x, a.s)
+		a.vel = Vector3.ZERO
+		a.up = Vector3.UP
+
+
+# --- abilities ---
+
+func use_ability(a: Athlete) -> void:
+	match a.ability:
+		"boost":
+			a.ability_t = Athlete.BOOST_TIME
+		"jet":
+			if not a.grounded and a.jet_used:
+				return
+			var fwd := _aim(a, a.intent.move)
+			if a.grounded:
+				a.jump()
+				a.vel.y += 3.5
+			else:
+				a.vel.y = Athlete.JET_UP
+			a.vel.x += fwd.x * Athlete.JET_FORWARD
+			a.vel.z += fwd.z * Athlete.JET_FORWARD
+			a.jet_used = true
+			a.ability_t = 0.35
+		"slam":
+			if not a.grounded:
+				return
+			a.ability_t = 0.4
+			for o in athletes:
+				if o.team == a.team or not o.can_be_hit():
+					continue
+				var off := Vector3(o.pos.x - a.pos.x, 0, o.pos.z - a.pos.z)
+				if off.length() > SLAM_R or o.pos.y - Arena.ground_y(o.pos.z) > 1.2:
+					continue
+				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
+				var had := o.has_ball
+				o.knock_down(dir.normalized(), SLAM_IMPACT)
+				if had:
+					_fumble(o, dir.normalized())
+					_count("fumbles")
+				_count("slam_hits")
+				_event({"type": "hit", "by": a.id, "on": o.id, "hard": true, "impact": SLAM_IMPACT, "fumble": had,
+						"stuffed": false, "slam": true})
+	a.ability_cd = a.ability_cooldown
+	_count("ability_" + a.ability)
+	_event({"type": "ability", "who": a.id, "ability": a.ability})
 
 
 func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
@@ -520,6 +577,9 @@ func _score(side: int) -> void:
 
 func _try_grab() -> void:
 	if ball.kind == "dunk":
+		return
+	# Goaltending: a throw on its way down into the hole can't be touched.
+	if ball.kind == "shot" and ball.vel.y < 0.0 and Arena.hole_dist(ball.pos) < Arena.HOLE_R + 0.6 			and ball.pos.y < Arena.HOLE_Y + 3.0:
 		return
 	var best: Athlete = null
 	var best_d := GRAB_REACH

@@ -24,13 +24,17 @@ const MISS_RECOVER := 0.45     # sluggish after a whiffed tackle
 const JUKE_SPEED := 13.0
 const JUKE_TIME := 0.24
 const JUKE_COOLDOWN := 1.3
-const DOWN_TIME := 1.0         # on the ground after a big hit
-const GETUP_TIME := 0.3
+const DOWN_TIME := 0.9         # in bits after a big hit
+const GETUP_TIME := 0.45       # flying back together
 const GETUP_SHIELD := 0.6      # can't be flattened again straight after standing up
 const STAMINA_DRAIN := 0.32
 const STAMINA_REGEN := 0.22
 const CARRY_SPEED := 0.93
 const CHARGE_MAX := 1.4        # a throw held this long goes anyway
+const BOOST_SPEED := 15.5
+const BOOST_TIME := 1.6
+const JET_UP := 10.0
+const JET_FORWARD := 4.0
 
 ## Robot types. Each has its own build and one active ability (Intent.ability):
 ##   crusher: heavy, hits hardest, hardest to flatten. SLAM: ground pound that blows apart opponents close by.
@@ -154,8 +158,14 @@ func can_grab() -> bool:
 	return (state == State.RUN or state == State.TACKLE) and grab_cd <= 0.0
 
 
+func boosting() -> bool:
+	return ability == "boost" and ability_t > 0.0
+
+
 func top_speed() -> float:
 	var sp := (SPRINT_SPEED if intent.sprint and not winded else RUN_SPEED) * speed_mult
+	if boosting():
+		sp = BOOST_SPEED
 	if has_ball:
 		sp *= CARRY_SPEED
 	return sp
@@ -248,6 +258,8 @@ func tick(dt: float) -> void:
 	grab_cd = maxf(grab_cd - dt, 0.0)
 	shield = maxf(shield - dt, 0.0)
 	stagger = maxf(stagger - dt, 0.0)
+	ability_cd = maxf(ability_cd - dt, 0.0)
+	ability_t = maxf(ability_t - dt, 0.0)
 	if state != State.RUN and state != State.DUNK:
 		timer -= dt
 		if timer <= 0.0:
@@ -263,7 +275,7 @@ func tick(dt: float) -> void:
 				State.GETUP:
 					state = State.RUN
 					shield = GETUP_SHIELD
-	var sprinting := intent.sprint and state == State.RUN and intent.move.length() > 0.2 and not winded
+	var sprinting := intent.sprint and state == State.RUN and intent.move.length() > 0.2 and not winded and not boosting()
 	stamina = clampf(stamina + (-STAMINA_DRAIN if sprinting else STAMINA_REGEN) * dt, 0.0, 1.0)
 	if stamina <= 0.0:
 		winded = true
@@ -301,7 +313,7 @@ func _move_ground(dt: float) -> void:
 	var v2 := Vector2(vx, vs)
 	if ctl > 0.0 and want.length_squared() > 0.01:
 		var target := Vector2(want.x, want.z) * top_speed()
-		v2 = v2.move_toward(target, ACCEL * ctl * dt)
+		v2 = v2.move_toward(target, ACCEL * ctl * (1.6 if boosting() else 1.0) * dt)
 		_turn_to(want, 14.0, dt)
 	else:
 		var brake := BRAKE
@@ -317,23 +329,59 @@ func _move_ground(dt: float) -> void:
 	var sg := 1.0 if s >= 0.0 else -1.0
 	var g_share := 1.0 if is_down() else RAMP_GRAVITY
 	vs -= sg * GRAVITY * g_share * steep * dt
+	var u_before := absf(s)
 	x += vx * dt
 	s += vs * dt
 	var lim := Arena.HALF_WID - radius()
 	if absf(x) > lim:
 		x = signf(x) * lim
 		vx = 0.0
-	if absf(s) > Arena.COPING_U:
-		# Off the lip: straight up beside the glass.
-		s = sg * Arena.COPING_U
-		pos = Arena.surface_point(x, s)
-		vel = Arena.surface_tangent(s) * vs + Vector3(vx, 0, 0)
-		up = Arena.surface_normal(s)
+	var u := absf(s)
+	if u_before <= Arena.U_LIP and u > Arena.U_LIP and absf(vs) > Arena.LAUNCH_MIN:
+		# Over the lip fast: off it, up and out over the deck.
+		pos = Arena.surface_point(x, sg * Arena.U_LIP)
+		vel = Arena.surface_tangent(sg * Arena.U_LIP) * vs + Vector3(vx, 0, 0)
+		up = Arena.surface_normal(sg * Arena.U_LIP)
 		_leave_ground()
 		return
+	if u_before > Arena.U_LIP and u <= Arena.U_LIP:
+		# Off the front edge of the deck: drop onto the ramp.
+		pos = Arena.surface_point(x, sg * (Arena.U_LIP + 0.001))
+		vel = Vector3(vx, 0, vs)
+		_leave_ground()
+		return
+	if u > Arena.U_BACK - radius():
+		s = sg * (Arena.U_BACK - radius())
+		vs = 0.0
+	if Arena.on_deck(s):
+		_keep_out_of_hole(sg)
 	pos = Arena.surface_point(x, s)
 	vel = Arena.surface_tangent(s) * vs + Vector3(vx, 0, 0)
 	up = Arena.surface_normal(s)
+
+
+## Robots can't stand in the hole: pushed back out to its rim.
+func _keep_out_of_hole(sg: float) -> void:
+	var c := Arena.hole_center(int(sg))
+	var z := Arena.surface_point(x, s).z
+	var off := Vector2(x - c.x, z - c.z)
+	var need := Arena.HOLE_R + 0.3
+	if off.length() >= need:
+		return
+	# Off-centre a touch so a robot walking straight at it slides round the rim instead of sticking.
+	if absf(off.x) < 0.3:
+		off.x = 0.3 * (signf(x) if absf(x) > 0.001 else (1.0 if id % 2 == 0 else -1.0))
+	off = off.normalized() * need
+	x = c.x + off.x
+	s = Arena.s_at_z(c.z + off.y)
+	# Lose the speed into the hole, keep the speed along its edge.
+	var radial := off.normalized()
+	var v2 := Vector2(vx, vs)
+	var into := v2.dot(radial)
+	if into < 0.0:
+		v2 -= radial * into
+		vx = v2.x
+		vs = v2.y
 
 
 func _move_air(dt: float) -> void:
@@ -354,22 +402,17 @@ func _move_air(dt: float) -> void:
 	if absf(pos.x) > lim:
 		pos.x = signf(pos.x) * lim
 		vel.x = -vel.x * 0.3
-	var ez := Arena.end_z()
-	if pos.y >= Arena.RAMP_R and absf(pos.z) > ez:
-		pos.z = signf(pos.z) * ez
+	var back := Arena.BACK_Z - radius()
+	if absf(pos.z) > back:
+		pos.z = signf(pos.z) * back
 		vel.z = 0.0
 	if pos.y > Arena.CEILING - height():
 		pos.y = Arena.CEILING - height()
 		vel.y = minf(vel.y, 0.0)
-	# Body up: lying along the glass while riding up past the lip, otherwise easing back to upright.
-	var hugging := pos.y > Arena.RAMP_R - 0.3 and absf(pos.z) > ez - 0.2
-	var want_up := Vector3(0, 0, -signf(pos.z)) if hugging else Vector3.UP
-	up = up.slerp(want_up, clampf(5.0 * dt, 0.0, 1.0)).normalized()
+	up = up.slerp(Vector3.UP, clampf(5.0 * dt, 0.0, 1.0)).normalized()
 	var c := Arena.clearance(pos, 0.0)
-	if c.x < 0.0 and absf(c.y) <= Arena.COPING_U:
-		var n := Arena.surface_normal(c.y)
-		if vel.dot(n) < 0.5:
-			_land(c.y)
+	if c.gap < 0.0 and absf(c.s) <= Arena.U_BACK and vel.dot(c.n) < 0.5:
+		_land(c.s)
 
 
 func _land(s_near: float) -> void:
@@ -383,5 +426,6 @@ func _land(s_near: float) -> void:
 	vel = t * vs + Vector3(vx, 0, 0)
 	up = Arena.surface_normal(s)
 	air_time = 0.0
+	jet_used = false
 	if state == State.TACKLE:
 		timer = minf(timer, 0.08)

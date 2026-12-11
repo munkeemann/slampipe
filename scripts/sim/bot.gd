@@ -2,8 +2,9 @@ class_name Bot
 extends RefCounted
 ## A computer player: fills an empty slot and plays the matches the tools run headless. Writes me.intent each tick.
 ##
-## Carrier: run at the ring and dunk if the lane is clear, throw if open within range, pass under pressure,
-## juke incoming tackles. Teammates of the carrier get open ahead and flatten anyone closing on the carrier.
+## Carrier: run at the ramp and dunk if the lane is clear, throw if open within range, pass under pressure,
+## juke incoming tackles. Abilities: dashers boost into dunk runs and chases, hoppers jet to reach the hole or
+## a flier, crushers slam when opponents crowd them. Teammates of the carrier get open ahead and flatten anyone closing on the carrier.
 ## Defending: the nearest chases and tackles at an angle, one marks the most dangerous receiver, one guards the
 ## ramp and jumps to stuff dunks. Loose ball: the nearest two go for where it will come down.
 
@@ -136,25 +137,42 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 
 func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	var it := me.intent
-	var hoop := Arena.hoop_center(side)
+	var hoop := Arena.hole_center(side)
 	var to_hoop := _flat(hoop - me.pos)
 	var hd := to_hoop.length()
 	var opps := _opponents()
 	var threat := _nearest(opps, me.pos)
 	var threat_d := _flat(threat.pos - me.pos).length() if threat != null else 99.0
-	# In the air off the lip: dunk.
+	# In the air off the lip: dunk (hoppers jet closer if short).
 	if not me.grounded:
 		it.move = _flat(hoop - me.pos).normalized() * 0.5
 		if m.can_dunk(me):
 			it.shoot = true
 		elif keep_shoot and me.charge >= 0.0:
 			it.shoot = me.charge < release_at
+		elif me.ability == "jet" and not me.jet_used and me.ability_cd <= 0.0 and hd < 7.0 and me.vel.y < 1.0:
+			it.ability = true
+			it.move = _flat(hoop - me.pos).normalized()
+		return
+	# Up on the deck with the ball: jump and slam it in.
+	if Arena.on_deck(me.s) and signf(me.pos.z) == side:
+		it.move = _flat(hoop - me.pos).normalized() * (0.6 if hd > 2.2 else 0.0)
+		it.jump = think and hd < 3.0
 		return
 	# Mid-throw: let go at the chosen moment, or early if someone is about to hit.
 	if me.charge >= 0.0:
 		it.shoot = me.charge < release_at and threat_d > 1.8
 		_go(hoop, false)
 		return
+	# Crusher: blow apart a crowd.
+	if think and me.ability == "slam" and me.ability_cd <= 0.0:
+		var close := 0
+		for o in opps:
+			if _flat(o.pos - me.pos).length() < Match.SLAM_R - 0.8 and o.grounded:
+				close += 1
+		if close >= 1 and threat_d < 2.6:
+			it.ability = true
+			return
 	# Juke a tackle that is coming.
 	if think and me.tackle_cd <= 0.0:
 		for o in opps:
@@ -201,6 +219,8 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 				dir += away / d * (5.0 - d) / 5.0 * 1.3
 	it.move = dir.normalized()
 	it.sprint = me.stamina > 0.2 or going_for_dunk
+	if think and me.ability == "boost" and me.ability_cd <= 0.0 and going_for_dunk and hd < 22.0 and not _on_ramp(side):
+		it.ability = true
 
 
 func _open_mate(side: int) -> Athlete:
@@ -264,6 +284,17 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 		# Chase and hit. Aim a little ahead to come at it from the side.
 		if _try_tackle(carrier, think):
 			return
+		var gap := _flat(carrier.pos - me.pos).length()
+		if think and me.ability_cd <= 0.0:
+			if me.ability == "boost" and gap > 7.0:
+				me.intent.ability = true
+			elif me.ability == "slam" and gap < Match.SLAM_R - 0.8 and carrier.grounded and me.grounded:
+				me.intent.ability = true
+				return
+			elif me.ability == "jet" and not carrier.grounded and gap < 6.0 and carrier.pos.y > me.pos.y + 1.5:
+				me.intent.ability = true
+				me.intent.move = _flat(carrier.pos - me.pos).normalized()
+				return
 		if not carrier.grounded and me.grounded and _flat(carrier.pos - me.pos).length() < 4.0 and carrier.pos.y > me.pos.y + 1.0:
 			me.intent.jump = think
 		var lead_t := clampf(_flat(carrier.pos - me.pos).length() / 14.0, 0.0, 0.6)

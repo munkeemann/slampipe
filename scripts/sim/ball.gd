@@ -1,7 +1,7 @@
 class_name Ball
 extends RefCounted
-## The ball while nobody holds it: gravity, bounces off the pitch, ramps and glass, the rims of both rings, and
-## the net under each ring (it only goes in from above). Passes home in a little on their receiver.
+## The ball while nobody holds it: gravity, bounces off the pitch, ramps, decks and glass, and the raised rims
+## round both holes. It scores by dropping into a hole. Passes home in a little on their receiver.
 
 const RADIUS := 0.35
 const GRAVITY := 18.0
@@ -36,13 +36,11 @@ func fly(dt: float) -> int:
 		_hit_surface(h)
 		for side in [-1, 1]:
 			_hit_rim(side)
-			var through := _through(before, pos, side)
-			if through < 0:
-				# Up into the net from below: knocked back down.
-				pos.y = minf(pos.y, Arena.HOOP_Y - 0.05)
-				vel.y = -absf(vel.y) * 0.3
-			elif through > 0 and scored == 0:
+			if scored == 0 and _through(before, pos, side):
 				scored = side
+		if Arena.hole_dist(pos) < Arena.HOLE_R and pos.y < Arena.HOLE_Y - 1.0:
+			pos.y = Arena.HOLE_Y - 1.0   # down the hole: it rests there until the next kickoff
+			vel = Vector3.ZERO
 	return scored
 
 
@@ -75,11 +73,11 @@ func _hit_walls() -> void:
 
 
 func _hit_surface(h: float) -> void:
-	var c := Arena.clearance(pos, RADIUS)
-	if c.x >= 0.0:
+	var c := Arena.clearance(pos, RADIUS, true)
+	if c.gap >= 0.0:
 		return
-	var n := Arena.surface_normal(c.y)
-	pos += n * (-c.x)
+	var n: Vector3 = c.n
+	pos += n * (-c.gap)
 	var vn := vel.dot(n)
 	if vn >= 0.0:
 		return
@@ -98,11 +96,13 @@ func _ended_flight() -> void:
 
 
 func _hit_rim(side: int) -> void:
-	var c := Arena.hoop_center(side)
+	var c := Arena.hole_center(side) + Vector3(0, Arena.RIM_TUBE, 0)
 	var d := pos - c
 	var flat := Vector3(d.x, 0, d.z)
 	var fl := flat.length()
-	var ring_pt := c + (flat / fl * Arena.HOOP_R if fl > 0.001 else Vector3(Arena.HOOP_R, 0, 0))
+	if fl > Arena.HOLE_R + 1.0:
+		return
+	var ring_pt := c + (flat / fl * Arena.HOLE_R if fl > 0.001 else Vector3(Arena.HOLE_R, 0, 0))
 	var off := pos - ring_pt
 	var dist := off.length()
 	var min_d := RADIUS + Arena.RIM_TUBE
@@ -116,16 +116,12 @@ func _hit_rim(side: int) -> void:
 	rimmed = true
 
 
-## +1 if the ball's centre went down through the ring this substep, -1 if it went up into it, else 0.
-func _through(a: Vector3, b: Vector3, side: int) -> int:
-	var y := Arena.HOOP_Y
-	var down := a.y > y and b.y <= y
-	var upward := a.y < y and b.y >= y
-	if not down and not upward:
-		return 0
+## True if the ball's centre dropped into the hole this substep.
+func _through(a: Vector3, b: Vector3, side: int) -> bool:
+	var y := Arena.HOLE_Y
+	if not (a.y > y and b.y <= y):
+		return false
 	var f := (a.y - y) / (a.y - b.y)
 	var p := a.lerp(b, f)
-	var c := Arena.hoop_center(side)
-	if Vector2(p.x - c.x, p.z - c.z).length() >= Arena.HOOP_R - Arena.RIM_TUBE:
-		return 0
-	return 1 if down else -1
+	var c := Arena.hole_center(side)
+	return Vector2(p.x - c.x, p.z - c.z).length() < Arena.HOLE_R
