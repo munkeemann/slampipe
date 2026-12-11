@@ -65,7 +65,8 @@ func _go(target: Vector3, sprint: bool, slow_r: float = 1.2) -> void:
 	var d := to.length()
 	if d < 0.25:
 		return
-	me.intent.move = to / d * clampf(d / slow_r, 0.0, 1.0)
+	# Ease off early enough to stop where we mean to: heavier robots slide further.
+	me.intent.move = to / d * clampf(d / maxf(slow_r, me.stop_dist() + 0.5), 0.0, 1.0)
 	me.intent.sprint = sprint and d > 3.0 and me.stamina > 0.25
 
 

@@ -11,8 +11,12 @@ enum State { RUN, TACKLE, JUKE, DOWN, GETUP, DUNK }
 const GRAVITY := 24.0
 const RUN_SPEED := 8.0
 const SPRINT_SPEED := 11.5
-const ACCEL := 42.0
-const BRAKE := 34.0
+# Momentum: weight sets how quickly a robot gets going (ACCEL), stops (BRAKE) and kills its sideways speed when it
+# changes direction (GRIP). Each is scaled per class: a heavy needs about 0.7 s to get to full speed and a metre or
+# five to stop, and runs wide round a corner; a light is going in half a second and cuts nearly square.
+const ACCEL := 26.0
+const BRAKE := 22.0
+const GRIP := 34.0
 const RAMP_GRAVITY := 0.5      # share of gravity felt along a ramp while riding it (grippy boots)
 const AIR_ACCEL := 7.0
 const JUMP_V := 8.5
@@ -47,11 +51,14 @@ const JET_FORWARD := 4.0
 ##   dasher:  all-rounder. BOOST: rockets for a moment (faster, quicker to turn).
 ##   hopper:  light, jumps highest. JET: a thrust in mid-air (once per jump), up and forward.
 const ROLES := {
-	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.75, "power": 1.6, "jump": 0.9, "stamina": 1.0,
+	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.5, "brake": 0.42, "grip": 0.45, "turn": 8.0,
+			"power": 1.6, "jump": 0.9, "stamina": 1.0,
 			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0},
-	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.95, "power": 1.0, "jump": 1.0, "stamina": 1.0,
+	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.8, "brake": 0.75, "grip": 0.75, "turn": 12.0,
+			"power": 1.0, "jump": 1.0, "stamina": 1.0,
 			"arm": 23.0, "aoe": false, "ability": "boost", "cooldown": 7.0},
-	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.2, "power": 0.65, "jump": 1.15, "stamina": 1.7,
+	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.15, "brake": 1.25, "grip": 1.2, "turn": 16.0,
+			"power": 0.65, "jump": 1.15, "stamina": 1.7,
 			"arm": 18.0, "aoe": false, "ability": "jet", "cooldown": 3.0},
 }
 
@@ -64,6 +71,9 @@ var ability_cooldown := 7.0
 var size := 1.0
 var speed_mult := 1.0
 var accel_mult := 1.0
+var brake_mult := 1.0
+var grip_mult := 1.0
+var turn_rate := 14.0
 var sprint_mult := 1.0             # extra on top of speed_mult when sprinting (the light's legs)
 var stamina_mult := 1.0            # how long a full tank of sprint lasts, x STAMINA_DRAIN's (the light's lungs)
 var arm := 23.0                    # fastest throw, m/s: how far you can throw (the medium's arm)
@@ -104,6 +114,7 @@ var ability_cd := 0.0              # seconds until the ability can be used again
 var ability_t := 0.0               # seconds the ability's effect has left (boost; slam/jet flash for the view)
 var jet_used := false              # hopper: the jet is spent until the next landing
 var shoot_was := false             # shoot was held last tick (a person's throw goes on the press)
+var rim_t := 0.0                  # sliding round the hole's rim: grip doesn't cancel it
 var call_t := 0.0                 # a person calling for the ball: teammates pass to them while this runs
 var boost_dir := Vector3.ZERO      # a person's boost keeps going this way while the stick is let go
 
@@ -114,6 +125,9 @@ func set_role(r: String) -> void:
 	size = d.size
 	speed_mult = d.speed
 	accel_mult = d.accel
+	brake_mult = d.brake
+	grip_mult = d.grip
+	turn_rate = d.turn
 	sprint_mult = d.sprint
 	stamina_mult = d.stamina
 	arm = d.arm
@@ -182,6 +196,12 @@ func can_grab() -> bool:
 
 func boosting() -> bool:
 	return ability == "boost" and ability_t > 0.0
+
+
+## How far this robot slides before it stops if it lets go now.
+func stop_dist() -> float:
+	var v := Vector2(vx, vs).length()
+	return v * v / (2.0 * BRAKE * brake_mult)
 
 
 func top_speed() -> float:
@@ -293,6 +313,7 @@ func _leave_ground() -> void:
 func tick(dt: float) -> void:
 	tackle_cd = maxf(tackle_cd - dt, 0.0)
 	call_t = maxf(call_t - dt, 0.0)
+	rim_t = maxf(rim_t - dt, 0.0)
 	grab_cd = maxf(grab_cd - dt, 0.0)
 	shield = maxf(shield - dt, 0.0)
 	stagger = maxf(stagger - dt, 0.0)
@@ -364,11 +385,21 @@ func _move_ground(dt: float) -> void:
 	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
 	if ctl > 0.0 and want.length_squared() > 0.01:
-		var target := Vector2(want.x, want.z) * top_speed()
-		v2 = v2.move_toward(target, ACCEL * accel_mult * ctl * (1.6 if boosting() else 1.0) * dt)
-		_turn_to(_face(want), 14.0, dt)
+		# Speed along the way you want to go builds at ACCEL (or drops at BRAKE if you're going faster than you want,
+		# or backwards); speed across it bleeds off at GRIP. Heavier robots have less of all three: they carry on.
+		var boost := 1.6 if boosting() else 1.0
+		var dir := Vector2(want.x, want.z).normalized()
+		var target := minf(Vector2(want.x, want.z).length(), 1.0) * top_speed()
+		var par := v2.dot(dir)
+		var perp := v2 - dir * par
+		var rate := ACCEL * accel_mult * boost if par >= 0.0 and par < target else BRAKE * brake_mult
+		par = move_toward(par, target, rate * ctl * dt)
+		if rim_t <= 0.0:
+			perp = perp.move_toward(Vector2.ZERO, GRIP * grip_mult * boost * ctl * dt)
+		v2 = dir * par + perp
+		_turn_to(_face(want), turn_rate * boost, dt)
 	else:
-		var brake := BRAKE
+		var brake := BRAKE * brake_mult
 		match state:
 			State.TACKLE, State.JUKE:
 				brake = 3.0
@@ -426,14 +457,19 @@ func _keep_out_of_hole(sg: float) -> void:
 	off = off.normalized() * need
 	x = c.x + off.x
 	s = Arena.s_at_z(c.z + off.y)
-	# Lose the speed into the hole, keep the speed along its edge.
+	# The speed into the hole turns along its edge, so a robot pushing at it slides round the rim (and grip doesn't
+	# fight that slide for a moment).
 	var radial := off.normalized()
 	var v2 := Vector2(vx, vs)
 	var into := v2.dot(radial)
 	if into < 0.0:
-		v2 -= radial * into
+		var tangent := Vector2(-radial.y, radial.x)
+		if tangent.x * off.x < 0.0:
+			tangent = -tangent
+		v2 += -radial * into + tangent * -into * 0.8
 		vx = v2.x
 		vs = v2.y
+		rim_t = 0.15
 
 
 func _move_air(dt: float) -> void:
