@@ -16,9 +16,10 @@ const POINTS_DUNK := 3
 const PASS_SPEED := 19.0
 const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
+const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 const TACKLE_AOE_R := 2.6      # a heavy's tackle goes off as soon as anyone is this close, and hits everyone this close
 const AOE_SHARE := 0.65        # ...each at least this share of his speed, whichever way they stand
-const TACKLE_REACH := 0.35     # on top of both bodies' radii
+const TACKLE_REACH := 0.5     # on top of both bodies' radii
 const GRAB_REACH := 0.95       # from the body's axis
 const DUNK_REACH := 3.2        # horizontal distance to the hole a dunk can start from
 const SLAM_R := 4.0            # crusher's ground pound reach: bumps everyone in it
@@ -97,16 +98,19 @@ func kickoff() -> void:
 	ball.pass_target = null
 	ball.shot_team = -1
 	if restart_team >= 0:
-		# The team that let one in restarts with the ball, from the front of its half.
+		# The team that let one in restarts with the ball, from the front of its half: a person on that team if
+		# there is one (they should get to play with it), else whoever stands at the front spot.
+		var restarter: Athlete = null
 		for a in athletes:
-			if a.team == restart_team:
-				for o in athletes:
-					o.has_ball = false
-				ball.holder = a
-				a.has_ball = true
-				ball.pos = a.hand()
-				ball.prev_pos = ball.pos
-				break
+			if a.team == restart_team and (restarter == null or (a.human and not restarter.human)):
+				restarter = a
+		if restarter != null:
+			for o in athletes:
+				o.has_ball = false
+			ball.holder = restarter
+			restarter.has_ball = true
+			ball.pos = restarter.hand()
+			ball.prev_pos = ball.pos
 	phase = Phase.KICKOFF
 	phase_t = KICKOFF_TIME
 	_event({"type": "kickoff", "team": restart_team})
@@ -217,6 +221,10 @@ func _actions(dt: float) -> void:
 			continue
 		if not a.has_ball or not ball_live:
 			a.charge = -1.0
+			# A person pressing throw without the ball calls for it: a teammate carrying it passes if they can.
+			if shoot_press and aiming(a) and ball_live and not a.has_ball:
+				a.call_t = CALL_TIME
+				_event({"type": "call", "who": a.id})
 			continue
 		if it.pass_ball:
 			pass_ball(a)

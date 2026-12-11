@@ -196,6 +196,19 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 					it.tackle = true
 					it.move = sidestep
 					return
+	# A person on my team calling for it: give it to them if the lane is open enough and they're in reach.
+	if think:
+		for t in _mates():
+			if t.call_t > 0.0 and not t.is_down():
+				var dist := _flat(t.pos - me.pos).length()
+				var lane := 99.0
+				for o in opps:
+					lane = minf(lane, _seg_dist(o.pos, me.pos, t.pos))
+				if dist > 2.5 and dist < _pass_range() and lane > 1.2:
+					it.pass_dir = _flat(t.pos - me.pos)
+					it.pass_ball = true
+					t.call_t = 0.0
+					return
 	var lane_clear := true
 	for o in opps:
 		if _seg_dist(o.pos, me.pos, Vector3(0, 0, hoop.z)) < 3.0 and (o.pos.z - me.pos.z) * side > -1.0:
@@ -261,6 +274,8 @@ func _open_mate(side: int) -> Athlete:
 		var marked := m.open_space(t)
 		var ahead := (t.pos.z - me.pos.z) * side
 		var sc := minf(marked, 8.0) * 0.6 + minf(lane, 5.0) * 0.4 + ahead * 0.12 - dist * 0.04
+		if t.human:
+			sc += 2.0   # people get the ball: it's their game
 		if sc > best_sc:
 			best_sc = sc
 			best = t
@@ -295,7 +310,7 @@ func _forward_mate(side: int) -> Athlete:
 		var in_range := their_hd < Match.arm_reach(t.arm, t.hand().y) * 0.85
 		if gain < 4.0 and not in_range:
 			continue
-		var sc := gain * 0.2 + (3.0 if in_range else 0.0) + minf(m.open_space(t), 8.0) * 0.3
+		var sc := gain * 0.2 + (3.0 if in_range else 0.0) + minf(m.open_space(t), 8.0) * 0.3 + (2.0 if t.human else 0.0)
 		if sc > best_sc:
 			best_sc = sc
 			best = t

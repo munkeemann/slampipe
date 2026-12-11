@@ -32,6 +32,7 @@ func _init() -> void:
 	_contact_speed_and_angle()
 	_class_speeds()
 	_class_contact()
+	_people_get_the_ball()
 	_pass_and_catch()
 	_interception()
 	_stuffed_dunk()
@@ -778,3 +779,37 @@ func _class_contact() -> void:
 	var hh := find(evs2, "hit")
 	ok(not hh.is_empty() and not hh.hard and v2.has_ball, "a standing heavy's tackle only bumps a medium (impact %.1f)"
 			% hh.get("impact", 0.0))
+
+
+## People get to play with the ball: calling for it (throw without the ball) gets a pass from a bot teammate, and
+## after the other team scores a person on the conceding team restarts with it. A tackle thrown off your running line
+## keeps most of your speed.
+func _people_get_the_ball() -> void:
+	var m := fresh()
+	var person := m.athletes[1]
+	person.human = true
+	var carrier := m.athletes[0]
+	carrier.spawn(0.0, -6.0, Vector3(0, 0, 1))
+	person.spawn(6.0, 2.0, Vector3(0, 0, 1))
+	give(m, carrier)
+	var bot := Bot.new(carrier, m, 0.6, 3)
+	var evs := run(m, 2.5, func(i):
+		bot.update(DT)
+		person.intent.aim = Vector3(0, 0, 1)
+		person.intent.aim_from = person.center()
+		person.intent.shoot = i == 2)
+	ok(not find(evs, "call").is_empty(), "throw without the ball calls for it")
+	ok(person.has_ball, "a bot teammate answers the call with a pass (person has it: %s)" % person.has_ball)
+	# Restart after a goal against a team with a person on it: the person has the ball.
+	var m2 := fresh()
+	m2.athletes[4].human = true
+	m2.restart_team = 1
+	m2.kickoff()
+	ok(m2.athletes[4].has_ball and m2.ball.holder == m2.athletes[4], "after conceding, the person restarts with the ball")
+	# A tackle thrown 50 degrees off a sprint keeps most of the run-up.
+	var a := fresh().athletes[1]
+	a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	a.vel = Vector3(0, 0, Athlete.SPRINT_SPEED)
+	var off := Vector3(sin(deg_to_rad(50.0)), 0, cos(deg_to_rad(50.0)))
+	ok(a.lunge_speed(off) > Athlete.SPRINT_SPEED * 0.8, "a tackle 50 degrees off a sprint still lunges hard (%.1f m/s)"
+			% a.lunge_speed(off))

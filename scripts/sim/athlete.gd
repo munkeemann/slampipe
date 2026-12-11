@@ -104,6 +104,7 @@ var ability_cd := 0.0              # seconds until the ability can be used again
 var ability_t := 0.0               # seconds the ability's effect has left (boost; slam/jet flash for the view)
 var jet_used := false              # hopper: the jet is spent until the next landing
 var shoot_was := false             # shoot was held last tick (a person's throw goes on the press)
+var call_t := 0.0                 # a person calling for the ball: teammates pass to them while this runs
 var boost_dir := Vector3.ZERO      # a person's boost keeps going this way while the stick is let go
 
 
@@ -218,9 +219,15 @@ func start_tackle(dir: Vector3) -> void:
 		vel.y = maxf(vel.y, 1.5)
 
 
-## How fast a tackle thrown this way would lunge: the run-up carried that way plus a kick.
+## How fast a tackle thrown this way would lunge: the run-up plus a kick. The lunge swings your speed round to the
+## way you throw it, keeping all of it straight ahead and still 60% of it thrown square to your running (so a tackle
+## aimed a little off your line still lands hard); thrown back the way you came it starts from nothing.
 func lunge_speed(dir: Vector3) -> float:
-	var run := maxf(Vector3(vel.x, 0, vel.z).dot(dir), 0.0)
+	var flat := Vector3(vel.x, 0, vel.z)
+	var run := 0.0
+	if flat.length() > 0.01:
+		var c := flat.normalized().dot(dir)
+		run = flat.length() * (0.6 + 0.4 * c) if c > 0.0 else flat.length() * 0.6 * (1.0 + c)
 	if grounded:
 		return clampf(run + TACKLE_LUNGE, TACKLE_MIN, TACKLE_SPEED)
 	return clampf(run + TACKLE_LUNGE * 0.6, TACKLE_MIN * 0.8, TACKLE_AIR_SPEED)
@@ -285,6 +292,7 @@ func _leave_ground() -> void:
 
 func tick(dt: float) -> void:
 	tackle_cd = maxf(tackle_cd - dt, 0.0)
+	call_t = maxf(call_t - dt, 0.0)
 	grab_cd = maxf(grab_cd - dt, 0.0)
 	shield = maxf(shield - dt, 0.0)
 	stagger = maxf(stagger - dt, 0.0)
