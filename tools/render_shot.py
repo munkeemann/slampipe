@@ -1,0 +1,92 @@
+"""Renders a scene exported by tools/scene_shot.gd from its camera, in background Blender (no window).
+
+blender -b --factory-startup --python tools/render_shot.py -- <scene.glb> <scene.json> <out.png>
+
+Rebuilds the game's lights from the json (sun, floodlight spots, little omnis) and a dark night sky. Emissive
+materials come through glTF. Not reproduced: glow/bloom, decals (the ball's shadow), labels, particles.
+"""
+import bpy, json, math, sys
+from mathutils import Vector
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+glb, info_path, out = argv
+info = json.load(open(info_path))
+for o in list(bpy.data.objects):
+    bpy.data.objects.remove(o, do_unlink=True)
+bpy.ops.import_scene.gltf(filepath=glb)
+
+
+def conv(v):
+    """glTF y-up (x, y, z) -> Blender (x, -z, y)."""
+    return Vector((v[0], -v[2], v[1]))
+
+
+def lin(c):
+    return tuple(x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c[:3])
+
+
+for o in list(bpy.data.objects):
+    if o.type in ("CAMERA", "LIGHT"):
+        bpy.data.objects.remove(o, do_unlink=True)
+scene = bpy.context.scene
+cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
+scene.collection.objects.link(cam)
+cam.location = conv(info["cam_pos"])
+cam.rotation_euler = (conv(info["cam_look"]) - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.data.sensor_fit = "VERTICAL"
+cam.data.angle = info["fov"] * math.pi / 180.0
+cam.data.clip_end = 500
+scene.camera = cam
+
+for L in info["lights"]:
+    kind = L["type"]
+    if kind == "sun":
+        lt = bpy.data.lights.new("sun", "SUN")
+        lt.energy = math.pi * L["energy"] * 0.9
+        lt.angle = math.radians(2.0)
+        ob = bpy.data.objects.new("sun", lt)
+        ob.rotation_euler = conv(L["dir"]).to_track_quat("-Z", "Y").to_euler()
+    elif kind == "spot":
+        lt = bpy.data.lights.new("spot", "SPOT")
+        lt.energy = L["energy"] * 2500.0
+        lt.spot_size = math.radians(L["angle"] * 2.0)
+        lt.spot_blend = 0.4
+        ob = bpy.data.objects.new("spot", lt)
+        ob.location = conv(L["pos"])
+        ob.rotation_euler = conv(L["dir"]).to_track_quat("-Z", "Y").to_euler()
+    else:
+        lt = bpy.data.lights.new("omni", "POINT")
+        r = max(float(L["range"]), 0.5)
+        lt.energy = L["energy"] * 40.0 * r
+        try:
+            lt.use_custom_distance = True
+            lt.cutoff_distance = r * 1.5
+        except AttributeError:
+            pass
+        ob = bpy.data.objects.new("omni", lt)
+        ob.location = conv(L["pos"])
+    lt.color = lin(L["color"])
+    scene.collection.objects.link(ob)
+
+# Night sky and a little fill, like the game's ambient light.
+w = bpy.data.worlds.new("night")
+w.use_nodes = True
+bg = next(n for n in w.node_tree.nodes if n.type == "BACKGROUND")
+bg.inputs[0].default_value = (0.02, 0.025, 0.05, 1.0)
+bg.inputs[1].default_value = 3.0
+scene.world = w
+
+engines = [e.identifier for e in bpy.types.RenderSettings.bl_rna.properties["engine"].enum_items]
+scene.render.engine = "BLENDER_EEVEE_NEXT" if "BLENDER_EEVEE_NEXT" in engines else ("BLENDER_EEVEE" if "BLENDER_EEVEE" in engines else engines[0])
+scene.render.resolution_x = 1600
+scene.render.resolution_y = 900
+try:
+    scene.view_settings.view_transform = "AgX"
+except TypeError:
+    scene.view_settings.view_transform = "Filmic"
+for attr, val in (("taa_render_samples", 32), ("use_bloom", True), ("use_gtao", True)):
+    if hasattr(scene.eevee, attr):
+        setattr(scene.eevee, attr, val)
+scene.render.filepath = out
+bpy.ops.render.render(write_still=True)
+print("RENDERED", out)
