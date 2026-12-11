@@ -297,7 +297,7 @@ func _check_states() -> void:
 		var down_c := Color.BLACK
 		var steps := 60
 		for k in steps + 1:
-			a.charge = k * (Athlete.FAKE_TIME * 0.98 / steps)
+			a.charge = k * (a.fake_time() * 0.98 / steps)
 			_frames(a, v, 1, true)
 			var d := v.debug_info()
 			fills.append(d.meter_fill)

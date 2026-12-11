@@ -659,7 +659,7 @@ static func reach_of(arm: float, size: float) -> float:
 ## hole carries Match.INHERIT of its speed into the ball and reaches further; the arc shows that): it has to get the
 ## ball's centre just above the rim by the middle of the hole, and can land up to ~0.8 m past the middle. Checked against
 ## people's real throws (camera and all, scripts/view/player_cam.gd) in tools/view_check.gd: the medium scores from
-## about 27 m, the heavy 16 m, the light 15 m.
+## about 27 m, the light 19 m, the heavy 16 m.
 static func shot_reach(arm: float, from_y: float) -> float:
 	var g := Ball.GRAVITY
 	var v2 := arm * arm

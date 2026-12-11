@@ -106,14 +106,14 @@ const JET_FORWARD := 4.0
 ## defence / offence: the melee button's move without / with the ball (see the top).
 const ROLES := {
 	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.5, "brake": 0.42, "grip": 0.45, "turn": 8.0,
-			"power": 1.6, "jump": 0.9, "stamina": 1.0,
+			"power": 1.6, "jump": 0.9, "stamina": 1.0, "anchor": true,
 			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0, "defence": "tackle", "offence": "truck"},
 	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.8, "brake": 0.75, "grip": 0.75, "turn": 12.0,
 			"power": 1.0, "jump": 1.15, "stamina": 1.0,
 			"arm": 23.0, "aoe": false, "ability": "jet", "cooldown": 3.0, "defence": "shoulder", "offence": "dash"},
 	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.15, "brake": 1.25, "grip": 1.2, "turn": 16.0,
-			"power": 0.65, "jump": 1.0, "stamina": 1.7,
-			"arm": 18.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "swipe", "offence": "spin"},
+			"power": 0.65, "jump": 1.0, "stamina": 1.7, "release": 0.55, "pass": 1.3,
+			"arm": 20.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "swipe", "offence": "spin"},
 }
 
 var id := 0
@@ -132,6 +132,9 @@ var sprint_mult := 1.0             # extra on top of speed_mult when sprinting (
 var stamina_mult := 1.0            # how long a full tank of sprint lasts, x STAMINA_DRAIN's (the light's lungs)
 var arm := 23.0                    # fastest throw, m/s: how far you can throw (the medium's arm)
 var aoe_tackle := false            # tackles hit everyone round you at once (the heavy's shoulders)
+var anchor := false                # owns the paint (the heavy): see Match.anchored
+var power_time := POWER_TIME       # a person's throw reaches full power in this long (the light's quick release)
+var pass_pace := 1.0               # passes fly this much faster (the light's quick passes: flatter, sooner there)
 var defence := "shoulder"          # the melee move without the ball: tackle / shoulder / swipe
 var offence := "dash"              # and with it: truck / dash / spin
 var power := 1.0
@@ -194,6 +197,9 @@ func set_role(r: String) -> void:
 	stamina_mult = d.stamina
 	arm = d.arm
 	aoe_tackle = d.aoe
+	anchor = d.get("anchor", false)
+	power_time = d.get("release", POWER_TIME)
+	pass_pace = d.get("pass", 1.0)
 	defence = d.defence
 	offence = d.offence
 	power = d.power
@@ -285,6 +291,11 @@ func ball_point() -> Vector3:
 		var k := clampf(charge / WIND_TIME, 0.0, 1.0)
 		return hand().lerp(throw_point(), k * k * (3.0 - 2.0 * k))
 	return hand()
+
+
+## Held this long a person's wind-up runs back down to nothing and is called off: a fake.
+func fake_time() -> float:
+	return 2.0 * power_time
 
 
 func is_down() -> bool:
