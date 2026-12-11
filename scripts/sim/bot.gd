@@ -1,0 +1,327 @@
+class_name Bot
+extends RefCounted
+## A computer player: fills an empty slot and plays the matches the tools run headless. Writes me.intent each tick.
+##
+## Carrier: run at the ring and dunk if the lane is clear, throw if open within range, pass under pressure,
+## juke incoming tackles. Teammates of the carrier get open ahead and flatten anyone closing on the carrier.
+## Defending: the nearest chases and tackles at an angle, one marks the most dangerous receiver, one guards the
+## ramp and jumps to stuff dunks. Loose ball: the nearest two go for where it will come down.
+
+var me: Athlete
+var m: Match
+var skill := 0.6               # 0..1: reaction time, timing of throws, judgement
+var rng := RandomNumberGenerator.new()
+var think_t := 0.0
+var release_at := 0.8          # charge level this bot lets go of a throw at
+var going_for_dunk := false
+var side_pref := 1.0
+
+
+func _init(athlete: Athlete, match_ref: Match, skill_level: float = 0.6, seed_value: int = 0) -> void:
+	me = athlete
+	m = match_ref
+	skill = skill_level
+	rng.seed = seed_value * 7919 + athlete.id * 131 + 17
+	side_pref = 1.0 if athlete.id % 2 == 0 else -1.0
+
+
+func update(dt: float) -> void:
+	var it := me.intent
+	var keep_shoot := it.shoot
+	it.clear()
+	if m.phase == Match.Phase.KICKOFF or m.phase == Match.Phase.OVER:
+		return
+	if me.is_down() or me.state == Athlete.State.DUNK:
+		return
+	think_t -= dt
+	var think := think_t <= 0.0
+	if think:
+		think_t = lerpf(0.3, 0.1, skill) + rng.randf_range(0.0, 0.08)
+	var side := Match.attack_side(me.team)
+	if m.phase == Match.Phase.GOAL:
+		_go(Vector3(me.pos.x * 0.5, 0, -side * 8.0), false)
+		return
+	var holder := m.ball.holder
+	if me.has_ball:
+		_carry(side, think, keep_shoot)
+	elif holder != null and holder.team == me.team:
+		_support(side, holder, think)
+	elif holder != null:
+		_defend(side, holder, think)
+	else:
+		_loose(side, think)
+
+
+# --- helpers ---
+
+func _flat(v: Vector3) -> Vector3:
+	return Vector3(v.x, 0, v.z)
+
+
+## Steer for a point on the pitch (it may be up a ramp). Sprints when asked and far enough.
+func _go(target: Vector3, sprint: bool, slow_r: float = 1.2) -> void:
+	var to := _flat(target - me.pos)
+	var d := to.length()
+	if d < 0.25:
+		return
+	me.intent.move = to / d * clampf(d / slow_r, 0.0, 1.0)
+	me.intent.sprint = sprint and d > 3.0 and me.stamina > 0.25
+
+
+func _opponents() -> Array[Athlete]:
+	var out: Array[Athlete] = []
+	for o in m.athletes:
+		if o.team != me.team and not o.is_down():
+			out.append(o)
+	return out
+
+
+func _mates() -> Array[Athlete]:
+	var out: Array[Athlete] = []
+	for o in m.athletes:
+		if o.team == me.team and o != me and not o.is_down():
+			out.append(o)
+	return out
+
+
+func _nearest(list: Array[Athlete], p: Vector3) -> Athlete:
+	var best: Athlete = null
+	var bd := INF
+	for o in list:
+		var d := _flat(o.pos - p).length()
+		if d < bd:
+			bd = d
+			best = o
+	return best
+
+
+static func _seg_dist(p: Vector3, a: Vector3, b: Vector3) -> float:
+	var ab := Vector3(b.x - a.x, 0, b.z - a.z)
+	var ap := Vector3(p.x - a.x, 0, p.z - a.z)
+	var t := clampf(ap.dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
+	return (ap - ab * t).length()
+
+
+func _on_ramp(side: int) -> bool:
+	return me.pos.z * side > Arena.HALF_LEN - 0.2
+
+
+## Clamp a spot to the flat pitch, inside the side glass.
+func _on_pitch(p: Vector3, margin: float = 1.0) -> Vector3:
+	return Vector3(clampf(p.x, -Arena.HALF_WID + margin, Arena.HALF_WID - margin), 0,
+			clampf(p.z, -Arena.HALF_LEN + margin, Arena.HALF_LEN - margin))
+
+
+func _try_tackle(target: Athlete, think: bool) -> bool:
+	if me.tackle_cd > 0.0 or not target.can_be_hit():
+		return false
+	var lead := target.center() + target.vel * 0.12 - me.center()
+	var d := lead.length()
+	var reach := me.radius() + target.radius() + Match.TACKLE_REACH + Athlete.TACKLE_SPEED * Athlete.TACKLE_TIME * 0.55
+	if not me.grounded:
+		reach = me.radius() + target.radius() + Match.TACKLE_REACH + 1.6
+	if d > reach or not think:
+		return false
+	var dir := _flat(lead).normalized()
+	var closing := Athlete.TACKLE_SPEED - target.vel.dot(dir)
+	# Skilled bots don't throw a tackle that will only bounce off a fleeing runner (unless it's very close).
+	if closing * me.power / target.power < Match.HARD_HIT and d > 1.6 and rng.randf() < skill:
+		return false
+	me.intent.move = dir
+	me.intent.tackle = true
+	return true
+
+
+# --- with the ball ---
+
+func _carry(side: int, think: bool, keep_shoot: bool) -> void:
+	var it := me.intent
+	var hoop := Arena.hoop_center(side)
+	var to_hoop := _flat(hoop - me.pos)
+	var hd := to_hoop.length()
+	var opps := _opponents()
+	var threat := _nearest(opps, me.pos)
+	var threat_d := _flat(threat.pos - me.pos).length() if threat != null else 99.0
+	# In the air off the lip: dunk.
+	if not me.grounded:
+		it.move = _flat(hoop - me.pos).normalized() * 0.5
+		if m.can_dunk(me):
+			it.shoot = true
+		elif keep_shoot and me.charge >= 0.0:
+			it.shoot = me.charge < release_at
+		return
+	# Mid-throw: let go at the chosen moment, or early if someone is about to hit.
+	if me.charge >= 0.0:
+		it.shoot = me.charge < release_at and threat_d > 1.8
+		_go(hoop, false)
+		return
+	# Juke a tackle that is coming.
+	if think and me.tackle_cd <= 0.0:
+		for o in opps:
+			if o.state == Athlete.State.TACKLE:
+				var rel := me.center() - o.center()
+				if rel.length() < 3.2 and o.vel.dot(rel.normalized()) > 4.0 and rng.randf() < 0.3 + 0.6 * skill:
+					var sidestep := Vector3(-rel.z, 0, rel.x).normalized() * side_pref
+					it.tackle = true
+					it.move = sidestep
+					return
+	var lane_clear := true
+	for o in opps:
+		if _seg_dist(o.pos, me.pos, Vector3(0, 0, hoop.z)) < 3.0 and (o.pos.z - me.pos.z) * side > -1.0:
+			lane_clear = false
+	if think:
+		if _on_ramp(side):
+			going_for_dunk = true
+		elif hd < 20.0 and lane_clear:
+			going_for_dunk = rng.randf() < 0.75
+		elif not lane_clear and not _on_ramp(side):
+			going_for_dunk = false
+	if think and not going_for_dunk:
+		var max_range := lerpf(14.0, 24.0, skill)
+		var spread := m.shot_spread(me, 1.0)
+		if hd > 5.0 and hd < max_range and threat_d > 3.0 and spread < 0.75 + 0.3 * (1.0 - skill) \
+				and absf(me.pos.z) < Arena.HALF_LEN:
+			it.shoot = true
+			release_at = clampf(0.82 + rng.randfn(0.0, 0.16 * (1.0 - skill) + 0.03), 0.3, 1.3)
+			return
+	if think and threat_d < 4.0 + 2.0 * skill:
+		var mate := _open_mate(side)
+		if mate != null and rng.randf() < 0.45 + 0.5 * skill:
+			it.pass_dir = _flat(mate.pos - me.pos)
+			it.pass_ball = true
+			return
+	# Run: at the ramp under the ring when going for a dunk, otherwise towards the ring, around defenders.
+	var goal := Vector3(0, 0, side * (Arena.end_z() + 2.0)) if going_for_dunk else Vector3(hoop.x, 0, side * (Arena.HALF_LEN - 6.0))
+	var dir := _flat(goal - me.pos).normalized()
+	if not _on_ramp(side):
+		for o in opps:
+			var away := _flat(me.pos - o.pos)
+			var d := away.length()
+			if d < 5.0 and d > 0.01 and (o.pos.z - me.pos.z) * side > -1.5:
+				dir += away / d * (5.0 - d) / 5.0 * 1.3
+	it.move = dir.normalized()
+	it.sprint = me.stamina > 0.2 or going_for_dunk
+
+
+func _open_mate(side: int) -> Athlete:
+	var best: Athlete = null
+	var best_sc := 0.5
+	var opps := _opponents()
+	for t in _mates():
+		var dist := _flat(t.pos - me.pos).length()
+		if dist < 4.0 or dist > 26.0:
+			continue
+		var lane := 99.0
+		for o in opps:
+			lane = minf(lane, _seg_dist(o.pos, me.pos, t.pos))
+		if lane < 1.8:
+			continue
+		var marked := m.open_space(t)
+		var ahead := (t.pos.z - me.pos.z) * side
+		var sc := minf(marked, 8.0) * 0.6 + minf(lane, 5.0) * 0.4 + ahead * 0.12 - dist * 0.04
+		if sc > best_sc:
+			best_sc = sc
+			best = t
+	return best
+
+
+# --- teammate has it ---
+
+func _support(side: int, carrier: Athlete, think: bool) -> void:
+	# Flatten whoever is closing in on the carrier.
+	for o in _opponents():
+		var to_carrier := _flat(carrier.pos - o.pos).length()
+		var to_me := _flat(o.pos - me.pos).length()
+		if to_carrier < 4.5 and to_me < 6.0 and to_me < to_carrier + 2.0:
+			if _try_tackle(o, think and rng.randf() < 0.5):
+				return
+			_go(o.pos + o.vel * 0.3, true)
+			return
+	var mates := _mates()
+	var idx := 0
+	for t in mates:
+		if t != carrier and t.id < me.id:
+			idx += 1
+	var lateral := (-1.0 if idx == 0 else 1.0) * 7.0
+	if absf(carrier.pos.x) > 5.0:
+		lateral = -signf(carrier.pos.x) * (5.0 + idx * 5.0)
+	var spot := carrier.pos + Vector3(lateral, 0, side * (6.0 + idx * 3.0))
+	spot = _on_pitch(spot, 1.5)
+	_go(spot, _flat(spot - me.pos).length() > 6.0)
+
+
+# --- they have it ---
+
+func _defend(side: int, carrier: Athlete, think: bool) -> void:
+	var mine := _mates()
+	mine.append(me)
+	mine.sort_custom(func(a, b): return _flat(a.pos - carrier.pos).length() < _flat(b.pos - carrier.pos).length())
+	var rank := mine.find(me)
+	var own := -side
+	var ramp_base := Vector3(clampf(carrier.pos.x * 0.4, -4.0, 4.0), 0, own * (Arena.HALF_LEN - 1.5))
+	var carrier_near_ramp := carrier.pos.z * own > Arena.HALF_LEN - 9.0
+	if rank == 0 or (carrier_near_ramp and rank <= 1):
+		# Chase and hit. Aim a little ahead to come at it from the side.
+		if _try_tackle(carrier, think):
+			return
+		if not carrier.grounded and me.grounded and _flat(carrier.pos - me.pos).length() < 4.0 and carrier.pos.y > me.pos.y + 1.0:
+			me.intent.jump = think
+		var lead_t := clampf(_flat(carrier.pos - me.pos).length() / 14.0, 0.0, 0.6)
+		_go(carrier.pos + _flat(carrier.vel) * lead_t, true, 0.5)
+		return
+	if rank == 1 and not carrier_near_ramp:
+		# Mark the receiver nearest our ring, staying between them and the carrier.
+		var danger: Athlete = null
+		var dz := INF
+		for o in _opponents():
+			if o == carrier:
+				continue
+			var zz := absf(o.pos.z - own * Arena.end_z())
+			if zz < dz:
+				dz = zz
+				danger = o
+		if danger != null:
+			if _flat(danger.pos - me.pos).length() < 3.0 and _try_tackle(danger, think and rng.randf() < 0.25):
+				return
+			_go(_on_pitch(danger.pos.lerp(carrier.pos, 0.3)), true)
+			return
+	# Guard the ramp under our ring.
+	_go(ramp_base, _flat(ramp_base - me.pos).length() > 4.0)
+
+
+# --- loose ball ---
+
+## Where the ball can next be reached: the first point on its path at catching height, or where it rolls.
+func _ball_spot() -> Vector3:
+	var b := m.ball
+	var p := b.pos
+	var v := b.vel
+	if p.y < 2.2 and v.y <= 0.5:
+		return p + _flat(v) * 0.25
+	for i in 60:
+		var t := 0.03
+		v.y -= Ball.GRAVITY * t
+		p += v * t
+		if v.y < 0.0 and p.y < Arena.ground_y(p.z) + 1.8:
+			break
+	return p
+
+
+func _loose(side: int, think: bool) -> void:
+	var spot := _ball_spot()
+	var mine := _mates()
+	mine.append(me)
+	mine.sort_custom(func(a, b): return _flat(a.pos - spot).length() < _flat(b.pos - spot).length())
+	var rank := mine.find(me)
+	# Someone on the other team about to pick it up: hit them.
+	for o in _opponents():
+		if _flat(o.pos - spot).length() < 2.0 and _flat(o.pos - me.pos).length() < 4.0:
+			if _try_tackle(o, think and rng.randf() < 0.6):
+				return
+	if rank <= 1:
+		_go(spot, true, 0.4)
+		if m.ball.pos.y > 2.6 and m.ball.vel.y < 0.0 and _flat(m.ball.pos - me.pos).length() < 2.0 and me.grounded:
+			me.intent.jump = think
+		return
+	var own := -side
+	_go(Vector3(clampf(spot.x * 0.5, -6, 6), 0, own * (Arena.HALF_LEN - 4.0)), false)
