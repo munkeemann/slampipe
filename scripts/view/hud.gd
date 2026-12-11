@@ -12,7 +12,7 @@ const ROLE_TEXT := {
 	"hopper": "HOPPER  light: fastest, longest sprint, easy to knock down  -  JET: thrust in mid-air, once per jump",
 }
 const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
-THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk)      TACKLE  E / X or RB  (with the ball: juke)
+THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk; without the ball: call for it)      TACKLE  E / X or RB  (with the ball: juke)
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
 Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
 Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
