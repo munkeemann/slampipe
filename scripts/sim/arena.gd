@@ -5,13 +5,14 @@ extends RefCounted
 ## A flat pitch. At each end a curved ramp rises (steepening to 60 degrees) to a raised deck, and the goal is a
 ## horizontal hole cut into that deck a few metres past the lip, ringed by a raised rim. Run up the ramp fast and
 ## you launch off the lip, up and over the hole, and can slam the ball down into it; or throw it in from afar.
-## Glass along the sides and behind each deck.
+## Glass along the sides and behind each deck. The flat is 64 m long and 44 m wide (the whole thing, decks included,
+## about 89 m end to end): room to go round a defender and to switch play across with a pass.
 ##
 ## Anything riding the surface uses a surface coordinate s along the length: s = z on the flat, arc length up each
 ## ramp, then distance along the deck (all signed by end). x runs across the pitch. The lip is a kink: fast riders
 ## fly off it, slow ones carry on onto the deck, and walking off the deck's front edge drops you onto the ramp.
 
-const HALF_LEN := 26.0               # the flat runs z = -26..26
+const HALF_LEN := 32.0               # the flat runs z = -32..32
 const RAMP_R := 8.0                  # radius of the ramp's curve
 const RAMP_MAX := 1.0471975512       # 60 degrees: how steep the ramp is at the lip
 const RAMP_H := 4.0                  # RAMP_R * (1 - cos RAMP_MAX): deck height
@@ -19,7 +20,7 @@ const RAMP_RUN := 6.92820323         # RAMP_R * sin RAMP_MAX: the ramp's length 
 const LIP_Z := HALF_LEN + RAMP_RUN
 const DECK_LEN := 5.5
 const BACK_Z := LIP_Z + DECK_LEN      # glass behind the deck
-const HALF_WID := 15.5               # side glass at x = +-15.5
+const HALF_WID := 22.0               # side glass at x = +-22: the ramps and decks run the full width
 const GLASS_TOP := 15.0
 const CEILING := 26.0
 const U_LIP := HALF_LEN + RAMP_R * RAMP_MAX   # |s| at the lip
