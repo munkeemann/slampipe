@@ -89,6 +89,7 @@ var hit_someone := false
 var ability_cd := 0.0              # seconds until the ability can be used again
 var ability_t := 0.0               # seconds the ability's effect has left (boost; slam/jet flash for the view)
 var jet_used := false              # hopper: the jet is spent until the next landing
+var shoot_was := false             # shoot was held last tick (a person's throw goes on the press)
 var boost_dir := Vector3.ZERO      # a person's boost keeps going this way while the stick is let go
 
 

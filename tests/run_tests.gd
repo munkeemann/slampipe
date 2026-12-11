@@ -431,11 +431,20 @@ func aim_at(a: Athlete, at: Vector3) -> void:
 	a.intent.aim_from = cam
 
 
+## Where a flying ball's centre comes down through the hole's plane (or INF): run with this in the step callback.
+## A ball that lands on the deck never gets there, so its path is carried on from a ball's radius above.
+func track_plane(m: Match, box: Dictionary) -> void:
+	var b := m.ball
+	var top := Arena.HOLE_Y + Ball.RADIUS + 0.05
+	if b.holder == null and b.vel.y < 0.0 and b.prev_pos.y >= top and b.pos.y < top and box.at == Vector3.INF:
+		var t := (b.pos.y - Arena.HOLE_Y) / -b.vel.y
+		box.at = b.pos + Vector3(b.vel.x, 0, b.vel.z) * t
+
+
 func _aimed_shots() -> void:
 	var c := Arena.hole_center(1)
-	# Crosshair on the hole: the throw drops in.
+	# Crosshair dead on the hole: in. Shoot goes on the press, no charging.
 	var m := fresh()
-	m.shot_error_scale = 0.0
 	var a := m.athletes[2]
 	a.spawn(2.0, c.z - 14.0, Vector3(0, 0, 1))
 	give(m, a)
@@ -444,44 +453,65 @@ func _aimed_shots() -> void:
 	ok(info.get("hole", false) and info.get("on_target", false), "aiming at the hole reads as on target (%s)" % str(info))
 	var evs := run(m, 5.0, func(i):
 		aim_at(a, c)
-		a.intent.shoot = i < 48)
+		a.intent.shoot = i >= 1 and i < 3)
 	ok(find(evs, "goal").get("kind", "") == "throw", "a throw aimed at the hole drops in")
-	# Crosshair 2.5 m to the side: still a shot at the hole, but it misses.
-	var m2 := fresh()
-	m2.shot_error_scale = 0.0
-	var a2 := m2.athletes[2]
-	a2.spawn(2.0, c.z - 14.0, Vector3(0, 0, 1))
-	give(m2, a2)
-	var off := c + Vector3(2.5, 0, 0)
-	aim_at(a2, off)
-	var info2 := m2.aim_info(a2)
-	ok(info2.get("hole", false) and not info2.get("on_target", true), "aiming beside the hole is a shot, not on target")
-	var evs2 := run(m2, 5.0, func(i):
-		aim_at(a2, off)
-		a2.intent.shoot = i < 48)
-	ok(find(evs2, "goal").is_empty(), "a throw aimed 2.5 m wide misses")
-	# Crosshair on the floor far from the hole: a lob that lands there.
+	var sh := find(evs, "shot")
+	ok(not sh.is_empty() and sh.get("quality", 0.0) == 1.0, "a person's throw goes on the press")
+	# The crosshair's offset from the centre lands exactly that far off: 0.6 m right and 0.5 m long (above the centre).
+	for spec in [[Vector3(0.6, 0.0, 0.0), "right"], [Vector3(0.0, 0.5, 0.0), "above"], [Vector3(2.5, 0.0, 0.0), "wide"]]:
+		var mm := fresh()
+		var aa := mm.athletes[2]
+		aa.spawn(-3.0, c.z - 16.0, Vector3(0, 0, 1))
+		give(mm, aa)
+		var off: Vector3 = spec[0]
+		var box := {"at": Vector3.INF, "want": Vector3.ZERO}
+		var gl := run(mm, 4.0, func(i):
+			aim_at(aa, c + off)
+			if i == 1:
+				box.want = c + Match.aim_miss(aa.intent.aim_from, aa.intent.aim, c)
+			aa.intent.shoot = i == 1
+			track_plane(mm, box))
+		var landed: Vector3 = box.at
+		ok(Vector2(landed.x - box.want.x, landed.z - box.want.z).length() < 0.15,
+				"aimed %s of the hole, the ball comes down exactly there (%s vs %s)" % [spec[1], str(landed), str(box.want)])
+		var scored := not find(gl, "goal").is_empty()
+		if spec[1] == "wide":
+			ok(not scored, "a throw aimed 2.5 m wide misses")
+		else:
+			ok(scored, "a throw aimed %s but inside the hole still drops in" % spec[1])
+	# Crosshair on the floor far from the hole: a lob that comes down on that exact spot.
 	var m3 := fresh()
-	m3.shot_error_scale = 0.0
 	var a3 := m3.athletes[0]
 	a3.spawn(0.0, -6.0, Vector3(0, 0, 1))
 	give(m3, a3)
 	var spot := Vector3(7.0, 0.0, 6.0)
 	aim_at(a3, spot)
 	ok(not m3.aim_info(a3).get("hole", true), "aiming at the floor isn't a shot at the hole")
-	var land := {"at": Vector3.INF}
+	var land := {"at": Vector3.INF, "vy": 0.0}
 	run(m3, 3.0, func(i):
 		aim_at(a3, spot)
-		a3.intent.shoot = i < 48
+		a3.intent.shoot = i == 1
 		var b := m3.ball
-		if b.holder == null and b.vel.y < 0.0 and b.pos.y < Ball.RADIUS + 0.15 and land.at == Vector3.INF:
-			land.at = b.pos)
-	ok(Vector2(land.at.x - spot.x, land.at.z - spot.z).length() < 1.0,
+		if b.holder == null and land.vy < 0.0 and b.vel.y > 0.0 and land.at == Vector3.INF:
+			land.at = b.pos     # the first bounce
+		land.vy = b.vel.y)
+	ok(Vector2(land.at.x - spot.x, land.at.z - spot.z).length() < 0.4,
 			"a lob lands on the spot aimed at (%s vs %s)" % [str(land.at), str(spot)])
+	# Holding shoot while the ball arrives doesn't throw it straight back out.
+	var m4 := fresh()
+	var a4 := m4.athletes[0]
+	a4.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	aim_at(a4, Vector3(0, 1, 10))
+	run(m4, 0.2, func(i):
+		aim_at(a4, Vector3(0, 1, 10))
+		a4.intent.shoot = true
+		if i == 5:
+			give(m4, a4))
+	ok(a4.has_ball, "holding shoot while catching doesn't throw")
 
 
 func _aimed_passes() -> void:
-	# Two open teammates: the pass goes to the one the crosshair is on.
+	# Two open teammates: the pass goes to the one under the crosshair.
 	for pick in [1, 2]:
 		var m := fresh()
 		var a := m.athletes[0]
@@ -491,25 +521,39 @@ func _aimed_passes() -> void:
 		give(m, a)
 		var r := m.athletes[pick]
 		aim_at(a, r.center())
-		ok(m.aim_info(a).get("mate", -1) == pick, "the crosshair on teammate %d picks them" % pick)
+		ok(m.aim_info(a).get("mate", -1) == pick, "the crosshair on teammate %d hits them" % pick)
 		run(m, 2.0, func(i):
 			aim_at(a, r.center())
 			a.intent.pass_ball = i == 1)
 		ok(r.has_ball, "the pass goes to the teammate aimed at (%d)" % pick)
-	# Nobody near the crosshair: a pass into the space aimed at, arriving about chest high.
+	# Crosshair a couple of metres beside a teammate: the ball goes there, not to them.
 	var m2 := fresh()
 	var a2 := m2.athletes[0]
+	var r2 := m2.athletes[2]
 	a2.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	r2.spawn(0.0, 12.0, Vector3(0, 0, -1))
 	give(m2, a2)
-	var spot := Vector3(5.0, 0.0, 13.0)
-	aim_at(a2, spot)
-	ok(m2.aim_info(a2).get("mate", 0) == -1, "no teammate near the crosshair")
+	var beside := Vector3(2.5, 0.0, 12.0)
 	var near := {"d": INF}
 	run(m2, 2.0, func(i):
-		aim_at(a2, spot)
+		aim_at(a2, beside)
 		a2.intent.pass_ball = i == 1
-		near.d = minf(near.d, m2.ball.pos.distance_to(spot + Vector3(0, 1.1, 0))))
-	ok(near.d < 0.8, "a pass into space reaches the spot aimed at (%.2f m)" % near.d)
+		near.d = minf(near.d, m2.ball.pos.distance_to(beside + Vector3(0, Ball.RADIUS, 0))))
+	ok(not r2.has_ball and near.d < 0.5, "a pass aimed beside a teammate goes beside them (%.2f m)" % near.d)
+	# No leading: aiming at a runner's current spot puts the ball behind them.
+	var m3 := fresh()
+	var a3 := m3.athletes[0]
+	var r3 := m3.athletes[2]
+	a3.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	r3.spawn(-6.0, 14.0, Vector3(1, 0, 0))
+	give(m3, a3)
+	var aim_spot := r3.center()
+	run(m3, 2.0, func(i):
+		r3.intent.move = Vector3(1, 0, 0)
+		r3.intent.sprint = true
+		aim_at(a3, aim_spot)
+		a3.intent.pass_ball = i == 1)
+	ok(not r3.has_ball, "a pass isn't led for you: aimed where a sprinter was, it misses them")
 
 
 func _aimed_moves() -> void:
@@ -532,12 +576,12 @@ func _aimed_moves() -> void:
 		aim_at(d, d.pos + Vector3(10.0, 0.5, 0.0))
 		d.intent.ability = i == 0)
 	ok(d.pos.x - x0 > 5.0 and absf(d.pos.z + 8.0) < 1.0, "a boost goes where the person looks (moved %.1f m)" % (d.pos.x - x0))
-	# Winding up a throw turns the robot to the aim.
+	# A throw turns the robot to face it.
 	var m3 := fresh()
 	var s := m3.athletes[2]
 	s.spawn(0.0, 0.0, Vector3(0, 0, 1))
 	give(m3, s)
-	run(m3, 0.4, func(i):
+	run(m3, 0.1, func(i):
 		aim_at(s, Vector3(-10.0, 1.0, 0.0))
-		s.intent.shoot = true)
-	ok(s.facing.dot(Vector3(-1, 0, 0)) > 0.9, "winding up turns the robot toward the aim")
+		s.intent.pass_ball = i == 1)
+	ok(s.facing.dot(Vector3(-1, 0, 0)) > 0.9, "a pass turns the robot toward the aim")
