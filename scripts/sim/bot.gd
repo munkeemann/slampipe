@@ -4,7 +4,7 @@ extends RefCounted
 ##
 ## Carrier: run at the ramp and dunk if the lane is clear, throw if open within range, pass under pressure, and use
 ## the class's melee move on a defender close by: the heavy trucks through one in the way, the medium dashes past, the
-## light spins away from one at its ball (which puts the ball in the other hand). Abilities: dashers boost into dunk runs and chases, hoppers jet to reach the hole or
+## light spins away from one at its ball (which puts the ball in the other hand). Abilities: boosters (the light) boost into dunk runs and chases, jetters (the medium) jet to reach the hole or
 ## a flier, crushers slam when opponents crowd them. Teammates of the carrier get open ahead and flatten anyone closing on the carrier.
 ## Defending: the nearest chases and tackles at an angle (mediums and lights come at the carrier's ball side and go for
 ## the ball: a shoulder strips it, a swipe steals it), one marks the most dangerous receiver, one guards the ramp and
@@ -261,7 +261,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	var opps := _opponents()
 	var threat := _nearest(opps, me.pos)
 	var threat_d := _flat(threat.pos - me.pos).length() if threat != null else 99.0
-	# In the air off the lip: dunk (hoppers jet closer if short).
+	# In the air off the lip: dunk (the medium jets closer if short).
 	if not me.grounded:
 		it.move = _flat(hoop - me.pos).normalized() * 0.5
 		if m.can_dunk(me):

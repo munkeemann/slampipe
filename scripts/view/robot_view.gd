@@ -605,7 +605,7 @@ func _build_fx() -> void:
 		_shock.top_level = true
 		_shock.visible = false
 		add_child(_shock)
-	if role == "hopper":
+	if Athlete.ROLES.get(role, {}).get("ability", "") == "jet":
 		_puff = MeshInstance3D.new()
 		_puff_mat = _fx_mat(Color(1.0, 0.85, 0.6, 0.8))
 		_puff.mesh = _fx_mesh(_tor(0.7, 1.0), _puff_mat)
@@ -782,14 +782,14 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 		_want[LEAN] = 0.05
 	# Abilities (before the ball so carrying still wins the arms).
 	if a.ability_t > 0.0:
-		match role:
-			"dasher":
+		match a.ability:
+			"boost":
 				_want[LEAN] += 0.15
 				_want[ARM_L_P] = 0.8
 				_want[ARM_R_P] = 0.8
 				_want[ELB_L] = -0.4
 				_want[ELB_R] = -0.4
-			"hopper":
+			"jet":
 				_want[LEG_L] = 0.3
 				_want[LEG_R] = 0.3
 				_want[ARM_L_P] = 0.8
@@ -1215,13 +1215,13 @@ func _rand_unit() -> Vector3:
 # --- abilities and effects ---
 
 func _ability_fired(a: Athlete, p: Vector3) -> void:
-	match role:
-		"crusher":
+	match a.ability:
+		"slam":
 			_slam_t = 0.0
 			_shock_t = 0.0
 			_shock.visible = true
 			_shock.global_transform = Transform3D(_ground_basis(p.x, p.z), Arena.ground_point(p.x, p.z) + Vector3(0, 0.06, 0))
-		"hopper":
+		"jet":
 			_puff_t = 0.0
 			_puff.visible = true
 			var at := _flames[0].global_position if not _flames.is_empty() else p
@@ -1345,7 +1345,7 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 			_shock_mat.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, 1.0 - k)
 	# Heavy tackle shockwave.
 	_update_wave(dt)
-	# Hopper jet puff.
+	# The jet's puff (the medium's).
 	if _puff_t >= 0.0:
 		_puff_t += dt
 		var k := _puff_t / PUFF_TIME

@@ -373,14 +373,15 @@ func _check_states() -> void:
 				shock_max = maxf(shock_max, d.shock_radius)
 			puff_seen = puff_seen or d.puff_visible
 		var after := v.debug_info()
-		match role:
-			"crusher":
-				_report("crusher: slam shockwave ring grows to %.1f m and fades" % shock_max,
+		match a.ability:
+			"slam":
+				_report("%s: slam shockwave ring grows to %.1f m and fades" % [role, shock_max],
 						shock_seen and shock_max > 3.3 and not after.shock_visible)
-			"dasher":
-				_report("dasher: boost flames on while ability_t > 0, off after", flames and not after.flames)
-			"hopper":
-				_report("hopper: jet flame and burst ring show, then go", flames and puff_seen and not after.flames
+			"boost":
+				_report("%s: boost flames on while ability_t > 0, off after" % role, flames and not after.flames
+						and not puff_seen)
+			"jet":
+				_report("%s: jet flame and burst ring show, then go" % role, flames and puff_seen and not after.flames
 						and not after.puff_visible)
 		v.queue_free()
 
@@ -540,7 +541,7 @@ func _export(path: String) -> void:
 	var group := Node3D.new()
 	root.add_child(group)
 	var specs := [
-		["crusher", 0, -7.2, "idle"], ["dasher", 0, -4.3, "boost"], ["hopper", 0, -2.0, "jet"],
+		["crusher", 0, -7.2, "idle"], ["dasher", 0, -4.3, "jet"], ["hopper", 0, -2.0, "boost"],
 		["crusher", 1, 2.0, "carry"], ["dasher", 1, 4.5, "charge"], ["hopper", 1, 7.0, "run"],
 	]
 	var balls: Array[Vector3] = []

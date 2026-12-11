@@ -906,10 +906,10 @@ func _deck_dunk() -> void:
 
 
 func _abilities() -> void:
-	# Dasher boost: faster than a sprint for a moment, then on cooldown.
+	# The light's boost: faster than a sprint for a moment, then on cooldown.
 	var m := fresh()
-	var d := m.athletes[1]
-	ok(d.ability == "boost", "athlete 1 is a dasher with boost")
+	var d := m.athletes[2]
+	ok(d.ability == "boost", "athlete 2 is a hopper (the light) with boost")
 	d.spawn(0.0, -10.0, Vector3(0, 0, 1))
 	var box := {"top": 0.0}
 	run(m, 1.2, func(i):
@@ -919,23 +919,23 @@ func _abilities() -> void:
 		box.top = maxf(box.top, d.vel.length()))
 	ok(box.top > Athlete.SPRINT_SPEED * d.speed_mult + 2.0, "boost goes faster than a sprint (%.1f m/s)" % box.top)
 	ok(d.ability_cd > 0.0, "boost then cools down")
-	# Hopper jet: a second lift in the air, once per jump.
+	# The medium's jet: a second lift in the air, once per jump.
 	var m2 := fresh()
-	var h := m2.athletes[2]
-	ok(h.ability == "jet", "athlete 2 is a hopper with jet")
+	var h := m2.athletes[1]
+	ok(h.ability == "jet", "athlete 1 is a dasher (the medium) with jet")
 	h.spawn(0.0, 0.0, Vector3(0, 0, 1))
 	var hb := {"plain": 0.0, "jet": 0.0}
 	run(m2, 1.2, func(i):
 		h.intent.jump = i == 0
 		hb.plain = maxf(hb.plain, h.pos.y))
 	var m3 := fresh()
-	var h3 := m3.athletes[2]
+	var h3 := m3.athletes[1]
 	h3.spawn(0.0, 0.0, Vector3(0, 0, 1))
 	var evs3 := run(m3, 1.8, func(i):
 		h3.intent.jump = i == 0
 		h3.intent.ability = i == 15 or i == 30
 		hb.jet = maxf(hb.jet, h3.pos.y))
-	ok(hb.jet > hb.plain + 1.0, "the jet lifts a hopper higher (%.2f vs %.2f)" % [hb.jet, hb.plain])
+	ok(hb.jet > hb.plain + 1.0, "the jet lifts the medium higher (%.2f vs %.2f)" % [hb.jet, hb.plain])
 	ok(evs3.filter(func(e): return e.type == "ability").size() == 1, "the jet works once per jump")
 	# Crusher slam: blows apart opponents close by on the ground, not teammates or those far away.
 	var m4 := fresh()
@@ -1188,9 +1188,9 @@ func _aimed_moves() -> void:
 		t.intent.tackle = i == 0)
 	ok(t.state == Athlete.State.TACKLE and t.tackle_dir.dot(Vector3(1, 0, 0)) > 0.95,
 			"a tackle goes where the person aims (%s)" % str(t.tackle_dir))
-	# A boost with the stick let go launches where the person looks and keeps going.
+	# A boost (the light's) with the stick let go launches where the person looks and keeps going.
 	var m2 := fresh()
-	var d := m2.athletes[1]
+	var d := m2.athletes[2]
 	d.spawn(0.0, -8.0, Vector3(0, 0, 1))
 	var x0 := d.pos.x
 	run(m2, 0.6, func(i):
