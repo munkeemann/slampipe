@@ -2,7 +2,9 @@ extends SceneTree
 ## Headless check for RobotView (scripts/view/robot_view.gd): builds a robot for every athlete of a Match, knocks two
 ## of them down twice (by the side glass and on a ramp) and checks that the pieces scatter, stay inside the arena and
 ## above the ground, and all come back to their slots; then poses every state once, and plays the heavy's tackle
-## shockwave on the flat and on a ramp. Prints PASS/FAIL lines.
+## shockwave on the flat and on a ramp. Then the ball hand: carriers of every class in a real match run to the left and
+## the right of the court, and the ball the BallView draws must be in the hand the sim says, posed onto it, the other
+## arm free. Prints PASS/FAIL lines.
 ##   Godot_console.exe --headless --path . --script res://tools/robot_check.gd -- --check
 ##   ... -- --glb=C:/somewhere/robots.glb   also writes a lineup (3 orange, 3 teal, one mid-explosion) to render
 
@@ -44,6 +46,7 @@ func _main() -> void:
 	_check_knockdowns()
 	_check_states()
 	_check_shockwave()
+	_check_ball_hand()
 	if glb != "":
 		_export(glb)
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
@@ -318,13 +321,22 @@ func _check_states() -> void:
 				role, top, peak, steps, up_c.to_html(false), down_c.to_html(false)],
 				not zone and rise_fall and not up_c.is_equal_approx(down_c) and not v.debug_info().meter_visible)
 		a.has_ball = false
-		# Tackle, juke, dunk, stagger, air.
+		# Tackle, swipe, the moves with the ball (spin, dash, truck), dunk, stagger, air.
 		a.state = Athlete.State.TACKLE
 		a.vel = Vector3(0, 0, Athlete.TACKLE_SPEED)
 		_frames(a, v, 16, true)
-		a.state = Athlete.State.JUKE
-		a.vel = Vector3(Athlete.JUKE_SPEED, 0, 0)
-		_frames(a, v, 16, true)
+		a.state = Athlete.State.SWIPE
+		a.vel = Vector3(0, 0, 8.0)
+		_frames(a, v, 12, true)
+		a.has_ball = true
+		for st: int in [Athlete.State.SPIN, Athlete.State.DASH, Athlete.State.TRUCK]:
+			a.state = st
+			a.move_dir = Vector3(0, 0, 1)
+			a.vel = Vector3(0, 0, 9.0)
+			for k in 16:
+				a.timer = Athlete.SPIN_TIME * (1.0 - k / 16.0)
+				_frames(a, v, 1, true)
+		a.has_ball = false
 		a.state = Athlete.State.DUNK
 		a.grounded = false
 		a.has_ball = true
@@ -446,6 +458,82 @@ func _check_shockwave() -> void:
 	v.queue_free()
 
 
+# --- the ball hand ---
+
+## In a real match, one carrier of each class runs to the left of the court for 1.6 s, then to the right: the ball
+## crosses over (the sim's ball_side) and the drawn ball (BallView) must sit on that side of the robot, with that arm's
+## hand on it and the other arm well away.
+func _check_ball_hand() -> void:
+	for who in [0, 1, 2]:
+		var m := Match.new(3)
+		m.phase = Match.Phase.PLAY
+		for o in m.athletes:
+			o.spawn(-15.0 + o.id * 1.5, -Arena.HALF_LEN, Vector3(0, 0, 1))
+		var views: Array[RobotView] = []
+		for o in m.athletes:
+			var rv := RobotView.new()
+			root.add_child(rv)
+			rv.setup(o.role, o.team, "")
+			views.append(rv)
+		var bv := BallView.new()
+		root.add_child(bv)
+		var a := m.athletes[who]
+		var v := views[who]
+		a.spawn(0.0, -16.0, Vector3(0, 0, 1))
+		a.prev_pos = a.pos
+		m.give_ball(a)
+		var ok_frames := 0
+		var frames := 0
+		var worst := ""
+		var seen := {}
+		var max_hold := 0.0
+		var min_free := INF
+		# Orange attacks +z: its left is +x, its right -x.
+		for leg: Array in [[Vector3(0.8, 0, 0.6), -1.0], [Vector3(-0.8, 0, 0.6), 1.0]]:
+			for i in int(1.8 / DT):
+				a.intent.move = (leg[0] as Vector3).normalized()
+				m.step(DT)
+				m.take_events()
+				for alpha: float in [0.5, 1.0]:
+					for j in views.size():
+						views[j].sync(m.athletes[j], alpha, DT * 0.5)
+					bv.sync(m.ball, alpha, DT * 0.5)
+				if a.swap_t > 0.0 or i < 10:
+					continue   # mid cross-over, or just turned
+				frames += 1
+				var drawn := bv.global_position
+				var local := v.global_transform.affine_inverse() * drawn       # the robot's right is -x
+				var side := a.ball_side
+				var hold := v.hand_tip(side).distance_to(drawn)
+				var free := v.hand_tip(-side).distance_to(drawn)
+				max_hold = maxf(max_hold, hold)
+				min_free = minf(min_free, free)
+				seen[side] = true
+				var good := v.holding_side() == side and signf(-local.x) == side and absf(local.x) > 0.25 * a.size \
+						and hold < Ball.RADIUS + 0.3 * a.size and free > hold + 0.35
+				if good:
+					ok_frames += 1
+				elif worst == "":
+					worst = "t %.2f: sim side %d, view holds %d, ball local x %.2f, hold tip %.2f m, free tip %.2f m" % [
+							m.time, side, v.holding_side(), local.x, hold, free]
+		_report("%s carrier: the drawn ball sits in the hand the sim says, that hand on it (worst %.2f m), the other free "
+				% [a.role, max_hold] + "(nearest %.2f m), both hands seen (%d/%d frames)" % [min_free, ok_frames, frames],
+				ok_frames == frames and frames > 100 and seen.size() == 2, worst)
+		# Winding up a throw: the ball goes to the throwing position, both arms come round it (no one-hand grip).
+		for i in 20:
+			a.intent.move = Vector3.ZERO
+			a.intent.shoot = true      # a bot holding its throw (it goes at CHARGE_MAX)
+			m.step(DT)
+			v.sync(a, 1.0, DT)
+			bv.sync(m.ball, 1.0, DT)
+		_report("%s: winding up, the ball moves to the throwing position and no hand grips it alone" % a.role,
+				v.holding_side() == 0.0 and bv.global_position.distance_to(a.throw_point()) < 0.05,
+				"holding %d, ball %.2f m from the throw point" % [v.holding_side(), bv.global_position.distance_to(a.throw_point())])
+		for rv in views:
+			rv.queue_free()
+		bv.queue_free()
+
+
 # --- lineup for a render ---
 
 func _export(path: String) -> void:
@@ -493,7 +581,7 @@ func _export(path: String) -> void:
 				a.pos.y = 0.9
 			v.sync(a, 1.0, DT)
 		if a.has_ball:
-			balls.append(a.hand())
+			balls.append(a.ball_point())
 	# One robot mid-explosion, in front of the line.
 	var x := Athlete.new()
 	x.set_role("dasher")

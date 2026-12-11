@@ -7,7 +7,7 @@ var sprint := false
 var shoot := false             # held: charge a throw; let go to throw. In the air near the ring it dunks.
 var jump := false              # pressed this tick
 var pass_ball := false         # pressed this tick
-var tackle := false            # pressed this tick (juke instead while carrying)
+var tackle := false            # the melee button, pressed this tick (Athlete.defence's move; offence's with the ball)
 var ability := false           # pressed this tick: the robot type's special (see Athlete.ROLES)
 var pass_dir := Vector3.ZERO   # optional aim for a pass; falls back to move, then facing
 # A person's aim: the ray from their camera through the crosshair. Shots, passes, tackles and abilities go where it

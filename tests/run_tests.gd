@@ -30,7 +30,13 @@ func _init() -> void:
 	_abilities()
 	_tackle_head_on()
 	_tackle_from_behind()
-	_juke()
+	_heavy_unchanged()
+	_ball_hand()
+	_spin()
+	_shoulder()
+	_steal()
+	_truck()
+	_dash()
 	_contact_speed_and_angle()
 	_class_speeds()
 	_class_contact()
@@ -264,7 +270,7 @@ func _rim_out() -> void:
 func _tackle_head_on() -> void:
 	var m := fresh()
 	var carrier := m.athletes[4]    # teal
-	var tackler := m.athletes[1]    # orange
+	var tackler := m.athletes[0]    # orange heavy (only the heavy's tackle blows robots apart)
 	carrier.spawn(0.0, 6.0, Vector3(0, 0, -1))
 	tackler.spawn(0.0, -10.0, Vector3(0, 0, 1))
 	give(m, carrier)
@@ -289,7 +295,7 @@ func _tackle_head_on() -> void:
 func _tackle_from_behind() -> void:
 	var m := fresh()
 	var carrier := m.athletes[4]
-	var tackler := m.athletes[1]
+	var tackler := m.athletes[1]    # the medium: a shoulder from behind, away from the ball in front
 	carrier.spawn(0.0, 2.0, Vector3(0, 0, 1))
 	tackler.spawn(0.0, 0.6, Vector3(0, 0, 1))
 	give(m, carrier)
@@ -299,25 +305,456 @@ func _tackle_from_behind() -> void:
 		tackler.intent.move = Vector3(0, 0, 1)
 		tackler.intent.sprint = true
 		tackler.intent.tackle = i == 50)
-	var h := find(evs, "hit")
-	ok(not h.is_empty() and not h.hard, "a tackle from behind on a fleeing sprinter only shoves (%s)" % str(h))
-	ok(carrier.has_ball, "the carrier keeps the ball after a glancing hit")
+	var h := find(evs, "bump")
+	ok(not h.is_empty() and find(evs, "strip").is_empty() and find(evs, "hit").is_empty(),
+			"a shoulder from behind on a fleeing sprinter only bumps (%s)" % str(h))
+	ok(carrier.has_ball and carrier.state == Athlete.State.RUN, "the carrier keeps the ball and its feet")
 
 
-func _juke() -> void:
+## The same set-ups recorded at a8aad83 (before the class melee moves) as tests/heavy_tackle_ref.json: every hit (who,
+## impact, hard, aoe, tick) and, 6 ticks after the first, everyone's state, position and velocity.
+func heavy_ref() -> Dictionary:
+	var out := {}
 	var m := fresh()
-	var carrier := m.athletes[4]
-	var tackler := m.athletes[1]
-	carrier.spawn(0.0, 3.0, Vector3(0, 0, -1))
-	tackler.spawn(0.0, -2.0, Vector3(0, 0, 1))
-	give(m, carrier)
+	var c := m.athletes[4]
+	var h := m.athletes[0]
+	c.spawn(0.0, 6.0, Vector3(0, 0, -1))
+	h.spawn(0.0, -10.0, Vector3(0, 0, 1))
+	give(m, c)
+	out["head_on"] = _probe(m, 96, func(i):
+		c.intent.move = Vector3(0, 0, -1)
+		h.intent.move = Vector3(0, 0, 1)
+		h.intent.sprint = true
+		h.intent.tackle = c.pos.z - h.pos.z < 2.6 and c.state == Athlete.State.RUN)
+	m = fresh()
+	c = m.athletes[4]
+	h = m.athletes[0]
+	c.spawn(0.0, 2.0, Vector3(0, 0, 1))
+	h.spawn(0.0, 0.2, Vector3(0, 0, 1))
+	give(m, c)
+	out["behind"] = _probe(m, 96, func(i):
+		c.intent.move = Vector3(0, 0, 1)
+		c.intent.sprint = true
+		h.intent.move = Vector3(0, 0, 1)
+		h.intent.sprint = true
+		h.intent.tackle = i == 50)
+	for spec in [["side_sprint", Vector3(0, 0, 1), Athlete.SPRINT_SPEED * 0.82], ["side_run", Vector3(0, 0, 1), Athlete.RUN_SPEED * 0.82],
+			["side_stand", Vector3(0, 0, 1), 0.0], ["shallow", Vector3(0.94, 0, 0.34).normalized(), Athlete.SPRINT_SPEED * 0.82],
+			["head_on_angle", Vector3(-0.5, 0, 0.87).normalized(), Athlete.RUN_SPEED * 0.82]]:
+		m = fresh()
+		c = m.athletes[4]
+		h = m.athletes[0]
+		var approach: Vector3 = spec[1]
+		c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		c.vel = Vector3(Athlete.RUN_SPEED * Athlete.CARRY_SPEED, 0, 0)
+		give(m, c)
+		var start := c.pos - approach * 2.4
+		h.spawn(start.x, start.z, approach)
+		h.vel = approach * float(spec[2])
+		out[spec[0]] = _probe(m, 30, func(i):
+			c.intent.move = Vector3(1, 0, 0)
+			h.intent.move = approach
+			h.intent.tackle = i == 0)
+	m = fresh()
+	h = m.athletes[0]
+	var near := [m.athletes[4], m.athletes[5], m.athletes[3]]
+	h.spawn(0.0, -3.0, Vector3(0, 0, 1))
+	near[0].spawn(0.0, -0.5, Vector3(0, 0, -1))
+	near[1].spawn(-1.5, -1.2, Vector3(1, 0, 0))
+	near[2].spawn(-12.0, 10.0, Vector3(0, 0, -1))
+	h.vel = Vector3(0, 0, Athlete.SPRINT_SPEED * h.speed_mult)
+	out["area"] = _probe(m, 36, func(i):
+		h.intent.move = Vector3(0, 0, 1)
+		h.intent.sprint = true
+		h.intent.tackle = i == 0)
+	m = fresh()
+	h = m.athletes[0]
+	c = m.athletes[4]
+	h.spawn(0.0, -2.2, Vector3(0, 0, 1))
+	c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	give(m, c)
+	out["standing"] = _probe(m, 24, func(i):
+		h.intent.tackle = i == 0)
+	return out
+
+
+func _r3(v: Vector3) -> Array:
+	return [snappedf(v.x, 0.0001), snappedf(v.y, 0.0001), snappedf(v.z, 0.0001)]
+
+
+func _probe(m: Match, ticks: int, each: Callable) -> Dictionary:
+	var hits := []
+	var snap := {}
+	var first := -1
+	for i in ticks:
+		each.call(i)
+		m.step(DT)
+		for e in m.take_events():
+			if e.type == "hit":
+				hits.append({"by": e.by, "on": e.on, "impact": snappedf(e.impact, 0.0001), "hard": e.hard, "aoe": e.aoe,
+						"tick": i})
+				if first < 0:
+					first = i
+		if first >= 0 and i == first + 6:
+			for a in m.athletes:
+				snap[str(a.id)] = {"s": a.state, "p": _r3(a.pos), "v": _r3(a.vel)}
+	return {"hits": hits, "after": snap}
+
+
+## The heavy's tackle (his melee without the ball) is exactly what it was before the class moves.
+func _heavy_unchanged() -> void:
+	var ref = JSON.parse_string(FileAccess.get_file_as_string("res://tests/heavy_tackle_ref.json"))
+	var now = JSON.parse_string(JSON.stringify(heavy_ref()))
+	ok(ref is Dictionary and ref.size() == 9, "the heavy's reference tackles load (tests/heavy_tackle_ref.json)")
+	if not ref is Dictionary:
+		return
+	for k in ref:
+		var same: bool = JSON.stringify(ref[k]) == JSON.stringify(now.get(k, {}))
+		var hits := []
+		for h in ref[k].hits:
+			hits.append("%s %.1f" % ["apart" if h.hard else "bump", h.impact])
+		ok(same, "the heavy's tackle is unchanged: %s (%s)" % [k, ", ".join(hits) if not hits.is_empty() else "no hit"])
+		if not same:
+			print("    was ", JSON.stringify(ref[k]), "\n    now ", JSON.stringify(now.get(k, {})))
+
+
+## Orange attacks +z, so its right is -x; teal's is +x.
+func _ball_hand() -> void:
+	var m := fresh()
+	var a := m.athletes[1]
+	a.spawn(0.0, -12.0, Vector3(0, 0, 1))
+	m.give_ball(a)
+	m.take_events()
+	ok(a.ball_side == 1.0 and (m.ball.pos - a.pos).dot(a.right()) > 0.3, "a new ball, standing, starts in the right hand")
+	# Running at an angle to the left of the court: the ball crosses to the left hand a second later, not before.
+	var box := {"start": -1.0, "early": false}
+	var evs := run(m, 2.2, func(_i):
+		a.intent.move = Vector3(0.7, 0, 0.7)
+		if box.start < 0.0 and Match.wanted_hand(a) == -1.0:
+			box.start = m.time
+		if box.start >= 0.0 and m.time - box.start < 0.95 and a.ball_side != 1.0:
+			box.early = true)
+	var h := find(evs, "hand")
+	var waited := float(h.get("t", 99.0)) - float(box.start)
+	ok(h.get("side", "") == "left" and h.get("why", "") == "run" and a.ball_side == -1.0 and not box.early
+			and absf(waited - Match.HAND_SWITCH) < 2.5 * DT,
+			"angled to the left, the ball crosses to the left hand %.2f s later (%s)" % [waited, str(h)])
+	run(m, Athlete.SWAP_TIME + DT, func(_i): a.intent.move = Vector3(0.7, 0, 0.7))
+	ok((m.ball.pos - a.pos).dot(a.right()) < -0.3 * a.size, "and it's held out on the left side")
+	# Straight at the hole or away from it, or standing: no hand wanted, it stays where it is.
+	var evs2 := run(m, 2.5, func(i):
+		a.intent.move = Vector3(0, 0, 1) if i < 80 else (Vector3(0, 0, -1) if i < 130 else Vector3.ZERO))
+	ok(find(evs2, "hand").is_empty() and a.ball_side == -1.0, "running straight at or away from the hole, or stopping, keeps the hand")
+	# Right, straight, right: never a second in a row, so no switch.
+	var evs3 := run(m, 1.7, func(i):
+		a.intent.move = Vector3(-0.7, 0, 0.7) if i < 45 or i >= 60 else Vector3(0, 0, 1))
+	ok(find(evs3, "hand").is_empty(), "the second has to be in a row (right 0.75 s, straight, right 0.7 s: no switch)")
+	# Teal attacks -z: running +x is to its right.
+	var m2 := fresh()
+	var t := m2.athletes[4]
+	t.spawn(0.0, 0.0, Vector3(0, 0, -1))
+	m2.give_ball(t)
+	t.ball_side = -1.0
+	run(m2, 1.6, func(_i): t.intent.move = Vector3(1, 0, -0.3).normalized())
+	ok(t.ball_side == 1.0, "for teal, running toward +x is the right side of the court: the right hand")
+	# A catch on the run to the left goes into the left hand.
+	var m3 := fresh()
+	var p := m3.athletes[0]
+	var r := m3.athletes[2]
+	p.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	r.spawn(-4.0, 10.0, Vector3(1, 0, 0))
+	r.vel = Vector3(6.0, 0, 0)
+	give(m3, p)
+	run(m3, 1.5, func(i):
+		r.intent.move = Vector3(1, 0, 0)
+		p.intent.pass_dir = r.pos - p.pos
+		p.intent.pass_ball = i == 1)
+	ok(r.has_ball and r.ball_side == -1.0, "a catch running to the left of the court lands in the left hand")
+	# Winding up a throw brings the ball to the throwing position; letting it go leaves from there.
+	var m4 := fresh()
+	var w := m4.athletes[1]
+	w.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	m4.give_ball(w)
+	w.ball_side = -1.0
+	run(m4, 0.3, func(i):
+		aim_at(w, Vector3(0, 8, 14))
+		w.intent.shoot = i >= 1)
+	ok(m4.ball.pos.distance_to(w.throw_point()) < 0.01 and w.throw_point().distance_to(w.hand()) > 0.3,
+			"winding up a throw brings the ball from the hand to the throwing position (%.3f m off)" % m4.ball.pos.distance_to(w.throw_point()))
+
+
+## The light's spin: the ball goes to the other hand at once, the run swings up to 70 degrees toward the stick at
+## the same speed, and the body turns round once.
+func _spin() -> void:
+	var m := fresh()
+	var a := m.athletes[2]
+	a.spawn(0.0, -14.0, Vector3(0, 0, 1))
+	m.give_ball(a)
+	run(m, 0.8, func(_i):
+		a.intent.move = Vector3(0, 0, 1)
+		a.intent.sprint = true)
+	var before := Vector3(a.vel.x, 0, a.vel.z)
+	var side0 := a.ball_side
+	var box := {"turned": 0.0, "side_at_press": 0.0, "after": Vector3.ZERO}
 	var evs := run(m, 0.6, func(i):
-		carrier.intent.move = Vector3(0, 0, -1) if i < 11 else Vector3(1, 0, 0)
-		carrier.intent.tackle = i == 11
-		tackler.intent.move = Vector3(0, 0, 1)
-		tackler.intent.tackle = i == 10)
-	ok(find(evs, "hit").is_empty() or not find(evs, "hit").hard, "a well-timed juke beats the tackle")
-	ok(carrier.has_ball, "the juker keeps the ball")
+		a.intent.move = Vector3(-1, 0, 0)    # square to the right of the run (orange's right is -x)
+		a.intent.sprint = true
+		a.intent.tackle = i == 0
+		if i == 1:
+			box.side_at_press = a.ball_side
+		if a.state == Athlete.State.SPIN:
+			box.after = Vector3(a.vel.x, 0, a.vel.z)   # the run as the spin ends
+		box.turned = maxf(box.turned, absf(a.spin_angle())))
+	var sp := find(evs, "spin")
+	var hd := find(evs, "hand")
+	var after: Vector3 = box.after
+	var swing := rad_to_deg(before.angle_to(after))
+	ok(not sp.is_empty() and hd.get("why", "") == "spin" and absf(float(hd.t) - float(sp.t)) < 0.001
+			and box.side_at_press == -side0, "a spin switches the ball to the other hand at once (%s)" % str(hd))
+	ok(absf(swing - 70.0) < 6.0 and after.length() > before.length() * 0.9 and after.x < 0.0,
+			"the spin swings the run %.0f degrees toward the stick (asked 90) and keeps the speed (%.1f -> %.1f m/s)" % [
+			swing, before.length(), after.length()])
+	ok(box.turned > deg_to_rad(330.0) and a.state == Athlete.State.RUN and a.has_ball,
+			"the body turns round once (%.0f degrees) and the light carries on with the ball" % rad_to_deg(box.turned))
+
+
+## A teal medium carrier standing at the origin facing +x: its right (+z) holds the ball. An orange medium lunges
+## from `from` (flat offset) going `aim_at_ball` straight at the ball, else turned `off` degrees off it, with a
+## sprinter's run-up (enough to have blown it apart before). Returns {events, carrier, tackler, m}.
+func shoulder_at(from: Vector3, off: float = 0.0, side: float = 1.0) -> Dictionary:
+	var m := fresh()
+	var c := m.athletes[4]
+	var t := m.athletes[1]
+	c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	m.give_ball(c)
+	c.ball_side = side
+	m.step(DT)
+	m.take_events()
+	var bp := m.held_ball(c)
+	t.spawn(from.x, from.z, Vector3(0, 0, 1))
+	var dir := Vector3(bp.x - t.pos.x, 0, bp.z - t.pos.z).normalized().rotated(Vector3.UP, deg_to_rad(off))
+	t.vel = dir * Athlete.SPRINT_SPEED
+	t.facing = dir
+	var loose: Array[Vector3] = []
+	var evs := run(m, 0.5, func(i):
+		t.intent.move = dir
+		t.intent.tackle = i == 0
+		if m.ball.holder == null:
+			loose.append(m.ball.pos))
+	return {"events": evs, "carrier": c, "tackler": t, "m": m, "dir": dir, "loose": loose}
+
+
+## The medium's shoulder: knocks the ball loose (along the lunge) only on the ball's side and aimed at it; anywhere
+## else a hard bump; and it never blows anyone apart.
+func _shoulder() -> void:
+	var at := shoulder_at(Vector3(0.4, 0, 2.2))
+	var evs: Array[Dictionary] = at.events
+	var c: Athlete = at.carrier
+	var m: Match = at.m
+	var st := find(evs, "strip")
+	ok(not st.is_empty() and not c.has_ball and m.ball.holder != c and find(evs, "hit").is_empty(),
+			"a shoulder on the ball's side, aimed at the ball, knocks it loose (%s)" % str(st))
+	ok(c.state == Athlete.State.RUN and st.get("on", -1) == c.id, "the carrier isn't blown apart, only bumped")
+	var fl := Vector3(st.get("dir", Vector3.ZERO).x, 0, st.get("dir", Vector3.ZERO).z)
+	var off := 0.0
+	for p: Vector3 in at.loose:
+		off = maxf(off, (p - Vector3(st.at.x, p.y, st.at.z)).dot(fl))
+	ok(off > 1.0, "the ball comes out loose, the way the shoulder was going (%.1f m along it)" % off)
+	# The far side: aimed at the ball through the body, it's a bump. The carrier keeps it, staggered and shoved.
+	var far := shoulder_at(Vector3(0.4, 0, -2.2))
+	var fc: Athlete = far.carrier
+	var bump := find(far.events, "bump")
+	ok(not bump.is_empty() and find(far.events, "strip").is_empty() and fc.has_ball and fc.state == Athlete.State.RUN,
+			"a shoulder on the far side from the ball only bumps: the carrier keeps it (%s)" % str(bump))
+	ok(fc.pos.z > 0.3, "and the bump shoves the carrier away (%.2f m)" % fc.pos.z)
+	# The ball's side but aimed well off the ball (at the front of the body, 50 degrees off): a bump.
+	var wide := shoulder_at(Vector3(1.4, 0, 2.0), -50.0)
+	ok(find(wide.events, "strip").is_empty() and (wide.carrier as Athlete).has_ball,
+			"on the ball's side but aimed 50 degrees off the ball: a bump, the ball kept")
+	# The same with the ball in the other hand: what was the ball side is the far side now.
+	var swapped := shoulder_at(Vector3(0.4, 0, 2.2), 0.0, -1.0)
+	ok(find(swapped.events, "strip").is_empty() and (swapped.carrier as Athlete).has_ball,
+			"with the ball in the other hand, the same shoulder only bumps")
+	# Never blown apart: a sprinting medium's shoulder into a light without the ball.
+	var m2 := fresh()
+	var t2 := m2.athletes[1]
+	var light := m2.athletes[5]
+	light.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	t2.spawn(0.0, -1.7, Vector3(0, 0, 1))
+	t2.vel = Vector3(0, 0, Athlete.SPRINT_SPEED)
+	var evs2 := run(m2, 0.4, func(i):
+		t2.intent.move = Vector3(0, 0, 1)
+		t2.intent.tackle = i == 0)
+	var b2 := find(evs2, "bump")
+	ok(not b2.is_empty() and light.state == Athlete.State.RUN and light.stagger > 0.0,
+			"a sprinting medium's shoulder into a light bumps it hard, never blows it apart (impact %.1f)" % b2.get("impact", 0.0))
+	# In the air: the same rule. A medium flying in from the hole's side at a dunker's ball blocks it. (The beam keeps
+	# robots 1.7 m off the hole's axis, so the dunker starts 3 m out and the defender comes off the beam's edge.)
+	for spec in [[1.2, true, "from the hole's side"], [-1.2, false, "from behind"]]:
+		var m3 := fresh()
+		var dk := m3.athletes[1]
+		var df := m3.athletes[4]
+		var c3 := Arena.hole_center(1)
+		dk.spawn(0.0, c3.z - 3.0, Vector3(0, 0, 1))
+		dk.pos = c3 + Vector3(0, 1.0, -3.0)
+		dk.grounded = false
+		dk.vel = Vector3(0, 3, 4)
+		give(m3, dk)
+		m3.start_dunk(dk)
+		var dz: float = spec[0]
+		df.spawn(0.2, dk.pos.z + dz, Vector3(0, 0, -signf(dz)))
+		df.pos = dk.pos + Vector3(0.2, 0.3, dz)
+		df.grounded = false
+		df.vel = Vector3(0, 2, 0)
+		var evs3 := run(m3, 1.5, func(i):
+			df.intent.move = Vector3(0, 0, -signf(dz))
+			df.intent.tackle = i == 0)
+		var blocked := not find(evs3, "strip").is_empty()
+		ok(blocked == spec[1] and (find(evs3, "goal").get("kind", "") == "dunk") != spec[1]
+				and (not blocked or find(evs3, "strip").get("stuffed", false)),
+				"a medium's flying shoulder at a dunker's ball %s %s" % [spec[2], "blocks it" if spec[1] else "only bumps: the dunk goes in"])
+
+
+## The light's swipe: the ball in reach on its side and the swipe aimed at it, the light takes it. At the body side
+## or at nothing, a whiff: nothing happens to the carrier, and the light is off balance.
+func _steal() -> void:
+	for spec in [[2.0, true, "on the ball's side"], [-2.0, false, "from the far side"]]:
+		var m := fresh()
+		var c := m.athletes[4]
+		var l := m.athletes[2]
+		c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		m.give_ball(c)
+		c.ball_side = 1.0                     # +z
+		m.step(DT)
+		m.take_events()
+		var bp := m.held_ball(c)
+		l.spawn(bp.x, float(spec[0]), Vector3(0, 0, -signf(spec[0])))
+		var dir := Vector3(bp.x - l.pos.x, 0, bp.z - l.pos.z).normalized()
+		l.vel = dir * 6.0
+		var stagger := {"max": 0.0}
+		var evs := run(m, 0.5, func(i):
+			l.intent.move = dir
+			l.intent.tackle = i == 0
+			stagger.max = maxf(stagger.max, l.stagger))
+		if spec[1]:
+			var e := find(evs, "steal")
+			ok(not e.is_empty() and l.has_ball and m.ball.holder == l and not c.has_ball and c.state == Athlete.State.RUN,
+					"a swipe at the ball %s takes it (%s)" % [spec[2], str(e)])
+		else:
+			var e := find(evs, "whiff")
+			ok(not e.is_empty() and e.get("on", -1) == c.id and c.has_ball and find(evs, "steal").is_empty()
+					and c.stagger == 0.0 and stagger.max >= Athlete.SWIPE_MISS - 0.02,
+					"a swipe %s hits the body: a whiff, the carrier keeps it untouched and the light is off balance (%.2f s)" % [
+					spec[2], stagger.max])
+	# A swipe at nothing runs out: a whiff and a stagger.
+	var m2 := fresh()
+	var l2 := m2.athletes[2]
+	l2.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	var evs2 := run(m2, 0.3, func(i): l2.intent.tackle = i == 0)
+	ok(not find(evs2, "whiff").is_empty() and l2.stagger > 0.0, "a swipe at nothing whiffs and leaves the light off balance")
+	# Never blows anyone apart, and doesn't touch someone without the ball.
+	var m3 := fresh()
+	var l3 := m3.athletes[2]
+	var o3 := m3.athletes[4]
+	o3.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	l3.spawn(0.0, -1.6, Vector3(0, 0, 1))
+	l3.vel = Vector3(0, 0, 14.0)
+	var evs3 := run(m3, 0.4, func(i):
+		l3.intent.move = Vector3(0, 0, 1)
+		l3.intent.tackle = i == 0)
+	ok(find(evs3, "hit").is_empty() and o3.state == Athlete.State.RUN and o3.stagger == 0.0,
+			"a sprinting light's swipe at someone without the ball does nothing to them")
+
+
+## The heavy's truck: about 5 m in about 0.6 s, turning no more than 60 degrees a second, keeping the ball; defenders
+## in the way are bumped aside (a light, knocked down), and the ball can't be stripped from him meanwhile.
+func _truck() -> void:
+	var m := fresh()
+	var h := m.athletes[0]
+	h.spawn(0.0, -12.0, Vector3(0, 0, 1))
+	m.give_ball(h)
+	var p0 := h.pos
+	var box := {"end": Vector3.INF, "t": 0.0, "f": Vector3.ZERO}
+	var evs := run(m, 0.9, func(i):
+		h.intent.move = Vector3(0, 0, 1) if i == 0 else Vector3(1, 0, 0)   # then the stick hard right
+		h.intent.tackle = i == 0
+		if h.state == Athlete.State.TRUCK:
+			box.t += DT
+			box.f = h.facing
+		elif box.t > 0.0 and box.end == Vector3.INF:
+			box.end = h.pos)
+	var dist := Vector2(box.end.x - p0.x, box.end.z - p0.z).length()
+	var turned := rad_to_deg(Vector3(0, 0, 1).angle_to(Vector3(box.f.x, 0, box.f.z)))
+	ok(not find(evs, "truck").is_empty() and absf(box.t - Athlete.TRUCK_TIME) < 2.5 * DT and dist > 4.5 and dist < 5.8,
+			"the truck charges %.1f m in %.2f s" % [dist, box.t])
+	ok(turned <= 60.0 * Athlete.TRUCK_TIME + 3.0 and turned > 20.0, "it turns slowly: %.0f degrees with the stick hard over" % turned)
+	ok(h.has_ball, "the heavy keeps the ball")
+	# A medium and a light standing in his way: bumped aside, the light knocked down; he keeps the ball and goes on.
+	for spec in [[4, false, "medium"], [5, true, "light"]]:
+		var m2 := fresh()
+		var h2 := m2.athletes[0]
+		var d := m2.athletes[spec[0]]
+		h2.spawn(0.0, -12.0, Vector3(0, 0, 1))
+		m2.give_ball(h2)
+		d.spawn(0.3, -9.5, Vector3(0, 0, -1))
+		var x0 := d.pos.x
+		var evs2 := run(m2, 0.7, func(i):
+			h2.intent.move = Vector3(0, 0, 1)
+			h2.intent.tackle = i == 0)
+		var hit := find(evs2, "hit")
+		ok(hit.get("truck", false) and hit.get("on", -1) == d.id and h2.has_ball and hit.get("hard", false) == spec[1]
+				and (d.state == Athlete.State.DOWN) == spec[1] and absf(d.pos.x - x0) > 0.5 and h2.pos.z > -7.6,
+				"a %s in his way is %s (moved %.1f m aside), and he goes on with the ball (impact %.1f)" % [spec[2],
+				"knocked down" if spec[1] else "shoved aside", absf(d.pos.x - x0), hit.get("impact", 0.0)])
+	# Mid-truck, a shoulder on his ball side doesn't strip it.
+	var m3 := fresh()
+	var h3 := m3.athletes[0]
+	var s3 := m3.athletes[4]
+	h3.spawn(0.0, -12.0, Vector3(0, 0, 1))
+	m3.give_ball(h3)
+	run(m3, 0.1, func(i):
+		h3.intent.move = Vector3(0, 0, 1)
+		h3.intent.tackle = i == 0)
+	var bp := m3.held_ball(h3)
+	s3.spawn(bp.x - 1.6, bp.z + 0.4, Vector3(1, 0, 0))
+	var sd := Vector3(bp.x - s3.pos.x, 0, bp.z - s3.pos.z).normalized()
+	var evs3 := run(m3, 0.25, func(i):
+		h3.intent.move = Vector3(0, 0, 1)
+		s3.intent.move = sd
+		s3.intent.tackle = i == 0)
+	ok(find(evs3, "strip").is_empty() and h3.has_ball, "the ball can't be stripped from a trucking heavy")
+
+
+## The medium's dash: a short burst along the stick, faster than a sprint, about 4.5 m, nearly straight.
+func _dash() -> void:
+	var m := fresh()
+	var d := m.athletes[1]
+	d.spawn(-10.0, -10.0, Vector3(0, 0, 1))
+	m.give_ball(d)
+	run(m, 0.6, func(_i):
+		d.intent.move = Vector3(0, 0, 1)
+		d.intent.sprint = true)
+	var p0 := d.pos
+	var box := {"t": 0.0, "end": Vector3.INF, "top": 0.0, "f": Vector3.ZERO}
+	var evs := run(m, 0.6, func(i):
+		d.intent.move = Vector3(1, 0, 0) if i == 0 else Vector3(0, 0, 1)   # dash square to the run, then the stick back
+		d.intent.sprint = true
+		d.intent.tackle = i == 0
+		if d.state == Athlete.State.DASH:
+			box.t += DT
+			box.top = maxf(box.top, Vector3(d.vel.x, 0, d.vel.z).length())
+			box.f = d.facing
+		elif box.t > 0.0 and box.end == Vector3.INF:
+			box.end = d.pos)
+	var moved := Vector3(box.end.x - p0.x, 0, box.end.z - p0.z)
+	var turned := rad_to_deg(Vector3(1, 0, 0).angle_to(Vector3(box.f.x, 0, box.f.z)))
+	var after := Vector3(d.vel.x, 0, d.vel.z).length()
+	ok(not find(evs, "dash").is_empty() and absf(box.t - Athlete.DASH_TIME) < 2.5 * DT and box.top > Athlete.SPRINT_SPEED + 3.0,
+			"the dash is a %.2f s burst at %.1f m/s (a sprint is %.1f)" % [box.t, box.top, Athlete.SPRINT_SPEED])
+	ok(moved.x > 4.0 and moved.x < 5.2, "it goes %.1f m across (%.1f m on along the old run)" % [moved.x, moved.z])
+	ok(turned < 12.0, "with the stick swung back it hardly turns (%.0f degrees)" % turned)
+	ok(after <= Athlete.SPRINT_SPEED * Athlete.CARRY_SPEED + 0.5 and d.has_ball,
+			"then back to normal: %.1f m/s with the ball" % after)
 
 
 func _pass_and_catch() -> void:
@@ -963,13 +1400,13 @@ func _momentum_throws() -> void:
 			got.stand.dist, got.run.dist, got.run.inherit])
 
 
-## Hit outcomes come from speed and angle: a sprint into someone's side blows them apart; a standing tackle, a slow
-## one, a glancing one or a chase from behind only bumps, and the carrier keeps the ball.
+## The heavy's hit outcomes come from speed and angle: a sprint into someone's side blows them apart; a standing
+## tackle, a jog, or a sprint at a shallow angle from behind only bumps, and the carrier keeps the ball.
 func _contact_speed_and_angle() -> void:
-	# A teal dasher carries across the pitch (+x) at its carrying pace; an orange dasher arrives from `approach` at
-	# `speed` and throws a tackle 1.6 m out.
-	var run := Athlete.RUN_SPEED * 1.14
-	var sprint := Athlete.SPRINT_SPEED * 1.14
+	# A teal dasher carries across the pitch (+x) at its carrying pace; the orange heavy arrives from `approach` at
+	# `speed` and throws a tackle 2.4 m out (his area tackle goes off as soon as anyone is within 2.6 m).
+	var run := Athlete.RUN_SPEED * 0.82
+	var sprint := Athlete.SPRINT_SPEED * 0.82
 	var cases := [
 		["sprinting into the side", sprint, Vector3(0, 0, 1), true, true],
 		["jogging into the side", run, Vector3(0, 0, 1), false, true],
@@ -979,14 +1416,14 @@ func _contact_speed_and_angle() -> void:
 	for c in cases:
 		var m := fresh()
 		var carrier := m.athletes[4]
-		var tackler := m.athletes[1]
+		var tackler := m.athletes[0]
 		var approach: Vector3 = c[2]
 		var speed: float = c[1]
 		carrier.spawn(0.0, 0.0, Vector3(1, 0, 0))
 		var cv := Athlete.RUN_SPEED * carrier.speed_mult * Athlete.CARRY_SPEED if c[4] else 0.0
 		carrier.vel = Vector3(cv, 0, 0)
 		give(m, carrier)
-		var start := carrier.pos - approach * 1.6
+		var start := carrier.pos - approach * 2.4
 		tackler.spawn(start.x, start.z, approach)
 		tackler.vel = approach * speed
 		var evs := run(m, 0.5, func(i):
@@ -1024,11 +1461,12 @@ func _class_speeds() -> void:
 			"the light sprints longest, the medium throws furthest, the heavy's tackles hit all round him")
 
 
-## Heavy: hard to tackle, hits hard, and his tackle hits everyone round him. Light: easy to tackle.
+## Heavy: hard to tackle, hits hard, and his tackle hits everyone round him. Light: easy to tackle. The medium's
+## shoulder bumps them all, never blows anyone apart.
 func _class_contact() -> void:
 	var sprint := Athlete.SPRINT_SPEED   # a medium's sprint
-	# [victim id, what should happen when a sprinting medium hits their side]
-	for spec in [[3, false, "heavy"], [5, true, "light"]]:
+	# [victim id, what a sprinting medium's shoulder does into their side, away from the ball]
+	for spec in [[3, false, "heavy"], [5, false, "light"]]:
 		var m := fresh()
 		var tackler := m.athletes[1]
 		var victim := m.athletes[spec[0]]
@@ -1039,9 +1477,10 @@ func _class_contact() -> void:
 		var evs := run(m, 0.4, func(i):
 			tackler.intent.move = Vector3(0, 0, 1)
 			tackler.intent.tackle = i == 0)
-		var h := find(evs, "hit")
-		ok(not h.is_empty() and h.hard == spec[1], "a sprinting medium into a %s's side %s (impact %.1f)"
-				% [spec[2], "blows them apart" if spec[1] else "only bumps them", h.get("impact", 0.0)])
+		var h := find(evs, "bump")
+		ok(not h.is_empty() and victim.state == Athlete.State.RUN and victim.has_ball,
+				"a sprinting medium's shoulder into a %s's side away from the ball only bumps them (impact %.1f)"
+				% [spec[2], h.get("impact", 0.0)])
 	# A sprinting heavy tackles one robot with two more close by: all three are hit at once, with a shockwave.
 	var m := fresh()
 	var heavy := m.athletes[0]

@@ -692,9 +692,10 @@ func _on_event(e: Dictionary) -> void:
 		"call":
 			if tags.has(e.who) and m.ball.holder != null and m.ball.holder.team == m.athletes[e.who].team:
 				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
-		"juked":
-			if tags.has(e.who) or tags.has(e.by):
-				hud.toast("JUKED!", Hud.team_color(m.athletes[e.who].team), 0.6)
+		"strip":
+			hud.toast("STUFFED!" if e.get("stuffed", false) else "STRIPPED!", Hud.team_color(m.athletes[e.by].team))
+		"steal":
+			hud.toast("STUFFED!" if e.get("stuffed", false) else "STOLEN!", Hud.team_color(m.athletes[e.who].team))
 		"fake":
 			if tags.has(e.who):
 				hud.toast("FAKE", Hud.team_color(m.athletes[e.who].team), 0.5)

@@ -2,11 +2,13 @@ class_name Bot
 extends RefCounted
 ## A computer player: fills an empty slot and plays the matches the tools run headless. Writes me.intent each tick.
 ##
-## Carrier: run at the ramp and dunk if the lane is clear, throw if open within range, pass under pressure,
-## juke incoming tackles. Abilities: dashers boost into dunk runs and chases, hoppers jet to reach the hole or
+## Carrier: run at the ramp and dunk if the lane is clear, throw if open within range, pass under pressure, and use
+## the class's melee move on a defender close by: the heavy trucks through one in the way, the medium dashes past, the
+## light spins away from one at its ball (which puts the ball in the other hand). Abilities: dashers boost into dunk runs and chases, hoppers jet to reach the hole or
 ## a flier, crushers slam when opponents crowd them. Teammates of the carrier get open ahead and flatten anyone closing on the carrier.
-## Defending: the nearest chases and tackles at an angle, one marks the most dangerous receiver, one guards the
-## ramp and jumps to stuff dunks. Loose ball: the nearest two go for where it will come down.
+## Defending: the nearest chases and tackles at an angle (mediums and lights come at the carrier's ball side and go for
+## the ball: a shoulder strips it, a swipe steals it), one marks the most dangerous receiver, one guards the ramp and
+## jumps to stuff dunks. Loose ball: the nearest two go for where it will come down.
 
 var me: Athlete
 var m: Match
@@ -117,6 +119,10 @@ func _on_pitch(p: Vector3, margin: float = 1.0) -> Vector3:
 func _try_tackle(target: Athlete, think: bool) -> bool:
 	if me.tackle_cd > 0.0 or not target.can_be_hit():
 		return false
+	if me.defence == "swipe":
+		return _try_swipe(target, think)
+	if me.defence == "shoulder" and target.has_ball:
+		return _try_shoulder(target, think)
 	var lead := target.center() + target.vel * 0.12 - me.center()
 	var d := lead.length()
 	var reach := me.radius() + target.radius() + Match.TACKLE_REACH + Athlete.TACKLE_SPEED * Athlete.TACKLE_TIME * 0.55
@@ -147,7 +153,99 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 	return true
 
 
+## Where to aim at a carrier's ball a moment from now, a little off by skill.
+func _at_ball(target: Athlete, ahead: float) -> Vector3:
+	var lead := m.held_ball(target) + target.vel * ahead - me.center()
+	var dir := _flat(lead).normalized()
+	return dir.rotated(Vector3.UP, deg_to_rad(rng.randfn(0.0, 6.0 + 30.0 * (1.0 - skill))))
+
+
+## The medium's shoulder at a carrier: thrown at the ball when it's on my side (that knocks it loose); from the far
+## side only now and then, right on top of them (a hard bump still breaks a wind-up).
+func _try_shoulder(target: Athlete, think: bool) -> bool:
+	var to_ball := m.held_ball(target) + target.vel * 0.12 - me.center()
+	var d := to_ball.length()
+	var reach := me.radius() + target.radius() + Match.TACKLE_REACH + Athlete.TACKLE_SPEED * Athlete.TACKLE_TIME * 0.55
+	if not me.grounded:
+		reach = me.radius() + target.radius() + Match.TACKLE_REACH + 1.6
+	if d > reach or not think or rng.randf() > 0.35 + 0.4 * skill:
+		return false
+	var dir := _at_ball(target, 0.12)
+	if not m.ball_exposed(me, target, dir) and not (d < 1.8 and rng.randf() < 0.3):
+		return false
+	me.intent.move = dir
+	me.intent.tackle = true
+	return true
+
+
+## The light's swipe: only at a carrier, only with the ball in reach (with the swipe's step) on my side.
+func _try_swipe(target: Athlete, think: bool) -> bool:
+	if not target.has_ball or not think:
+		return false
+	var d := (m.held_ball(target) + target.vel * 0.1 - me.center()).length()
+	var step := clampf(_flat(me.vel).length() + Athlete.SWIPE_KICK, Athlete.SWIPE_MIN, Athlete.SWIPE_MAX) \
+			* Athlete.SWIPE_TIME * 0.8
+	if d > Match.SWIPE_REACH + step or rng.randf() > 0.2 + 0.35 * skill:
+		return false
+	# Chasing from well behind, mostly keep running with them (a swipe that misses loses the chase).
+	var rel := _flat(me.pos - target.pos)
+	if rel.length() > 0.1 and rel.normalized().dot(_flat(target.facing).normalized()) < -0.5 and rng.randf() > 0.3 * skill:
+		return false
+	var dir := _at_ball(target, 0.1)
+	if not m.ball_exposed(me, target, dir):
+		return false
+	me.intent.move = dir
+	me.intent.tackle = true
+	return true
+
+
+## Where a defender should run at a carrier: the medium and the light come round to the ball's side.
+func _chase_spot(carrier: Athlete, lead_t: float) -> Vector3:
+	var spot := carrier.pos + _flat(carrier.vel) * lead_t
+	if me.defence != "tackle" and carrier.has_ball:
+		var gap := _flat(carrier.pos - me.pos).length()
+		spot += _flat(carrier.right()).normalized() * carrier.ball_side * clampf(gap * 0.3, 0.6, 2.0)
+	return spot
+
+
 # --- with the ball ---
+
+## The class's melee move on a defender close by. Returns true if it went.
+func _melee_out(side: int, opps: Array[Athlete], hoop: Vector3) -> bool:
+	var to_goal := _flat(hoop - me.pos).normalized()
+	for o in opps:
+		var rel := _flat(me.center() - o.center())
+		var d := rel.length()
+		if d < 0.01:
+			continue
+		var lunging := o.lunging() and o.vel.dot(rel / d) > 4.0 and d < 3.4
+		var ahead := (-rel / d).dot(to_goal)
+		match me.offence:
+			"dash":
+				# Past one lunging at me, or one close in front: a burst diagonally past them, forward.
+				if (lunging and rng.randf() < 0.3 + 0.6 * skill) or (d < 3.0 and ahead > 0.5 and rng.randf() < 0.15 + 0.25 * skill):
+					var past := Vector3(-rel.z, 0, rel.x).normalized()
+					if past.dot(to_goal) < 0.0 or (absf(past.dot(to_goal)) < 0.2 and side_pref < 0.0):
+						past = -past
+					me.intent.move = (past + to_goal * 0.8).normalized()
+					me.intent.tackle = true
+					return true
+			"spin":
+				# One coming at my ball: spin, so the ball goes to the other hand, and swing away from them.
+				if (lunging or d < 2.6) and m.ball_exposed(o, me, rel / d) and rng.randf() < 0.3 + 0.6 * skill:
+					var away := rel / d
+					me.intent.move = (away + to_goal).normalized() if (away + to_goal).length() > 0.1 else to_goal
+					me.intent.tackle = true
+					return true
+			"truck":
+				# One in the way, ahead on my line: head down and through.
+				if me.grounded and d < 4.5 and d > 1.0 and ahead > 0.85 and not _on_ramp(side) \
+						and rng.randf() < 0.25 + 0.5 * skill:
+					me.intent.move = to_goal
+					me.intent.tackle = true
+					return true
+	return false
+
 
 func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	var it := me.intent
@@ -187,16 +285,9 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		if close >= 2 and threat_d < 2.0:
 			it.ability = true
 			return
-	# Juke a tackle that is coming.
-	if think and me.tackle_cd <= 0.0:
-		for o in opps:
-			if o.state == Athlete.State.TACKLE:
-				var rel := me.center() - o.center()
-				if rel.length() < 3.2 and o.vel.dot(rel.normalized()) > 4.0 and rng.randf() < 0.3 + 0.6 * skill:
-					var sidestep := Vector3(-rel.z, 0, rel.x).normalized() * side_pref
-					it.tackle = true
-					it.move = sidestep
-					return
+	# The class's melee move past (or through) a defender close by.
+	if think and me.tackle_cd <= 0.0 and _melee_out(side, opps, hoop):
+		return
 	# A person on my team calling for it: give it to them if the lane is open enough and they're in reach.
 	if think:
 		for t in _mates():
@@ -219,12 +310,12 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 			going_for_dunk = true
 		elif hd < 24.0 and lane_clear:
 			# The long arm (the medium) would mostly rather shoot from range; the others go up the ramp.
-			var in_range := hd < Match.arm_reach(me.arm, me.hand().y) * 0.85
+			var in_range := hd < Match.arm_reach(me.arm, me.throw_point().y) * 0.85
 			going_for_dunk = rng.randf() < (0.3 if in_range else 0.75)
 		elif not lane_clear and not _on_ramp(side):
 			going_for_dunk = false
 	if think and not going_for_dunk:
-		var max_range := Match.arm_reach(me.arm, me.hand().y) * lerpf(0.7, 0.92, skill)
+		var max_range := Match.arm_reach(me.arm, me.throw_point().y) * lerpf(0.7, 0.92, skill)
 		var spread := m.shot_spread(me, 1.0)
 		if hd > 5.0 and hd < max_range and threat_d > 3.0 and spread < 0.75 + 0.3 * (1.0 - skill) \
 				and not Arena.on_mound(me.pos.x, me.pos.z):
@@ -232,7 +323,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 			release_at = clampf(0.82 + rng.randfn(0.0, 0.16 * (1.0 - skill) + 0.03), 0.3, 1.3)
 			return
 	# Out of my range: move it on to someone open further up, or to someone who can shoot from where they are.
-	if think and hd > Match.arm_reach(me.arm, me.hand().y) * 0.9 and rng.randf() < 0.25 + 0.4 * skill:
+	if think and hd > Match.arm_reach(me.arm, me.throw_point().y) * 0.9 and rng.randf() < 0.25 + 0.4 * skill:
 		var fwd := _forward_mate(side)
 		if fwd != null:
 			it.pass_dir = _flat(fwd.pos - me.pos)
@@ -309,7 +400,7 @@ func _forward_mate(side: int) -> Athlete:
 			continue
 		var their_hd := _flat(hoop - t.pos).length()
 		var gain := my_hd - their_hd
-		var in_range := their_hd < Match.arm_reach(t.arm, t.hand().y) * 0.85
+		var in_range := their_hd < Match.arm_reach(t.arm, t.throw_point().y) * 0.85
 		if gain < 4.0 and not in_range:
 			continue
 		var sc := gain * 0.2 + (3.0 if in_range else 0.0) + minf(m.open_space(t), 8.0) * 0.3 + (2.0 if t.human else 0.0)
@@ -374,7 +465,7 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 		if not carrier.grounded and me.grounded and _flat(carrier.pos - me.pos).length() < 4.0 and carrier.pos.y > me.pos.y + 1.0:
 			me.intent.jump = think
 		var lead_t := clampf(_flat(carrier.pos - me.pos).length() / 14.0, 0.0, 0.6)
-		_go(carrier.pos + _flat(carrier.vel) * lead_t, true, 0.5)
+		_go(_chase_spot(carrier, lead_t), true, 0.5)
 		return
 	if rank == 1 and not carrier_near_ramp:
 		# Mark the receiver nearest our ring, staying between them and the carrier.
@@ -399,7 +490,7 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 	if coming and to_c.length() < 11.0 and carrier.grounded:
 		if _try_tackle(carrier, think):
 			return
-		_go(carrier.pos + _flat(carrier.vel) * 0.15, true)
+		_go(_chase_spot(carrier, 0.15), true)
 		return
 	_go(ramp_base, _flat(ramp_base - me.pos).length() > 4.0)
 
