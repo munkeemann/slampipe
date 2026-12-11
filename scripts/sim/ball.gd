@@ -20,6 +20,8 @@ var shot_team := -1             # a shot's own team can't catch it in the air
 var flight := 0.0
 var rimmed := false             # touched a rim since it was thrown
 var at_hole := false            # a person's throw aimed at the hole (an opponent taking it is a block)
+var tipoff := false             # the opening drop: hanging over centre court or falling, nobody has touched it and it
+								# hasn't hit the floor yet (the view marks the spot under it)
 
 
 ## Moves the loose ball one tick. Returns the side (+1 / -1) of a ring it dropped through, else 0.

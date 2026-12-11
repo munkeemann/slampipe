@@ -18,6 +18,8 @@ var think_t := 0.0
 var release_at := 0.8          # charge level this bot lets go of a throw at
 var going_for_dunk := false
 var side_pref := 1.0
+var tip_plan := -1             # the tip-off, decided at the drop: 0 under the ball, 1 in beside it, 2 hang back; -1 not yet
+var tip_err := 0.0             # s: this tip-off's jump timing error (by skill)
 
 
 func _init(athlete: Athlete, match_ref: Match, skill_level: float = 0.6, seed_value: int = 0) -> void:
@@ -33,6 +35,7 @@ func update(dt: float) -> void:
 	var keep_shoot := it.shoot
 	it.clear()
 	if m.phase == Match.Phase.KICKOFF or m.phase == Match.Phase.OVER:
+		tip_plan = -1
 		return
 	if me.is_down() or me.state == Athlete.State.DUNK:
 		return
@@ -45,6 +48,9 @@ func update(dt: float) -> void:
 		_go(Vector3(me.pos.x * 0.5, 0, -side * 10.0), false)
 		return
 	var holder := m.ball.holder
+	if m.ball.tipoff and holder == null:
+		_tipoff(side, think)
+		return
 	if me.has_ball:
 		_carry(side, think, keep_shoot)
 	elif holder != null and holder.team == me.team:
@@ -493,6 +499,79 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 		_go(_chase_spot(carrier, 0.15), true)
 		return
 	_go(ramp_base, _flat(ramp_base - me.pos).length() > 4.0)
+
+
+# --- the tip-off ---
+
+## How long a sprint to p takes from how a is moving now: speeding up at its own rate to its own top speed.
+static func sprint_eta(a: Athlete, p: Vector3) -> float:
+	var to := Vector3(p.x - a.pos.x, 0, p.z - a.pos.z)
+	var d := to.length()
+	if d < 0.01:
+		return 0.0
+	var top := Athlete.SPRINT_SPEED * a.sprint_mult * a.speed_mult
+	var acc := Athlete.ACCEL * a.accel_mult
+	var v0 := clampf(Vector3(a.vel.x, 0, a.vel.z).dot(to / d), 0.0, top)
+	var d_acc := (top * top - v0 * v0) / (2.0 * acc)
+	if d <= d_acc:
+		return (sqrt(v0 * v0 + 2.0 * acc * d) - v0) / acc
+	return (top - v0) / acc + (d - d_acc) / top
+
+
+## Seconds until the loose ball, falling, is down to height y (INF if it never gets that low on this flight).
+func _ball_time_to(y: float) -> float:
+	var b := m.ball
+	var g := Ball.GRAVITY
+	var disc := b.vel.y * b.vel.y + 2.0 * g * (b.pos.y - y)
+	if disc < 0.0:
+		return INF
+	return maxf((b.vel.y + sqrt(disc)) / g, 0.0)
+
+
+## The opening drop. Decided once, at the drop, the same way by every bot on a team: the two who'd get under it
+## soonest go in (a person on the team counts as one of them: people always might), the other hangs back between the
+## ball and our hole, ready to defend or take a pass. The first goer runs to the spot under the ball and jumps to
+## meet it at the top of the jump; the second comes in beside it, ready for whoever catches it. Anyone of theirs
+## standing under it as it arrives gets hit.
+func _tipoff(side: int, think: bool) -> void:
+	var land := m.drop_spot()
+	if tip_plan < 0:
+		var team: Array[Athlete] = []
+		for o in m.athletes:
+			if o.team == me.team:
+				team.append(o)
+		team.sort_custom(func(a, b):
+			if a.human != b.human:
+				return a.human
+			var ea := sprint_eta(a, land)
+			var eb := sprint_eta(b, land)
+			return ea < eb if absf(ea - eb) > 0.0001 else a.id < b.id)
+		tip_plan = team.find(me)
+		tip_err = rng.randfn(0.0, lerpf(0.16, 0.04, skill))
+	if tip_plan >= 2:
+		_go(Vector3(clampf(me.pos.x * 0.5, -6.0, 6.0), 0, land.z - side * 9.0), false)
+		return
+	var ball_t := _ball_time_to(Arena.ground_y(land.x, land.z) + 3.0)
+	for o in _opponents():
+		if ball_t < 0.35 and _flat(o.pos - land).length() < 1.8 and _flat(o.pos - me.pos).length() < 4.0:
+			if _try_tackle(o, think and rng.randf() < 0.6):
+				return
+	var spot := land
+	if tip_plan == 1:
+		# Beside the first goer, on our side of the ball: close enough to jump for it too, or hit whoever gets it.
+		spot = land + Vector3(side_pref * 0.8, 0, -side * 1.0)
+	_go(spot, true, 0.4)
+	if not me.grounded:
+		return
+	# Jump so the top of the jump meets the ball: up to the apex takes v / g, and at the apex the hands are this high.
+	var jv := Athlete.JUMP_V * me.jump_mult
+	var apex_t := jv / Athlete.GRAVITY
+	var reach := me.pos.y + jv * jv / (2.0 * Athlete.GRAVITY) + me.height() + 0.3 + 0.8
+	var meet_t := _ball_time_to(reach)
+	var at_apex := me.pos + _flat(me.vel) * apex_t
+	var under := _flat(at_apex - m.ball.pos).length() < 1.4 or _flat(me.pos - m.ball.pos).length() < 1.0
+	if under and meet_t - apex_t <= tip_err:
+		me.intent.jump = true
 
 
 # --- loose ball ---

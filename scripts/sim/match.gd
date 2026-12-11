@@ -13,7 +13,19 @@ extends RefCounted
 enum Phase { KICKOFF, PLAY, GOAL, OVER }
 
 const LENGTH := 180.0
-const KICKOFF_TIME := 1.2
+const KICKOFF_TIME := 1.2       # the hold before a restart after a goal
+# The opening tip-off: everyone is held on a ring round centre court for a short countdown (3, 2, 1, a beat each)
+# while the ball hangs up under the ceiling; then it drops straight down and everybody is let go at once, so the ball's
+# fall is the race's clock. The ring is set so the robots that sprint straight in get there just before it does: the
+# catch is decided by who is under it and jumps at the right moment, and the hits that follow.
+const TIPOFF_BEAT := 0.7        # s a countdown beat lasts
+const TIPOFF_HOLD := 3.0 * TIPOFF_BEAT
+const DROP_Y := 24.0            # m: the ball hangs (and drops from) this high, 2 m under the ceiling
+const DROP_OFF := 1.2           # m: and up to this far off the centre spot, somewhere new each match
+const TIPOFF_ANGLE := 60.0      # degrees: the side spots on the ring, round from straight behind the centre
+# How far out each class stands (m): the heavy gets going slowest, the light fastest, so sprinting straight in they
+# all get under the ball within about a tenth of a second of each other, a moment before it comes down.
+const TIPOFF_RING := {"crusher": 8.0, "dasher": 10.8, "hopper": 13.4}
 const GOAL_TIME := 2.6
 const POINTS_THROW := 2
 const POINTS_DUNK := 3
@@ -115,6 +127,9 @@ func _init(seed_value: int = 1, roles: Array = ["crusher", "dasher", "hopper"]) 
 # --- flow ---
 
 func kickoff() -> void:
+	if restart_team < 0:
+		_tipoff()
+		return
 	var spots := [Vector2(0, -8), Vector2(-12, -15), Vector2(12, -15)]
 	var count := [0, 0]
 	for a in athletes:
@@ -130,6 +145,7 @@ func kickoff() -> void:
 	ball.thrower = null
 	ball.pass_target = null
 	ball.shot_team = -1
+	ball.tipoff = false
 	if restart_team >= 0:
 		# The team that let one in restarts with the ball, from the front of its half: a person on that team if
 		# there is one (they should get to play with it), else whoever stands at the front spot.
@@ -150,6 +166,51 @@ func kickoff() -> void:
 	_event({"type": "kickoff", "team": restart_team})
 
 
+## Where tip-off slot i (0, 1, 2 on a team) stands for an athlete of this team and role: on the ring round the
+## centre spot, in its own half: slot 0 straight behind the centre, slots 1 and 2 TIPOFF_ANGLE round to either side
+## on its own left and right. The other team's ring is this one turned half round the centre spot (not mirrored, so
+## its left and right, and the ball's hands, match), and each class faces its opposite number across the circle.
+static func tipoff_spot(team: int, slot: int, role: String) -> Vector3:
+	var r: float = TIPOFF_RING.get(role, 11.0)
+	var ang := deg_to_rad(TIPOFF_ANGLE) * (0.0 if slot % 3 == 0 else (-1.0 if slot % 3 == 1 else 1.0))
+	var s := attack_side(team)
+	return Vector3(s * r * sin(ang), 0.0, -s * r * cos(ang))
+
+
+## The opening: everyone on the ring facing the ball, the ball hanging up high over (nearly) the centre spot, and the
+## countdown starts. Emits "kickoff" with tipoff: true and the first "tipoff_count" (3).
+func _tipoff() -> void:
+	var count := [0, 0]
+	var off := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * DROP_OFF
+	var hang := Vector3(off.x, DROP_Y, off.y)
+	for a in athletes:
+		var sp := tipoff_spot(a.team, count[a.team], a.role)
+		count[a.team] += 1
+		var face := Vector3(hang.x - sp.x, 0, hang.z - sp.z)
+		a.spawn(sp.x, sp.z, face.normalized() if face.length() > 0.1 else Vector3(0, 0, attack_side(a.team)))
+	ball.holder = null
+	ball.pos = hang
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	ball.tipoff = true
+	phase = Phase.KICKOFF
+	phase_t = TIPOFF_HOLD
+	_event({"type": "kickoff", "team": -1, "tipoff": true, "drop_at": hang, "hold": TIPOFF_HOLD})
+	_event({"type": "tipoff_count", "n": 3})
+
+
+## Where the tip-off ball will come down (on the floor under it), or where it hangs before the drop.
+func drop_spot() -> Vector3:
+	return Arena.ground_point(ball.pos.x, ball.pos.z)
+
+
 func step(dt: float) -> void:
 	time += dt
 	for a in athletes:
@@ -159,13 +220,22 @@ func step(dt: float) -> void:
 		Phase.OVER:
 			return
 		Phase.KICKOFF:
+			var beat := ceili(phase_t / TIPOFF_BEAT - 0.001)
 			phase_t -= dt
 			for a in athletes:
 				a.tick(0.0)
+			if ball.tipoff and beat > 1 and ceili(phase_t / TIPOFF_BEAT - 0.001) < beat:
+				_event({"type": "tipoff_count", "n": beat - 1})
 			if phase_t > 0.0:
 				return
 			phase = Phase.PLAY
-			if ball.holder == null:
+			if ball.tipoff:
+				# The drop: straight down from where it hangs, and everyone is let go.
+				ball.vel = Vector3.ZERO
+				ball.flight = 0.0
+				_count("tipoffs")
+				_event({"type": "tipoff_drop", "pos": ball.pos, "land": drop_spot()})
+			elif ball.holder == null:
 				ball.vel = Vector3(rng.randf_range(-1.0, 1.0), 2.0, 0.0)
 			_event({"type": "play"})
 		Phase.GOAL:
@@ -1333,6 +1403,11 @@ func _ball_step(dt: float) -> void:
 		_score(side)
 	if phase == Phase.PLAY:
 		_try_grab()
+	if ball.tipoff and ball.holder == null and ball.pos.y - Arena.ground_y(ball.pos.x, ball.pos.z) < Ball.RADIUS + 0.05:
+		# Nobody got a hand to the tip-off: it hits the floor and bounces up again, a loose ball like any other.
+		ball.tipoff = false
+		_count("tipoff_bounces")
+		_event({"type": "tipoff_touch", "how": "bounce", "who": -1, "team": -1, "pos": ball.pos})
 
 
 func _score(side: int) -> void:
@@ -1388,6 +1463,12 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
+	if ball.tipoff:
+		# The first hand on the tip-off: caught on its way down, before it ever hit the floor.
+		ball.tipoff = false
+		_count("tipoff_catches")
+		_event({"type": "tipoff_touch", "how": "catch", "who": best.id, "team": best.team, "air": not best.grounded,
+				"height": ball.pos.y, "pos": ball.pos})
 
 
 func _dist_to_body(a: Athlete, p: Vector3) -> float:
@@ -1426,6 +1507,7 @@ func give_ball(a: Athlete) -> void:
 	ball.flight = 0.0
 	ball.rimmed = false
 	ball.at_hole = false
+	ball.tipoff = false
 	phase = Phase.PLAY
 	phase_t = 0.0
 	_event({"type": "give", "who": a.id})

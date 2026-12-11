@@ -48,7 +48,7 @@ const SOUNDS := {
 ## (tick()) or come from the menus (ui()). tools/sound_check.gd checks every sound here has a file, every file is
 ## here, and every sound is used.
 const HOOKS := {
-	"kickoff": ["whistle"],
+	"kickoff": ["whistle"], "tipoff_count": ["ui_move"], "tipoff_drop": ["whistle"],
 	"goal": ["swish", "goal", "dunk"],
 	"over": ["buzzer", "banner"],
 	"overtime": ["banner"],
@@ -304,6 +304,11 @@ func event(e: Dictionary) -> void:
 		who = m.athletes[int(e.who)]
 	match String(e.type):
 		"kickoff":
+			if not e.get("tipoff", false):   # the opening tip-off whistles at the drop instead
+				play("whistle")
+		"tipoff_count":
+			play("ui_move", 0.0, 1.0 if int(e.get("n", 1)) > 1 else 1.2)   # 3, 2 ... 1 a touch higher
+		"tipoff_drop":
 			play("whistle")
 		"goal":
 			play("swish")
