@@ -12,10 +12,11 @@ extends CanvasLayer
 ##
 ## For tools: show_screen(name), press(id), state().
 
+const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
 const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over"]
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
 		["pad_sens", "Gamepad look sensitivity"], ["invert_y", "Invert look up / down"], ["hints", "Help hints"],
-		["bot_skill", "Bot skill"]]
+		["bot_skill", "Bot skill"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"]]
 
 var game: Node                 # scripts/game.gd
 var screen := ""               # the one showing ("": none, the match is on)
@@ -82,6 +83,8 @@ func show_screen(name: String) -> void:
 
 ## Esc / B / Back. Returns false when this screen has nowhere to go back to (Game decides).
 func back() -> bool:
+	if screen in ["settings", "controls", "howto", "practice"]:
+		AUDIO.ui("back")
 	match screen:
 		"settings", "controls", "howto":
 			_log("back")
@@ -97,6 +100,7 @@ func back() -> bool:
 ## A button, by its id (the buttons call this; tools can too).
 func press(id: String) -> void:
 	game.swallow()
+	AUDIO.ui("back" if id in ["back", "lobby_back", "leave", "over_menu"] else "accept")
 	_log(id)
 	match id:
 		"play":
@@ -549,6 +553,7 @@ func _refresh_settings() -> void:
 
 func _setting_step(dir: int, key: String) -> void:
 	game.swallow()
+	AUDIO.ui("move")
 	if Settings.change(key, Settings.stepped(key, dir)):
 		game.setting_changed(key)
 	_refresh_settings()

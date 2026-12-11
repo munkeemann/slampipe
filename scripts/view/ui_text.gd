@@ -110,7 +110,7 @@ const MENU_TEXT := {
 	"watch": "Six bots play a match.",
 	"howto": "The rules in a minute.",
 	"controls": "Every button, for keyboard and gamepad.",
-	"settings": "Full screen, sensitivity, field of view.",
+	"settings": "Full screen, sensitivity, field of view, volume.",
 	"quit": "Close the game.",
 }
 
