@@ -217,7 +217,11 @@ lines record each setting and every throw's result, and `tools/session_report.py
   then the menus, the pause menu, the join screen and the settings. `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
-- `docs/concepts/`: concept art (Gemini). `v1_humans/` is the first, pre-robot set.
+- `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
+  abilities. 09-19 show the game as it is now: the round mounds with their light columns, the launch, the tip-off,
+  each robot's melee, shielding the ball, the long shot and a title splash. The art often draws the mounds smaller
+  and nearer than they really are; the renders in `docs/renders/` show the true shapes. `v2_ramps/` is the older
+  set with full-width ramps and decks, and `v1_humans/` the first, pre-robot set.
 
 ## Headless commands
 
