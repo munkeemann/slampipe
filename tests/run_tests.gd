@@ -34,6 +34,9 @@ func _init() -> void:
 	_stuffed_dunk()
 	_own_goal()
 	_clock_and_overtime()
+	_aimed_shots()
+	_aimed_passes()
+	_aimed_moves()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -418,3 +421,123 @@ func _clock_and_overtime() -> void:
 	m.ball.kind = ""
 	var evs2 := run(m, 4.0)
 	ok(m.phase == Match.Phase.OVER and find(evs2, "over").get("winner", -1) == 1, "the next score in overtime wins")
+
+
+## A person aiming from a camera 6 m behind and 2.5 m above the robot (looking toward `at`).
+func aim_at(a: Athlete, at: Vector3) -> void:
+	var flat := Vector3(at.x - a.pos.x, 0, at.z - a.pos.z).normalized()
+	var cam := a.pos - flat * 6.0 + Vector3.UP * 2.5
+	a.intent.aim = (at - cam).normalized()
+	a.intent.aim_from = cam
+
+
+func _aimed_shots() -> void:
+	var c := Arena.hole_center(1)
+	# Crosshair on the hole: the throw drops in.
+	var m := fresh()
+	m.shot_error_scale = 0.0
+	var a := m.athletes[2]
+	a.spawn(2.0, c.z - 14.0, Vector3(0, 0, 1))
+	give(m, a)
+	aim_at(a, c)
+	var info := m.aim_info(a)
+	ok(info.get("hole", false) and info.get("on_target", false), "aiming at the hole reads as on target (%s)" % str(info))
+	var evs := run(m, 5.0, func(i):
+		aim_at(a, c)
+		a.intent.shoot = i < 48)
+	ok(find(evs, "goal").get("kind", "") == "throw", "a throw aimed at the hole drops in")
+	# Crosshair 2.5 m to the side: still a shot at the hole, but it misses.
+	var m2 := fresh()
+	m2.shot_error_scale = 0.0
+	var a2 := m2.athletes[2]
+	a2.spawn(2.0, c.z - 14.0, Vector3(0, 0, 1))
+	give(m2, a2)
+	var off := c + Vector3(2.5, 0, 0)
+	aim_at(a2, off)
+	var info2 := m2.aim_info(a2)
+	ok(info2.get("hole", false) and not info2.get("on_target", true), "aiming beside the hole is a shot, not on target")
+	var evs2 := run(m2, 5.0, func(i):
+		aim_at(a2, off)
+		a2.intent.shoot = i < 48)
+	ok(find(evs2, "goal").is_empty(), "a throw aimed 2.5 m wide misses")
+	# Crosshair on the floor far from the hole: a lob that lands there.
+	var m3 := fresh()
+	m3.shot_error_scale = 0.0
+	var a3 := m3.athletes[0]
+	a3.spawn(0.0, -6.0, Vector3(0, 0, 1))
+	give(m3, a3)
+	var spot := Vector3(7.0, 0.0, 6.0)
+	aim_at(a3, spot)
+	ok(not m3.aim_info(a3).get("hole", true), "aiming at the floor isn't a shot at the hole")
+	var land := {"at": Vector3.INF}
+	run(m3, 3.0, func(i):
+		aim_at(a3, spot)
+		a3.intent.shoot = i < 48
+		var b := m3.ball
+		if b.holder == null and b.vel.y < 0.0 and b.pos.y < Ball.RADIUS + 0.15 and land.at == Vector3.INF:
+			land.at = b.pos)
+	ok(Vector2(land.at.x - spot.x, land.at.z - spot.z).length() < 1.0,
+			"a lob lands on the spot aimed at (%s vs %s)" % [str(land.at), str(spot)])
+
+
+func _aimed_passes() -> void:
+	# Two open teammates: the pass goes to the one the crosshair is on.
+	for pick in [1, 2]:
+		var m := fresh()
+		var a := m.athletes[0]
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		m.athletes[1].spawn(-6.0, 9.0, Vector3(0, 0, -1))
+		m.athletes[2].spawn(6.0, 9.0, Vector3(0, 0, -1))
+		give(m, a)
+		var r := m.athletes[pick]
+		aim_at(a, r.center())
+		ok(m.aim_info(a).get("mate", -1) == pick, "the crosshair on teammate %d picks them" % pick)
+		run(m, 2.0, func(i):
+			aim_at(a, r.center())
+			a.intent.pass_ball = i == 1)
+		ok(r.has_ball, "the pass goes to the teammate aimed at (%d)" % pick)
+	# Nobody near the crosshair: a pass into the space aimed at, arriving about chest high.
+	var m2 := fresh()
+	var a2 := m2.athletes[0]
+	a2.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	give(m2, a2)
+	var spot := Vector3(5.0, 0.0, 13.0)
+	aim_at(a2, spot)
+	ok(m2.aim_info(a2).get("mate", 0) == -1, "no teammate near the crosshair")
+	var near := {"d": INF}
+	run(m2, 2.0, func(i):
+		aim_at(a2, spot)
+		a2.intent.pass_ball = i == 1
+		near.d = minf(near.d, m2.ball.pos.distance_to(spot + Vector3(0, 1.1, 0))))
+	ok(near.d < 0.8, "a pass into space reaches the spot aimed at (%.2f m)" % near.d)
+
+
+func _aimed_moves() -> void:
+	# A tackle lunges where the person looks, not where the robot faces.
+	var m := fresh()
+	var t := m.athletes[0]
+	t.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	aim_at(t, Vector3(8.0, 1.0, 0.0))
+	run(m, 0.05, func(i):
+		aim_at(t, Vector3(8.0, 1.0, 0.0))
+		t.intent.tackle = i == 0)
+	ok(t.state == Athlete.State.TACKLE and t.tackle_dir.dot(Vector3(1, 0, 0)) > 0.95,
+			"a tackle goes where the person aims (%s)" % str(t.tackle_dir))
+	# A boost with the stick let go launches where the person looks and keeps going.
+	var m2 := fresh()
+	var d := m2.athletes[1]
+	d.spawn(0.0, -8.0, Vector3(0, 0, 1))
+	var x0 := d.pos.x
+	run(m2, 0.6, func(i):
+		aim_at(d, d.pos + Vector3(10.0, 0.5, 0.0))
+		d.intent.ability = i == 0)
+	ok(d.pos.x - x0 > 5.0 and absf(d.pos.z + 8.0) < 1.0, "a boost goes where the person looks (moved %.1f m)" % (d.pos.x - x0))
+	# Winding up a throw turns the robot to the aim.
+	var m3 := fresh()
+	var s := m3.athletes[2]
+	s.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	give(m3, s)
+	run(m3, 0.4, func(i):
+		aim_at(s, Vector3(-10.0, 1.0, 0.0))
+		s.intent.shoot = true)
+	ok(s.facing.dot(Vector3(-1, 0, 0)) > 0.9, "winding up turns the robot toward the aim")

@@ -89,6 +89,7 @@ var hit_someone := false
 var ability_cd := 0.0              # seconds until the ability can be used again
 var ability_t := 0.0               # seconds the ability's effect has left (boost; slam/jet flash for the view)
 var jet_used := false              # hopper: the jet is spent until the next landing
+var boost_dir := Vector3.ZERO      # a person's boost keeps going this way while the stick is let go
 
 
 func set_role(r: String) -> void:
@@ -260,6 +261,8 @@ func tick(dt: float) -> void:
 	stagger = maxf(stagger - dt, 0.0)
 	ability_cd = maxf(ability_cd - dt, 0.0)
 	ability_t = maxf(ability_t - dt, 0.0)
+	if ability_t <= 0.0:
+		boost_dir = Vector3.ZERO
 	if state != State.RUN and state != State.DUNK:
 		timer -= dt
 		if timer <= 0.0:
@@ -306,15 +309,26 @@ func _turn_to(dir: Vector3, rate: float, dt: float) -> void:
 	facing = f.rotated(Vector3.UP, stepped)
 
 
+## Which way to face: the way a person aims while they wind up a throw, else the way the robot moves.
+func _face(want: Vector3) -> Vector3:
+	if charge >= 0.0 and intent.aim.length_squared() > 0.5:
+		return intent.aim
+	return want
+
+
 func _move_ground(dt: float) -> void:
 	var want := intent.move
+	if boosting() and boost_dir != Vector3.ZERO and want.length_squared() < 0.04:
+		want = boost_dir
 	var ctl := _control()
 	var steep := Arena.steepness(s)
 	var v2 := Vector2(vx, vs)
+	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
+		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
 	if ctl > 0.0 and want.length_squared() > 0.01:
 		var target := Vector2(want.x, want.z) * top_speed()
 		v2 = v2.move_toward(target, ACCEL * ctl * (1.6 if boosting() else 1.0) * dt)
-		_turn_to(want, 14.0, dt)
+		_turn_to(_face(want), 14.0, dt)
 	else:
 		var brake := BRAKE
 		match state:
@@ -396,7 +410,7 @@ func _move_air(dt: float) -> void:
 			h = h.normalized() * cap
 		vel.x = h.x
 		vel.z = h.z
-		_turn_to(want, 6.0, dt)
+		_turn_to(_face(want), 6.0, dt)
 	pos += vel * dt
 	var lim := Arena.HALF_WID - radius()
 	if absf(pos.x) > lim:
