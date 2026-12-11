@@ -1,0 +1,3900 @@
+{
+ "ball_floor": {
+  "0": {
+   "atk_ms": 4.0,
+   "bright": 167,
+   "clip": 0,
+   "cut_db": -27.4,
+   "gain_db": 23.5,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.581,
+   "peak": -1.3,
+   "ring_s": 0.27,
+   "score": 6.45,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.7",
+    "extra hits 4.0",
+    "dull 1.7"
+   ]
+  },
+  "1": {
+   "atk_ms": 20.0,
+   "bright": 1152,
+   "clip": 104,
+   "cut_db": -33.3,
+   "gain_db": -7.5,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.203,
+   "loud": -14.0,
+   "low": 0.348,
+   "peak": -7.5,
+   "ring_s": 0.08,
+   "score": 5.69,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 4.7",
+    "clipped 1.0"
+   ]
+  },
+  "10": {
+   "atk_ms": 6.0,
+   "bright": 168,
+   "clip": 0,
+   "cut_db": -25.1,
+   "gain_db": 33.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -15.2,
+   "low": 0.508,
+   "peak": -1.0,
+   "ring_s": 0.27,
+   "score": 5.42,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.7",
+    "extra hits 2.0",
+    "dull 1.7",
+    "near-silent take 1.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 2364,
+   "clip": 0,
+   "cut_db": -24.1,
+   "gain_db": 24.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -15.5,
+   "low": 0.023,
+   "peak": -1.0,
+   "ring_s": 0.26,
+   "score": 1.62,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.6",
+    "low end 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 2867,
+   "clip": 0,
+   "cut_db": -24.6,
+   "gain_db": 24.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -16.2,
+   "low": 0.098,
+   "peak": -1.0,
+   "ring_s": 0.28,
+   "score": 4.16,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.8",
+    "extra hits 2.0",
+    "harsh 0.6",
+    "low end 0.4",
+    "spiky (can't reach its loudness) 0.3"
+   ]
+  },
+  "4": {
+   "atk_ms": 4.0,
+   "bright": 509,
+   "clip": 0,
+   "cut_db": -32.5,
+   "gain_db": 32.7,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -15.5,
+   "low": 0.58,
+   "peak": -1.0,
+   "ring_s": 0.23,
+   "score": 3.3,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.3",
+    "extra hits 2.0",
+    "near-silent take 1.0"
+   ]
+  },
+  "5": {
+   "atk_ms": 28.0,
+   "bright": 747,
+   "clip": 0,
+   "cut_db": -29.0,
+   "gain_db": 1.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -16.1,
+   "low": 0.382,
+   "peak": -1.0,
+   "ring_s": 0.23,
+   "score": 6.6,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "long ring 0.3",
+    "spiky (can't reach its loudness) 0.3"
+   ]
+  },
+  "6": {
+   "atk_ms": 0.0,
+   "bright": 657,
+   "clip": 0,
+   "cut_db": -19.3,
+   "gain_db": 24.5,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.479,
+   "peak": -1.2,
+   "ring_s": 0.29,
+   "score": 4.9,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.9",
+    "extra hits 4.0"
+   ]
+  },
+  "7": {
+   "atk_ms": 10.0,
+   "bright": 296,
+   "clip": 0,
+   "cut_db": -32.4,
+   "gain_db": 16.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -15.6,
+   "low": 0.443,
+   "peak": -1.0,
+   "ring_s": 0.24,
+   "score": 1.73,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 1.3",
+    "long ring 0.4"
+   ]
+  },
+  "8": {
+   "atk_ms": 0.0,
+   "bright": 157,
+   "clip": 0,
+   "cut_db": -31.7,
+   "gain_db": 33.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.476,
+   "peak": -4.5,
+   "ring_s": 0.23,
+   "score": 5.31,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.3",
+    "extra hits 2.0",
+    "dull 2.0",
+    "near-silent take 1.0"
+   ]
+  },
+  "9": {
+   "atk_ms": 0.0,
+   "bright": 211,
+   "clip": 0,
+   "cut_db": -20.1,
+   "gain_db": 32.8,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.46,
+   "peak": -2.8,
+   "ring_s": 0.24,
+   "score": 6.13,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4",
+    "extra hits 4.0",
+    "dull 0.7",
+    "near-silent take 1.0"
+   ]
+  }
+ },
+ "ball_glass": {
+  "0": {
+   "atk_ms": 24.0,
+   "bright": 5024,
+   "clip": 0,
+   "cut_db": -24.9,
+   "gain_db": -0.5,
+   "hits": 1,
+   "lead_ms": 32,
+   "len": 0.249,
+   "loud": -18.4,
+   "low": 0.041,
+   "peak": -1.0,
+   "ring_s": 0.19,
+   "score": 7.94,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "harsh 1.0",
+    "spiky (can't reach its loudness) 0.9"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 762,
+   "clip": 77,
+   "cut_db": -32.4,
+   "gain_db": -6.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.205,
+   "loud": -15.0,
+   "low": 0.148,
+   "peak": -6.1,
+   "ring_s": 0.13,
+   "score": 2.88,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "clipped 0.9"
+   ]
+  },
+  "2": {
+   "atk_ms": 6.0,
+   "bright": 503,
+   "clip": 0,
+   "cut_db": -30.0,
+   "gain_db": 19.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.282,
+   "loud": -15.6,
+   "low": 0.33,
+   "peak": -1.0,
+   "ring_s": 0.2,
+   "score": 2.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 570,
+   "clip": 0,
+   "cut_db": -31.3,
+   "gain_db": 21.8,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.239,
+   "loud": -15.0,
+   "low": 0.253,
+   "peak": -1.4,
+   "ring_s": 0.16,
+   "score": 2.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0"
+   ]
+  }
+ },
+ "ball_ramp": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 292,
+   "clip": 0,
+   "cut_db": -30.2,
+   "gain_db": 17.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.418,
+   "loud": -14.0,
+   "low": 0.397,
+   "peak": -2.8,
+   "ring_s": 0.31,
+   "score": 2.12,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "dull 0.1"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 172,
+   "clip": 0,
+   "cut_db": -37.3,
+   "gain_db": 40.2,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.42,
+   "loud": -14.0,
+   "low": 0.392,
+   "peak": -3.9,
+   "ring_s": 0.28,
+   "score": 5.41,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "dull 2.4",
+    "near-silent take 1.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 12.0,
+   "bright": 402,
+   "clip": 0,
+   "cut_db": -27.4,
+   "gain_db": 27.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.391,
+   "loud": -14.0,
+   "low": 0.471,
+   "peak": -1.8,
+   "ring_s": 0.31,
+   "score": 4.0,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.0",
+    "extra hits 2.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 4.0,
+   "bright": 312,
+   "clip": 0,
+   "cut_db": -29.7,
+   "gain_db": 22.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.346,
+   "loud": -15.9,
+   "low": 0.421,
+   "peak": -1.0,
+   "ring_s": 0.26,
+   "score": 2.2,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "spiky (can't reach its loudness) 0.2"
+   ]
+  }
+ },
+ "banner": {
+  "0": {
+   "atk_ms": 100.0,
+   "bright": 2460,
+   "clip": 3,
+   "cut_db": -29.6,
+   "gain_db": -4.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.491,
+   "loud": -17.0,
+   "low": 0.307,
+   "peak": -4.5,
+   "ring_s": 0.27,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "1": {
+   "atk_ms": 88.0,
+   "bright": 915,
+   "clip": 711,
+   "cut_db": -35.4,
+   "gain_db": -11.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.703,
+   "loud": -17.0,
+   "low": 0.513,
+   "peak": -11.2,
+   "ring_s": 0.38,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 22.0,
+   "bright": 1122,
+   "clip": 109,
+   "cut_db": -36.5,
+   "gain_db": -10.6,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.556,
+   "loud": -17.0,
+   "low": 0.62,
+   "peak": -10.6,
+   "ring_s": 0.26,
+   "score": 1.04,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 1159,
+   "clip": 52,
+   "cut_db": -32.7,
+   "gain_db": -9.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.403,
+   "loud": -17.0,
+   "low": 0.497,
+   "peak": -9.6,
+   "ring_s": 0.21,
+   "score": 0.76,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.8"
+   ]
+  }
+ },
+ "blowup": {
+  "0": {
+   "atk_ms": 10.0,
+   "bright": 2785,
+   "clip": 8,
+   "cut_db": -17.0,
+   "gain_db": -1.0,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 1.012,
+   "loud": -12.0,
+   "low": 0.534,
+   "peak": -1.0,
+   "ring_s": 0.71,
+   "score": 0.54,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.5"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 2095,
+   "clip": 119,
+   "cut_db": -40.4,
+   "gain_db": -3.8,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.3,
+   "loud": -12.0,
+   "low": 0.544,
+   "peak": -3.8,
+   "ring_s": 0.85,
+   "score": 1.09,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.1"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 1308,
+   "clip": 99,
+   "cut_db": -83.7,
+   "gain_db": -5.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.3,
+   "loud": -12.0,
+   "low": 0.644,
+   "peak": -5.0,
+   "ring_s": 0.42,
+   "score": 0.99,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 6.0,
+   "bright": 1854,
+   "clip": 371,
+   "cut_db": -41.6,
+   "gain_db": -4.7,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.833,
+   "loud": -12.0,
+   "low": 0.4,
+   "peak": -4.7,
+   "ring_s": 0.5,
+   "score": 2.35,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 2.4"
+   ]
+  }
+ },
+ "boost": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 1999,
+   "clip": 86,
+   "cut_db": -6.1,
+   "gain_db": -5.4,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 1.0,
+   "loud": -14.0,
+   "low": 0.313,
+   "peak": -5.4,
+   "ring_s": 0.56,
+   "score": 2.91,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 2.0",
+    "clipped 0.9"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 848,
+   "clip": 1475,
+   "cut_db": -20.5,
+   "gain_db": -7.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.0,
+   "loud": -14.0,
+   "low": 0.671,
+   "peak": -7.9,
+   "ring_s": 0.74,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 787,
+   "clip": 913,
+   "cut_db": -17.7,
+   "gain_db": -8.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.0,
+   "loud": -14.0,
+   "low": 0.492,
+   "peak": -8.0,
+   "ring_s": 0.71,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 1195,
+   "clip": 1603,
+   "cut_db": -32.3,
+   "gain_db": -8.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.0,
+   "loud": -14.0,
+   "low": 0.466,
+   "peak": -8.9,
+   "ring_s": 0.71,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  }
+ },
+ "bump": {
+  "0": {
+   "atk_ms": 8.0,
+   "bright": 217,
+   "clip": 131,
+   "cut_db": -24.5,
+   "gain_db": -4.0,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.806,
+   "peak": -4.0,
+   "ring_s": 0.26,
+   "score": 5.24,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.1",
+    "extra hits 4.0",
+    "clipped 1.2"
+   ]
+  },
+  "1": {
+   "atk_ms": 172.0,
+   "bright": 3116,
+   "clip": 0,
+   "cut_db": -13.3,
+   "gain_db": 15.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.7,
+   "low": 0.576,
+   "peak": -1.0,
+   "ring_s": 0.13,
+   "score": 9.13,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "extra hits 2.0",
+    "harsh 1.0",
+    "cut off 0.2"
+   ]
+  },
+  "2": {
+   "atk_ms": 10.0,
+   "bright": 94,
+   "clip": 0,
+   "cut_db": -20.5,
+   "gain_db": 36.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.72,
+   "peak": -2.2,
+   "ring_s": 0.26,
+   "score": 5.1,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.1",
+    "extra hits 2.0",
+    "dull 2.0",
+    "near-silent take 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 10.0,
+   "bright": 90,
+   "clip": 0,
+   "cut_db": -24.3,
+   "gain_db": 31.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.67,
+   "peak": -1.8,
+   "ring_s": 0.27,
+   "score": 5.37,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "extra hits 2.0",
+    "dull 2.2",
+    "near-silent take 1.0"
+   ]
+  },
+  "4": {
+   "atk_ms": 4.0,
+   "bright": 122,
+   "clip": 0,
+   "cut_db": -12.8,
+   "gain_db": 15.4,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -14.0,
+   "low": 0.683,
+   "peak": -1.5,
+   "ring_s": 0.28,
+   "score": 7.43,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "extra hits 6.0",
+    "dull 0.9",
+    "cut off 0.3"
+   ]
+  },
+  "5": {
+   "atk_ms": 14.0,
+   "bright": 2578,
+   "clip": 0,
+   "cut_db": -30.4,
+   "gain_db": -0.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.251,
+   "loud": -14.0,
+   "low": 0.201,
+   "peak": -1.0,
+   "ring_s": 0.16,
+   "score": 0.47,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.3",
+    "harsh 0.1"
+   ]
+  },
+  "6": {
+   "atk_ms": 0.0,
+   "bright": 3958,
+   "clip": 0,
+   "cut_db": -27.0,
+   "gain_db": 9.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.22,
+   "loud": -15.5,
+   "low": 0.014,
+   "peak": -1.0,
+   "ring_s": 0.16,
+   "score": 2.52,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 2.0",
+    "low end 0.5"
+   ]
+  },
+  "7": {
+   "atk_ms": 0.0,
+   "bright": 3927,
+   "clip": 0,
+   "cut_db": -27.1,
+   "gain_db": 11.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.32,
+   "loud": -16.7,
+   "low": 0.371,
+   "peak": -1.0,
+   "ring_s": 0.26,
+   "score": 4.63,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.1",
+    "extra hits 2.0",
+    "harsh 2.0",
+    "spiky (can't reach its loudness) 0.6"
+   ]
+  }
+ },
+ "buzzer": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 2619,
+   "clip": 3,
+   "cut_db": -22.6,
+   "gain_db": -1.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 1.221,
+   "loud": -13.0,
+   "low": 0.006,
+   "peak": -1.2,
+   "ring_s": 0.31,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 2054,
+   "clip": 2058,
+   "cut_db": -0.3,
+   "gain_db": -6.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 1.5,
+   "loud": -13.0,
+   "low": 0.001,
+   "peak": -6.6,
+   "ring_s": 0.61,
+   "score": 6.42,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 3.4",
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 3084,
+   "clip": 50,
+   "cut_db": -0.1,
+   "gain_db": -3.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 1.091,
+   "loud": -13.0,
+   "low": 0.001,
+   "peak": -3.6,
+   "ring_s": 0.63,
+   "score": 4.22,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 3.5",
+    "clipped 0.8"
+   ]
+  },
+  "3": {
+   "atk_ms": 2.0,
+   "bright": 2095,
+   "clip": 29,
+   "cut_db": -80.7,
+   "gain_db": -4.2,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.5,
+   "loud": -13.0,
+   "low": 0.003,
+   "peak": -4.2,
+   "ring_s": 0.28,
+   "score": 0.65,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.6"
+   ]
+  }
+ },
+ "call": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 7763,
+   "clip": 0,
+   "cut_db": -31.0,
+   "gain_db": 4.1,
+   "hits": 10,
+   "lead_ms": 0,
+   "len": 0.457,
+   "loud": -18.2,
+   "low": 0.019,
+   "peak": -1.0,
+   "ring_s": 0.35,
+   "score": 6.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 6.0"
+   ]
+  },
+  "1": {
+   "atk_ms": 50.0,
+   "bright": 5909,
+   "clip": 0,
+   "cut_db": -13.3,
+   "gain_db": 5.2,
+   "hits": 5,
+   "lead_ms": 0,
+   "len": 0.48,
+   "loud": -18.0,
+   "low": 0.001,
+   "peak": -1.4,
+   "ring_s": 0.23,
+   "score": 6.17,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "cut off 0.2"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 7365,
+   "clip": 0,
+   "cut_db": -40.7,
+   "gain_db": 0.1,
+   "hits": 8,
+   "lead_ms": 0,
+   "len": 0.48,
+   "loud": -18.0,
+   "low": 0.0,
+   "peak": -2.3,
+   "ring_s": 0.06,
+   "score": 4.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 4.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 48.0,
+   "bright": 7631,
+   "clip": 0,
+   "cut_db": -4.7,
+   "gain_db": 3.8,
+   "hits": 8,
+   "lead_ms": 0,
+   "len": 0.48,
+   "loud": -18.0,
+   "low": 0.0,
+   "peak": -2.9,
+   "ring_s": 0.36,
+   "score": 12.32,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "extra hits 4.0",
+    "cut off 2.3"
+   ]
+  }
+ },
+ "catch": {
+  "0": {
+   "atk_ms": 38.0,
+   "bright": 804,
+   "clip": 12,
+   "cut_db": -45.9,
+   "gain_db": -8.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.25,
+   "loud": -14.0,
+   "low": 0.932,
+   "peak": -8.2,
+   "ring_s": 0.08,
+   "score": 6.56,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "clipped 0.6"
+   ]
+  },
+  "1": {
+   "atk_ms": 20.0,
+   "bright": 2431,
+   "clip": 20,
+   "cut_db": -33.0,
+   "gain_db": -3.4,
+   "hits": 1,
+   "lead_ms": 26,
+   "len": 0.16,
+   "loud": -14.0,
+   "low": 0.4,
+   "peak": -3.4,
+   "ring_s": 0.06,
+   "score": 5.27,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 4.7",
+    "clipped 0.6"
+   ]
+  },
+  "2": {
+   "atk_ms": 10.0,
+   "bright": 838,
+   "clip": 0,
+   "cut_db": -24.1,
+   "gain_db": 43.8,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.28,
+   "loud": -14.0,
+   "low": 0.814,
+   "peak": -1.2,
+   "ring_s": 0.21,
+   "score": 5.13,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 1.3",
+    "long ring 0.8",
+    "extra hits 2.0",
+    "near-silent take 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 2.0,
+   "bright": 2915,
+   "clip": 0,
+   "cut_db": -41.6,
+   "gain_db": 12.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.28,
+   "loud": -16.9,
+   "low": 0.43,
+   "peak": -1.0,
+   "ring_s": 0.18,
+   "score": 1.1,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4",
+    "spiky (can't reach its loudness) 0.7"
+   ]
+  },
+  "4": {
+   "atk_ms": 0.0,
+   "bright": 3232,
+   "clip": 0,
+   "cut_db": -26.2,
+   "gain_db": 3.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.133,
+   "loud": -14.3,
+   "low": 0.332,
+   "peak": -1.0,
+   "ring_s": 0.09,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ },
+ "charge": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 2362,
+   "clip": 0,
+   "cut_db": -60.0,
+   "gain_db": -1.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 1.88,
+   "loud": -20.0,
+   "low": 0.194,
+   "peak": -6.8,
+   "ring_s": 0.34,
+   "score": 4.9,
+   "steady_db": 9.8,
+   "why": [
+    "unsteady 4.9"
+   ]
+  },
+  "1": {
+   "atk_ms": 26.0,
+   "bright": 162,
+   "clip": 0,
+   "cut_db": -60.0,
+   "gain_db": -8.8,
+   "hits": 10,
+   "lead_ms": 0,
+   "len": 1.88,
+   "loud": -20.0,
+   "low": 0.244,
+   "peak": -10.1,
+   "ring_s": 0.13,
+   "score": 0.9,
+   "steady_db": 1.8,
+   "why": [
+    "unsteady 0.9"
+   ]
+  },
+  "2": {
+   "atk_ms": 1590.0,
+   "bright": 70,
+   "clip": 0,
+   "cut_db": -60.0,
+   "gain_db": -0.3,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 1.88,
+   "loud": -20.0,
+   "low": 0.685,
+   "peak": -5.9,
+   "ring_s": 0.27,
+   "score": 6.45,
+   "steady_db": 6.3,
+   "why": [
+    "dull 3.3",
+    "unsteady 3.1"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 133,
+   "clip": 0,
+   "cut_db": -60.0,
+   "gain_db": -0.4,
+   "hits": 6,
+   "lead_ms": 0,
+   "len": 1.88,
+   "loud": -20.0,
+   "low": 0.327,
+   "peak": -11.1,
+   "ring_s": 0.35,
+   "score": 1.62,
+   "steady_db": 2.2,
+   "why": [
+    "dull 0.5",
+    "unsteady 1.1"
+   ]
+  }
+ },
+ "dash": {
+  "0": {
+   "atk_ms": 30.0,
+   "bright": 1260,
+   "clip": 1,
+   "cut_db": -22.4,
+   "gain_db": -3.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.335,
+   "loud": -15.0,
+   "low": 0.182,
+   "peak": -3.4,
+   "ring_s": 0.21,
+   "score": 0.26,
+   "steady_db": 0.0,
+   "why": [
+    "low end 0.3"
+   ]
+  },
+  "1": {
+   "atk_ms": 80.0,
+   "bright": 874,
+   "clip": 0,
+   "cut_db": -30.9,
+   "gain_db": -3.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.324,
+   "loud": -15.0,
+   "low": 0.299,
+   "peak": -3.4,
+   "ring_s": 0.17,
+   "score": 2.56,
+   "steady_db": 0.0,
+   "why": [
+    "dull 1.4",
+    "low end 1.2"
+   ]
+  },
+  "2": {
+   "atk_ms": 50.0,
+   "bright": 955,
+   "clip": 0,
+   "cut_db": -34.8,
+   "gain_db": -3.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.336,
+   "loud": -15.0,
+   "low": 0.522,
+   "peak": -5.4,
+   "ring_s": 0.13,
+   "score": 3.96,
+   "steady_db": 0.0,
+   "why": [
+    "dull 1.0",
+    "low end 3.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 92.0,
+   "bright": 1019,
+   "clip": 6,
+   "cut_db": -34.1,
+   "gain_db": -6.3,
+   "hits": 1,
+   "lead_ms": 1,
+   "len": 0.322,
+   "loud": -15.0,
+   "low": 0.653,
+   "peak": -6.3,
+   "ring_s": 0.11,
+   "score": 5.56,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.3",
+    "dull 0.7",
+    "low end 4.0",
+    "clipped 0.5"
+   ]
+  },
+  "4": {
+   "atk_ms": 122.0,
+   "bright": 248,
+   "clip": 138,
+   "cut_db": -29.1,
+   "gain_db": -9.6,
+   "hits": 2,
+   "lead_ms": 1,
+   "len": 0.323,
+   "loud": -15.0,
+   "low": 0.902,
+   "peak": -9.6,
+   "ring_s": 0.13,
+   "score": 15.08,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 1.1",
+    "dull 6.8",
+    "low end 6.0",
+    "clipped 1.2"
+   ]
+  },
+  "5": {
+   "atk_ms": 124.0,
+   "bright": 1423,
+   "clip": 0,
+   "cut_db": -24.9,
+   "gain_db": 2.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.335,
+   "loud": -15.1,
+   "low": 0.406,
+   "peak": -1.0,
+   "ring_s": 0.12,
+   "score": 3.15,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 1.1",
+    "low end 2.0"
+   ]
+  },
+  "6": {
+   "atk_ms": 100.0,
+   "bright": 2199,
+   "clip": 0,
+   "cut_db": -20.6,
+   "gain_db": 1.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.295,
+   "loud": -15.9,
+   "low": 0.186,
+   "peak": -1.0,
+   "ring_s": 0.14,
+   "score": 0.79,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.5",
+    "low end 0.3"
+   ]
+  }
+ },
+ "dunk": {
+  "0": {
+   "atk_ms": 910.0,
+   "bright": 1341,
+   "clip": 1162,
+   "cut_db": -5.9,
+   "gain_db": -3.3,
+   "hits": 5,
+   "lead_ms": 0,
+   "len": 2.9,
+   "loud": -11.0,
+   "low": 0.278,
+   "peak": -3.3,
+   "ring_s": 0.38,
+   "score": 11.03,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "cut off 2.0",
+    "clipped 3.0"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 1469,
+   "clip": 42,
+   "cut_db": -20.9,
+   "gain_db": -1.0,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 2.22,
+   "loud": -11.2,
+   "low": 0.105,
+   "peak": -1.0,
+   "ring_s": 1.9,
+   "score": 0.71,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.7"
+   ]
+  },
+  "2": {
+   "atk_ms": 4.0,
+   "bright": 1142,
+   "clip": 386,
+   "cut_db": -26.1,
+   "gain_db": -3.1,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 2.9,
+   "loud": -11.0,
+   "low": 0.107,
+   "peak": -3.1,
+   "ring_s": 2.39,
+   "score": 2.43,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 2.4"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 1066,
+   "clip": 177,
+   "cut_db": -21.4,
+   "gain_db": -1.8,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 2.659,
+   "loud": -11.0,
+   "low": 0.114,
+   "peak": -1.8,
+   "ring_s": 2.27,
+   "score": 1.39,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.4"
+   ]
+  }
+ },
+ "fake": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 4350,
+   "clip": 0,
+   "cut_db": -9.1,
+   "gain_db": 3.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -16.0,
+   "low": 0.554,
+   "peak": -3.2,
+   "ring_s": 0.38,
+   "score": 1.59,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.4",
+    "cut off 1.2"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 4026,
+   "clip": 0,
+   "cut_db": -22.3,
+   "gain_db": -2.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -16.0,
+   "low": 0.452,
+   "peak": -3.5,
+   "ring_s": 0.25,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 3755,
+   "clip": 0,
+   "cut_db": -12.6,
+   "gain_db": 9.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -16.0,
+   "low": 0.001,
+   "peak": -1.1,
+   "ring_s": 0.38,
+   "score": 0.35,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 0.4"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 8323,
+   "clip": 0,
+   "cut_db": -19.7,
+   "gain_db": 4.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -16.0,
+   "low": 0.001,
+   "peak": -1.9,
+   "ring_s": 0.42,
+   "score": 3.17,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 3.2"
+   ]
+  }
+ },
+ "goal": {
+  "0": {
+   "atk_ms": 80.0,
+   "bright": 1576,
+   "clip": 1588,
+   "cut_db": -0.4,
+   "gain_db": -4.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 2.4,
+   "loud": -12.0,
+   "low": 0.018,
+   "peak": -4.6,
+   "ring_s": 0.5,
+   "score": 8.4,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.0",
+    "cut off 3.4",
+    "clipped 3.0"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 2666,
+   "clip": 1260,
+   "cut_db": -12.2,
+   "gain_db": -3.2,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 2.4,
+   "loud": -12.0,
+   "low": 0.006,
+   "peak": -3.2,
+   "ring_s": 2.19,
+   "score": 3.45,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 0.5",
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 1978,
+   "clip": 1311,
+   "cut_db": -48.5,
+   "gain_db": -5.2,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 2.4,
+   "loud": -12.0,
+   "low": 0.003,
+   "peak": -5.2,
+   "ring_s": 0.89,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 1838,
+   "clip": 1972,
+   "cut_db": -51.6,
+   "gain_db": -6.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 2.4,
+   "loud": -12.0,
+   "low": 0.003,
+   "peak": -6.0,
+   "ring_s": 0.33,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  }
+ },
+ "jet": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 1642,
+   "clip": 7,
+   "cut_db": -31.9,
+   "gain_db": -2.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.6,
+   "loud": -15.0,
+   "low": 0.149,
+   "peak": -2.6,
+   "ring_s": 0.46,
+   "score": 0.54,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.5"
+   ]
+  },
+  "1": {
+   "atk_ms": 4.0,
+   "bright": 1473,
+   "clip": 570,
+   "cut_db": -40.6,
+   "gain_db": -9.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.588,
+   "loud": -15.0,
+   "low": 0.417,
+   "peak": -9.8,
+   "ring_s": 0.25,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 4.0,
+   "bright": 1188,
+   "clip": 628,
+   "cut_db": -32.8,
+   "gain_db": -9.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.586,
+   "loud": -15.0,
+   "low": 0.341,
+   "peak": -9.3,
+   "ring_s": 0.19,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 4.0,
+   "bright": 1608,
+   "clip": 179,
+   "cut_db": -23.2,
+   "gain_db": -8.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.6,
+   "loud": -15.0,
+   "low": 0.385,
+   "peak": -8.7,
+   "ring_s": 0.21,
+   "score": 1.4,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.4"
+   ]
+  }
+ },
+ "jump": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 8243,
+   "clip": 0,
+   "cut_db": -24.4,
+   "gain_db": -3.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -18.0,
+   "low": 0.045,
+   "peak": -4.6,
+   "ring_s": 0.24,
+   "score": 1.11,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4",
+    "harsh 0.7"
+   ]
+  },
+  "1": {
+   "atk_ms": 4.0,
+   "bright": 2028,
+   "clip": 0,
+   "cut_db": -35.4,
+   "gain_db": -5.7,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.212,
+   "loud": -18.0,
+   "low": 0.476,
+   "peak": -5.8,
+   "ring_s": 0.1,
+   "score": 3.41,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "low end 1.4"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 3886,
+   "clip": 0,
+   "cut_db": -19.5,
+   "gain_db": -1.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -18.0,
+   "low": 0.199,
+   "peak": -3.5,
+   "ring_s": 0.11,
+   "score": 2.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 2.0,
+   "bright": 3059,
+   "clip": 12,
+   "cut_db": -23.4,
+   "gain_db": -10.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.19,
+   "loud": -18.0,
+   "low": 0.802,
+   "peak": -10.0,
+   "ring_s": 0.06,
+   "score": 4.58,
+   "steady_db": 0.0,
+   "why": [
+    "low end 4.0",
+    "clipped 0.6"
+   ]
+  },
+  "4": {
+   "atk_ms": 0.0,
+   "bright": 7240,
+   "clip": 0,
+   "cut_db": -58.9,
+   "gain_db": 9.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -18.0,
+   "low": 0.224,
+   "peak": -4.0,
+   "ring_s": 0.06,
+   "score": 0.15,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.1"
+   ]
+  },
+  "5": {
+   "atk_ms": 0.0,
+   "bright": 9013,
+   "clip": 0,
+   "cut_db": -29.2,
+   "gain_db": 4.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.248,
+   "loud": -18.0,
+   "low": 0.016,
+   "peak": -2.5,
+   "ring_s": 0.19,
+   "score": 1.09,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 1.1"
+   ]
+  },
+  "6": {
+   "atk_ms": 24.0,
+   "bright": 6195,
+   "clip": 1,
+   "cut_db": -25.8,
+   "gain_db": -2.5,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.219,
+   "loud": -18.0,
+   "low": 0.142,
+   "peak": -2.5,
+   "ring_s": 0.15,
+   "score": 2.8,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.8"
+   ]
+  },
+  "7": {
+   "atk_ms": 0.0,
+   "bright": 7364,
+   "clip": 0,
+   "cut_db": -24.9,
+   "gain_db": 3.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.198,
+   "loud": -18.0,
+   "low": 0.139,
+   "peak": -2.3,
+   "ring_s": 0.15,
+   "score": 0.22,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.2"
+   ]
+  }
+ },
+ "land": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 638,
+   "clip": 0,
+   "cut_db": -24.2,
+   "gain_db": 8.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.36,
+   "loud": -15.2,
+   "low": 0.466,
+   "peak": -1.0,
+   "ring_s": 0.3,
+   "score": 2.4,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4",
+    "extra hits 2.0"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 5362,
+   "clip": 0,
+   "cut_db": -28.9,
+   "gain_db": 0.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.35,
+   "loud": -15.6,
+   "low": 0.112,
+   "peak": -1.0,
+   "ring_s": 0.31,
+   "score": 6.81,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.5",
+    "extra hits 2.0",
+    "harsh 4.3",
+    "low end 0.1"
+   ]
+  },
+  "10": {
+   "atk_ms": 2.0,
+   "bright": 703,
+   "clip": 0,
+   "cut_db": -19.8,
+   "gain_db": 27.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.36,
+   "loud": -15.0,
+   "low": 0.711,
+   "peak": -2.0,
+   "ring_s": 0.29,
+   "score": 2.32,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.3",
+    "extra hits 2.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 4493,
+   "clip": 0,
+   "cut_db": -29.2,
+   "gain_db": 0.5,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.36,
+   "loud": -15.8,
+   "low": 0.154,
+   "peak": -1.0,
+   "ring_s": 0.31,
+   "score": 3.98,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.5",
+    "harsh 3.5"
+   ]
+  },
+  "3": {
+   "atk_ms": 2.0,
+   "bright": 6744,
+   "clip": 0,
+   "cut_db": -28.2,
+   "gain_db": -2.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.318,
+   "loud": -15.0,
+   "low": 0.072,
+   "peak": -2.3,
+   "ring_s": 0.25,
+   "score": 5.64,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 5.3",
+    "low end 0.4"
+   ]
+  },
+  "4": {
+   "atk_ms": 10.0,
+   "bright": 1841,
+   "clip": 0,
+   "cut_db": -29.5,
+   "gain_db": -3.4,
+   "hits": 2,
+   "lead_ms": 27,
+   "len": 0.253,
+   "loud": -15.0,
+   "low": 0.443,
+   "peak": -3.7,
+   "ring_s": 0.18,
+   "score": 2.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0"
+   ]
+  },
+  "5": {
+   "atk_ms": 6.0,
+   "bright": 80,
+   "clip": 0,
+   "cut_db": -21.8,
+   "gain_db": 11.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.36,
+   "loud": -15.0,
+   "low": 0.7,
+   "peak": -2.8,
+   "ring_s": 0.3,
+   "score": 4.15,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4",
+    "extra hits 2.0",
+    "dull 1.8"
+   ]
+  },
+  "6": {
+   "atk_ms": 2.0,
+   "bright": 80,
+   "clip": 0,
+   "cut_db": -26.0,
+   "gain_db": 9.8,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.347,
+   "loud": -15.0,
+   "low": 0.737,
+   "peak": -3.0,
+   "ring_s": 0.26,
+   "score": 5.83,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.1",
+    "extra hits 4.0",
+    "dull 1.8"
+   ]
+  },
+  "7": {
+   "atk_ms": 0.0,
+   "bright": 177,
+   "clip": 0,
+   "cut_db": -21.4,
+   "gain_db": 25.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.36,
+   "loud": -15.0,
+   "low": 0.572,
+   "peak": -3.4,
+   "ring_s": 0.31,
+   "score": 2.48,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.5",
+    "extra hits 2.0"
+   ]
+  },
+  "8": {
+   "atk_ms": 10.0,
+   "bright": 2090,
+   "clip": 1,
+   "cut_db": -29.9,
+   "gain_db": -1.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.288,
+   "loud": -15.0,
+   "low": 0.456,
+   "peak": -1.4,
+   "ring_s": 0.22,
+   "score": 2.19,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "harsh 0.2"
+   ]
+  },
+  "9": {
+   "atk_ms": 2.0,
+   "bright": 2426,
+   "clip": 0,
+   "cut_db": -23.3,
+   "gain_db": 17.1,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.334,
+   "loud": -16.9,
+   "low": 0.443,
+   "peak": -1.0,
+   "ring_s": 0.26,
+   "score": 3.12,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.1",
+    "extra hits 2.0",
+    "harsh 0.8",
+    "spiky (can't reach its loudness) 0.2"
+   ]
+  }
+ },
+ "launch": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 4083,
+   "clip": 0,
+   "cut_db": -30.6,
+   "gain_db": 1.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.362,
+   "loud": -16.0,
+   "low": 0.034,
+   "peak": -1.5,
+   "ring_s": 0.22,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "1": {
+   "atk_ms": 6.0,
+   "bright": 503,
+   "clip": 0,
+   "cut_db": -31.2,
+   "gain_db": 30.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.5,
+   "loud": -16.0,
+   "low": 0.427,
+   "peak": -3.1,
+   "ring_s": 0.39,
+   "score": 1.0,
+   "steady_db": 0.0,
+   "why": [
+    "near-silent take 1.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 46.0,
+   "bright": 3353,
+   "clip": 18,
+   "cut_db": -29.7,
+   "gain_db": -5.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.222,
+   "loud": -16.0,
+   "low": 0.37,
+   "peak": -5.6,
+   "ring_s": 0.1,
+   "score": 3.19,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.6",
+    "clipped 0.6"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 6353,
+   "clip": 0,
+   "cut_db": -26.2,
+   "gain_db": 19.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.389,
+   "loud": -16.8,
+   "low": 0.139,
+   "peak": -1.0,
+   "ring_s": 0.34,
+   "score": 0.25,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.2"
+   ]
+  }
+ },
+ "pickup": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 6576,
+   "clip": 0,
+   "cut_db": -26.4,
+   "gain_db": 0.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.207,
+   "loud": -17.0,
+   "low": 0.144,
+   "peak": -2.3,
+   "ring_s": 0.12,
+   "score": 0.4,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.4"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 1590,
+   "clip": 0,
+   "cut_db": -33.7,
+   "gain_db": 25.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.28,
+   "loud": -17.0,
+   "low": 0.745,
+   "peak": -4.9,
+   "ring_s": 0.18,
+   "score": 0.4,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.4"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 1772,
+   "clip": 0,
+   "cut_db": -30.3,
+   "gain_db": 16.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.28,
+   "loud": -17.0,
+   "low": 0.872,
+   "peak": -4.4,
+   "ring_s": 0.13,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 26.0,
+   "bright": 1574,
+   "clip": 7,
+   "cut_db": -31.8,
+   "gain_db": -5.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.113,
+   "loud": -17.0,
+   "low": 0.4,
+   "peak": -5.2,
+   "ring_s": 0.01,
+   "score": 6.54,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "clipped 0.5"
+   ]
+  }
+ },
+ "reassemble": {
+  "0": {
+   "atk_ms": 14.0,
+   "bright": 7272,
+   "clip": 0,
+   "cut_db": -29.1,
+   "gain_db": -0.3,
+   "hits": 5,
+   "lead_ms": 0,
+   "len": 0.62,
+   "loud": -18.0,
+   "low": 0.001,
+   "peak": -1.2,
+   "ring_s": 0.54,
+   "score": 0.83,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.8"
+   ]
+  },
+  "1": {
+   "atk_ms": 96.0,
+   "bright": 7803,
+   "clip": 0,
+   "cut_db": -4.1,
+   "gain_db": 1.3,
+   "hits": 9,
+   "lead_ms": 13,
+   "len": 0.546,
+   "loud": -22.6,
+   "low": 0.002,
+   "peak": -1.0,
+   "ring_s": 0.33,
+   "score": 5.16,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 1.1",
+    "cut off 2.5",
+    "spiky (can't reach its loudness) 1.6"
+   ]
+  },
+  "2": {
+   "atk_ms": 24.0,
+   "bright": 6887,
+   "clip": 1,
+   "cut_db": -7.7,
+   "gain_db": -1.0,
+   "hits": 11,
+   "lead_ms": 7,
+   "len": 0.784,
+   "loud": -20.5,
+   "low": 0.0,
+   "peak": -1.0,
+   "ring_s": 0.12,
+   "score": 2.67,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.6",
+    "cut off 1.6",
+    "spiky (can't reach its loudness) 0.5"
+   ]
+  },
+  "3": {
+   "atk_ms": 6.0,
+   "bright": 6868,
+   "clip": 2,
+   "cut_db": -15.3,
+   "gain_db": -1.0,
+   "hits": 10,
+   "lead_ms": 0,
+   "len": 0.681,
+   "loud": -18.6,
+   "low": 0.003,
+   "peak": -1.0,
+   "ring_s": 0.57,
+   "score": 0.58,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.6"
+   ]
+  }
+ },
+ "rim": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 1159,
+   "clip": 0,
+   "cut_db": -27.5,
+   "gain_db": 17.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.394,
+   "loud": -17.0,
+   "low": 0.589,
+   "peak": -1.0,
+   "ring_s": 0.35,
+   "score": 4.36,
+   "steady_db": 0.0,
+   "why": [
+    "low end 3.1",
+    "spiky (can't reach its loudness) 1.2"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 3600,
+   "clip": 0,
+   "cut_db": -31.3,
+   "gain_db": 15.7,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.355,
+   "loud": -18.5,
+   "low": 0.032,
+   "peak": -1.0,
+   "ring_s": 0.27,
+   "score": 4.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "spiky (can't reach its loudness) 2.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 3164,
+   "clip": 0,
+   "cut_db": -30.8,
+   "gain_db": 5.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.375,
+   "loud": -17.8,
+   "low": 0.006,
+   "peak": -1.0,
+   "ring_s": 0.3,
+   "score": 1.65,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 1.7"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 2727,
+   "clip": 0,
+   "cut_db": -27.6,
+   "gain_db": 19.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.387,
+   "loud": -17.0,
+   "low": 0.01,
+   "peak": -1.0,
+   "ring_s": 0.33,
+   "score": 3.25,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "spiky (can't reach its loudness) 1.2"
+   ]
+  }
+ },
+ "shockwave": {
+  "0": {
+   "atk_ms": 56.0,
+   "bright": 1097,
+   "clip": 214,
+   "cut_db": -12.2,
+   "gain_db": -7.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.764,
+   "loud": -14.0,
+   "low": 0.41,
+   "peak": -7.9,
+   "ring_s": 0.61,
+   "score": 8.02,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "cut off 0.5",
+    "clipped 1.6"
+   ]
+  },
+  "1": {
+   "atk_ms": 6.0,
+   "bright": 77,
+   "clip": 1883,
+   "cut_db": -82.7,
+   "gain_db": -10.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.8,
+   "loud": -14.0,
+   "low": 0.782,
+   "peak": -10.1,
+   "ring_s": 0.17,
+   "score": 5.89,
+   "steady_db": 0.0,
+   "why": [
+    "dull 2.9",
+    "clipped 3.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 1422,
+   "clip": 851,
+   "cut_db": -34.7,
+   "gain_db": -8.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.722,
+   "loud": -14.0,
+   "low": 0.488,
+   "peak": -8.4,
+   "ring_s": 0.21,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 241,
+   "clip": 3833,
+   "cut_db": -52.9,
+   "gain_db": -11.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.8,
+   "loud": -14.0,
+   "low": 0.707,
+   "peak": -11.3,
+   "ring_s": 0.33,
+   "score": 3.0,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 3.0"
+   ]
+  }
+ },
+ "shot": {
+  "0": {
+   "atk_ms": 88.0,
+   "bright": 912,
+   "clip": 87,
+   "cut_db": -35.5,
+   "gain_db": -7.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.447,
+   "loud": -14.0,
+   "low": 0.798,
+   "peak": -7.3,
+   "ring_s": 0.19,
+   "score": 6.94,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "clipped 0.9"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 3610,
+   "clip": 7,
+   "cut_db": -71.4,
+   "gain_db": -5.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.5,
+   "loud": -14.0,
+   "low": 0.548,
+   "peak": -5.6,
+   "ring_s": 0.06,
+   "score": 0.54,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.5"
+   ]
+  },
+  "2": {
+   "atk_ms": 58.0,
+   "bright": 2118,
+   "clip": 159,
+   "cut_db": -34.8,
+   "gain_db": -5.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.268,
+   "loud": -14.0,
+   "low": 0.759,
+   "peak": -5.6,
+   "ring_s": 0.12,
+   "score": 7.03,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 5.7",
+    "clipped 1.3"
+   ]
+  },
+  "3": {
+   "atk_ms": 6.0,
+   "bright": 1475,
+   "clip": 0,
+   "cut_db": -32.5,
+   "gain_db": -5.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.26,
+   "loud": -14.0,
+   "low": 0.776,
+   "peak": -5.5,
+   "ring_s": 0.13,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ },
+ "skrrt": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 3659,
+   "clip": 1,
+   "cut_db": -1.1,
+   "gain_db": -4.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -15.0,
+   "low": 0.0,
+   "peak": -4.6,
+   "ring_s": 0.41,
+   "score": 3.23,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 3.2"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 3832,
+   "clip": 0,
+   "cut_db": -31.8,
+   "gain_db": 0.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.251,
+   "loud": -15.0,
+   "low": 0.005,
+   "peak": -4.5,
+   "ring_s": 0.17,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 2660,
+   "clip": 0,
+   "cut_db": -31.5,
+   "gain_db": 3.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.161,
+   "loud": -16.5,
+   "low": 0.0,
+   "peak": -1.0,
+   "ring_s": 0.08,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 2475,
+   "clip": 1,
+   "cut_db": -42.1,
+   "gain_db": -2.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -15.0,
+   "low": 0.001,
+   "peak": -2.3,
+   "ring_s": 0.21,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "4": {
+   "atk_ms": 0.0,
+   "bright": 3757,
+   "clip": 0,
+   "cut_db": -34.9,
+   "gain_db": -2.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.351,
+   "loud": -15.0,
+   "low": 0.001,
+   "peak": -2.8,
+   "ring_s": 0.27,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ },
+ "slam": {
+  "0": {
+   "atk_ms": 6.0,
+   "bright": 50,
+   "clip": 0,
+   "cut_db": -35.1,
+   "gain_db": 1.6,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 0.681,
+   "loud": -12.8,
+   "low": 0.857,
+   "peak": -1.0,
+   "ring_s": 0.59,
+   "score": 5.44,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 4.0",
+    "dull 0.8",
+    "spiky (can't reach its loudness) 0.7"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 133,
+   "clip": 269,
+   "cut_db": -33.5,
+   "gain_db": -2.7,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.448,
+   "loud": -10.0,
+   "low": 0.652,
+   "peak": -2.7,
+   "ring_s": 0.36,
+   "score": 3.84,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "clipped 1.8"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 181,
+   "clip": 0,
+   "cut_db": -27.5,
+   "gain_db": 2.8,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.462,
+   "loud": -11.2,
+   "low": 0.692,
+   "peak": -1.0,
+   "ring_s": 0.38,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 8.0,
+   "bright": 78,
+   "clip": 423,
+   "cut_db": -64.9,
+   "gain_db": -1.8,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 1.1,
+   "loud": -10.0,
+   "low": 0.763,
+   "peak": -1.8,
+   "ring_s": 0.47,
+   "score": 6.62,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 4.0",
+    "clipped 2.6"
+   ]
+  }
+ },
+ "spin": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 5966,
+   "clip": 0,
+   "cut_db": -15.5,
+   "gain_db": 0.5,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.45,
+   "loud": -16.0,
+   "low": 0.0,
+   "peak": -2.2,
+   "ring_s": 0.39,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "1": {
+   "atk_ms": 6.0,
+   "bright": 2097,
+   "clip": 0,
+   "cut_db": -33.6,
+   "gain_db": -4.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.262,
+   "loud": -16.0,
+   "low": 0.002,
+   "peak": -4.5,
+   "ring_s": 0.11,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "2": {
+   "atk_ms": 8.0,
+   "bright": 2562,
+   "clip": 2,
+   "cut_db": -33.0,
+   "gain_db": -5.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.282,
+   "loud": -16.0,
+   "low": 0.001,
+   "peak": -5.1,
+   "ring_s": 0.15,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 70.0,
+   "bright": 2382,
+   "clip": 0,
+   "cut_db": -35.0,
+   "gain_db": -1.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.354,
+   "loud": -16.0,
+   "low": 0.002,
+   "peak": -3.4,
+   "ring_s": 0.16,
+   "score": 0.33,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.3"
+   ]
+  }
+ },
+ "step": {
+  "0": {
+   "atk_ms": 12.0,
+   "bright": 7518,
+   "clip": 0,
+   "cut_db": -14.0,
+   "gain_db": -0.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.3,
+   "low": 0.001,
+   "peak": -1.0,
+   "ring_s": 0.06,
+   "score": 5.77,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.0",
+    "extra hits 2.0",
+    "harsh 1.8"
+   ]
+  },
+  "1": {
+   "atk_ms": 100.0,
+   "bright": 8104,
+   "clip": 0,
+   "cut_db": -13.9,
+   "gain_db": -3.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.001,
+   "peak": -5.0,
+   "ring_s": 0.03,
+   "score": 8.09,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "harsh 2.1"
+   ]
+  },
+  "10": {
+   "atk_ms": 2.0,
+   "bright": 650,
+   "clip": 0,
+   "cut_db": -38.2,
+   "gain_db": 6.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.806,
+   "peak": -12.4,
+   "ring_s": 0.09,
+   "score": 2.45,
+   "steady_db": 0.0,
+   "why": [
+    "low end 2.4"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 9353,
+   "clip": 0,
+   "cut_db": -29.1,
+   "gain_db": 12.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.002,
+   "peak": -6.4,
+   "ring_s": 0.11,
+   "score": 2.71,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 2.7"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 9935,
+   "clip": 0,
+   "cut_db": -50.4,
+   "gain_db": 17.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.005,
+   "peak": -9.2,
+   "ring_s": 0.07,
+   "score": 2.97,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 3.0"
+   ]
+  },
+  "4": {
+   "atk_ms": 16.0,
+   "bright": 8470,
+   "clip": 0,
+   "cut_db": -33.5,
+   "gain_db": -3.7,
+   "hits": 1,
+   "lead_ms": 2,
+   "len": 0.131,
+   "loud": -24.0,
+   "low": 0.0,
+   "peak": -5.9,
+   "ring_s": 0.05,
+   "score": 5.61,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 3.3",
+    "harsh 2.3"
+   ]
+  },
+  "5": {
+   "atk_ms": 0.0,
+   "bright": 147,
+   "clip": 0,
+   "cut_db": -31.2,
+   "gain_db": -1.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.592,
+   "peak": -11.4,
+   "ring_s": 0.12,
+   "score": 7.07,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "dull 4.3",
+    "low end 0.7"
+   ]
+  },
+  "6": {
+   "atk_ms": 0.0,
+   "bright": 302,
+   "clip": 0,
+   "cut_db": -20.3,
+   "gain_db": -11.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.65,
+   "peak": -14.7,
+   "ring_s": 0.13,
+   "score": 2.58,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "dull 1.2",
+    "low end 1.2"
+   ]
+  },
+  "7": {
+   "atk_ms": 14.0,
+   "bright": 142,
+   "clip": 0,
+   "cut_db": -35.9,
+   "gain_db": -11.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.877,
+   "peak": -14.0,
+   "ring_s": 0.09,
+   "score": 10.16,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.7",
+    "dull 4.5",
+    "low end 3.0"
+   ]
+  },
+  "8": {
+   "atk_ms": 4.0,
+   "bright": 1685,
+   "clip": 0,
+   "cut_db": -32.6,
+   "gain_db": 6.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.18,
+   "peak": -8.5,
+   "ring_s": 0.09,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "9": {
+   "atk_ms": 8.0,
+   "bright": 329,
+   "clip": 0,
+   "cut_db": -31.0,
+   "gain_db": 8.6,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.18,
+   "loud": -24.0,
+   "low": 0.902,
+   "peak": -14.4,
+   "ring_s": 0.09,
+   "score": 6.73,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.7",
+    "extra hits 2.0",
+    "dull 0.8",
+    "low end 3.2"
+   ]
+  }
+ },
+ "swipe": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 5148,
+   "clip": 0,
+   "cut_db": -30.8,
+   "gain_db": -4.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.285,
+   "loud": -17.0,
+   "low": 0.003,
+   "peak": -4.6,
+   "ring_s": 0.15,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "1": {
+   "atk_ms": 32.0,
+   "bright": 499,
+   "clip": 146,
+   "cut_db": -20.5,
+   "gain_db": -11.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.249,
+   "loud": -17.0,
+   "low": 0.878,
+   "peak": -11.0,
+   "ring_s": 0.15,
+   "score": 12.22,
+   "steady_db": 0.0,
+   "why": [
+    "dull 4.8",
+    "low end 6.2",
+    "clipped 1.2"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 722,
+   "clip": 96,
+   "cut_db": -53.1,
+   "gain_db": -11.3,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -17.0,
+   "low": 0.821,
+   "peak": -11.3,
+   "ring_s": 0.15,
+   "score": 9.91,
+   "steady_db": 0.0,
+   "why": [
+    "dull 3.2",
+    "low end 5.8",
+    "clipped 1.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 46.0,
+   "bright": 669,
+   "clip": 2,
+   "cut_db": -35.0,
+   "gain_db": -9.8,
+   "hits": 1,
+   "lead_ms": 48,
+   "len": 0.256,
+   "loud": -17.0,
+   "low": 0.908,
+   "peak": -9.8,
+   "ring_s": 0.1,
+   "score": 9.96,
+   "steady_db": 0.0,
+   "why": [
+    "dull 3.5",
+    "low end 6.5"
+   ]
+  },
+  "4": {
+   "atk_ms": 60.0,
+   "bright": 5719,
+   "clip": 0,
+   "cut_db": -14.7,
+   "gain_db": 0.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -17.0,
+   "low": 0.0,
+   "peak": -1.7,
+   "ring_s": 0.16,
+   "score": 0.4,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.4"
+   ]
+  },
+  "5": {
+   "atk_ms": 60.0,
+   "bright": 1655,
+   "clip": 0,
+   "cut_db": -27.0,
+   "gain_db": -5.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.218,
+   "loud": -17.0,
+   "low": 0.641,
+   "peak": -5.6,
+   "ring_s": 0.08,
+   "score": 4.73,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.4",
+    "low end 4.3"
+   ]
+  },
+  "6": {
+   "atk_ms": 62.0,
+   "bright": 1551,
+   "clip": 111,
+   "cut_db": -33.0,
+   "gain_db": -10.4,
+   "hits": 1,
+   "lead_ms": 33,
+   "len": 0.23,
+   "loud": -17.0,
+   "low": 0.828,
+   "peak": -10.4,
+   "ring_s": 0.07,
+   "score": 7.36,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.5",
+    "low end 5.8",
+    "clipped 1.1"
+   ]
+  },
+  "7": {
+   "atk_ms": 154.0,
+   "bright": 5932,
+   "clip": 0,
+   "cut_db": -8.7,
+   "gain_db": 3.9,
+   "hits": 1,
+   "lead_ms": 2,
+   "len": 0.3,
+   "loud": -17.0,
+   "low": 0.006,
+   "peak": -1.9,
+   "ring_s": 0.08,
+   "score": 5.49,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 4.2",
+    "cut off 1.3"
+   ]
+  },
+  "8": {
+   "atk_ms": 28.0,
+   "bright": 4608,
+   "clip": 3,
+   "cut_db": -32.4,
+   "gain_db": -4.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.233,
+   "loud": -17.0,
+   "low": 0.004,
+   "peak": -4.1,
+   "ring_s": 0.09,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "9": {
+   "atk_ms": 60.0,
+   "bright": 1338,
+   "clip": 111,
+   "cut_db": -28.8,
+   "gain_db": -10.9,
+   "hits": 1,
+   "lead_ms": 52,
+   "len": 0.253,
+   "loud": -17.0,
+   "low": 0.93,
+   "peak": -10.9,
+   "ring_s": 0.1,
+   "score": 8.59,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.4",
+    "dull 0.5",
+    "low end 6.6",
+    "clipped 1.1"
+   ]
+  }
+ },
+ "swish": {
+  "0": {
+   "atk_ms": 68.0,
+   "bright": 397,
+   "clip": 0,
+   "cut_db": -29.7,
+   "gain_db": -0.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.631,
+   "loud": -14.3,
+   "low": 0.383,
+   "peak": -1.0,
+   "ring_s": 0.4,
+   "score": 1.4,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 1.4"
+   ]
+  },
+  "1": {
+   "atk_ms": 10.0,
+   "bright": 767,
+   "clip": 0,
+   "cut_db": -34.6,
+   "gain_db": 0.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.337,
+   "loud": -14.0,
+   "low": 0.087,
+   "peak": -2.1,
+   "ring_s": 0.2,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "2": {
+   "atk_ms": 6.0,
+   "bright": 412,
+   "clip": 0,
+   "cut_db": -35.1,
+   "gain_db": -3.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.217,
+   "loud": -14.0,
+   "low": 0.704,
+   "peak": -3.9,
+   "ring_s": 0.14,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 94.0,
+   "bright": 2595,
+   "clip": 0,
+   "cut_db": -30.7,
+   "gain_db": 1.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.404,
+   "loud": -15.6,
+   "low": 0.006,
+   "peak": -1.0,
+   "ring_s": 0.22,
+   "score": 2.7,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.7"
+   ]
+  }
+ },
+ "tackle": {
+  "0": {
+   "atk_ms": 10.0,
+   "bright": 2096,
+   "clip": 0,
+   "cut_db": -23.1,
+   "gain_db": 1.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.486,
+   "loud": -14.5,
+   "low": 0.643,
+   "peak": -1.0,
+   "ring_s": 0.37,
+   "score": 1.0,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 1.0"
+   ]
+  },
+  "1": {
+   "atk_ms": 4.0,
+   "bright": 767,
+   "clip": 96,
+   "cut_db": -29.9,
+   "gain_db": -4.2,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.6,
+   "loud": -11.0,
+   "low": 0.781,
+   "peak": -4.2,
+   "ring_s": 0.45,
+   "score": 0.98,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 1.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 508,
+   "clip": 0,
+   "cut_db": -35.1,
+   "gain_db": -0.1,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.508,
+   "loud": -11.0,
+   "low": 0.803,
+   "peak": -1.6,
+   "ring_s": 0.39,
+   "score": 2.0,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0"
+   ]
+  },
+  "3": {
+   "atk_ms": 2.0,
+   "bright": 1150,
+   "clip": 1,
+   "cut_db": -40.1,
+   "gain_db": -2.4,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.46,
+   "loud": -11.0,
+   "low": 0.85,
+   "peak": -2.4,
+   "ring_s": 0.29,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ },
+ "throw": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 1447,
+   "clip": 16,
+   "cut_db": -31.9,
+   "gain_db": -5.5,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.214,
+   "loud": -16.0,
+   "low": 0.445,
+   "peak": -5.5,
+   "ring_s": 0.13,
+   "score": 2.94,
+   "steady_db": 0.0,
+   "why": [
+    "low end 2.4",
+    "clipped 0.6"
+   ]
+  },
+  "1": {
+   "atk_ms": 44.0,
+   "bright": 76,
+   "clip": 464,
+   "cut_db": -23.5,
+   "gain_db": -11.0,
+   "hits": 1,
+   "lead_ms": 9,
+   "len": 0.17,
+   "loud": -16.0,
+   "low": 0.921,
+   "peak": -11.0,
+   "ring_s": 0.06,
+   "score": 19.38,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.2",
+    "dull 10.2",
+    "low end 6.2",
+    "clipped 2.8"
+   ]
+  },
+  "10": {
+   "atk_ms": 58.0,
+   "bright": 525,
+   "clip": 6,
+   "cut_db": -31.6,
+   "gain_db": -7.7,
+   "hits": 1,
+   "lead_ms": 1,
+   "len": 0.168,
+   "loud": -16.0,
+   "low": 0.75,
+   "peak": -7.7,
+   "ring_s": 0.03,
+   "score": 8.05,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 0.9",
+    "dull 1.8",
+    "low end 4.8",
+    "clipped 0.5"
+   ]
+  },
+  "2": {
+   "atk_ms": 40.0,
+   "bright": 63,
+   "clip": 37,
+   "cut_db": -33.0,
+   "gain_db": -10.7,
+   "hits": 1,
+   "lead_ms": 3,
+   "len": 0.25,
+   "loud": -16.0,
+   "low": 0.964,
+   "peak": -10.7,
+   "ring_s": 0.05,
+   "score": 18.2,
+   "steady_db": 0.0,
+   "why": [
+    "dull 11.0",
+    "low end 6.5",
+    "clipped 0.7"
+   ]
+  },
+  "3": {
+   "atk_ms": 30.0,
+   "bright": 143,
+   "clip": 346,
+   "cut_db": -28.9,
+   "gain_db": -12.2,
+   "hits": 1,
+   "lead_ms": 64,
+   "len": 0.168,
+   "loud": -16.0,
+   "low": 0.854,
+   "peak": -12.2,
+   "ring_s": 0.07,
+   "score": 15.31,
+   "steady_db": 0.0,
+   "why": [
+    "dull 7.5",
+    "low end 5.6",
+    "clipped 2.2"
+   ]
+  },
+  "4": {
+   "atk_ms": 0.0,
+   "bright": 96,
+   "clip": 0,
+   "cut_db": -42.9,
+   "gain_db": -6.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.34,
+   "loud": -16.0,
+   "low": 0.933,
+   "peak": -7.8,
+   "ring_s": 0.24,
+   "score": 15.44,
+   "steady_db": 0.0,
+   "why": [
+    "dull 9.2",
+    "low end 6.3"
+   ]
+  },
+  "5": {
+   "atk_ms": 26.0,
+   "bright": 1012,
+   "clip": 33,
+   "cut_db": -34.7,
+   "gain_db": -5.8,
+   "hits": 1,
+   "lead_ms": 37,
+   "len": 0.19,
+   "loud": -16.0,
+   "low": 0.024,
+   "peak": -5.8,
+   "ring_s": 0.07,
+   "score": 0.67,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 0.7"
+   ]
+  },
+  "6": {
+   "atk_ms": 8.0,
+   "bright": 372,
+   "clip": 0,
+   "cut_db": -30.7,
+   "gain_db": -4.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.189,
+   "loud": -16.0,
+   "low": 0.561,
+   "peak": -5.8,
+   "ring_s": 0.09,
+   "score": 6.6,
+   "steady_db": 0.0,
+   "why": [
+    "dull 3.3",
+    "low end 3.3"
+   ]
+  },
+  "7": {
+   "atk_ms": 40.0,
+   "bright": 306,
+   "clip": 0,
+   "cut_db": -31.1,
+   "gain_db": -7.0,
+   "hits": 2,
+   "lead_ms": 29,
+   "len": 0.269,
+   "loud": -16.0,
+   "low": 0.809,
+   "peak": -7.8,
+   "ring_s": 0.08,
+   "score": 9.43,
+   "steady_db": 0.0,
+   "why": [
+    "dull 4.2",
+    "low end 5.3"
+   ]
+  },
+  "8": {
+   "atk_ms": 2.0,
+   "bright": 568,
+   "clip": 0,
+   "cut_db": -24.9,
+   "gain_db": 29.2,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.172,
+   "loud": -16.0,
+   "low": 0.06,
+   "peak": -1.3,
+   "ring_s": 0.13,
+   "score": 1.48,
+   "steady_db": 0.0,
+   "why": [
+    "dull 1.5"
+   ]
+  },
+  "9": {
+   "atk_ms": 30.0,
+   "bright": 117,
+   "clip": 62,
+   "cut_db": -34.5,
+   "gain_db": -9.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.198,
+   "loud": -16.0,
+   "low": 0.871,
+   "peak": -9.8,
+   "ring_s": 0.09,
+   "score": 14.9,
+   "steady_db": 0.0,
+   "why": [
+    "dull 8.3",
+    "low end 5.8",
+    "clipped 0.8"
+   ]
+  }
+ },
+ "truck": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 915,
+   "clip": 384,
+   "cut_db": -18.9,
+   "gain_db": -5.9,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 0.85,
+   "loud": -13.0,
+   "low": 0.573,
+   "peak": -5.9,
+   "ring_s": 0.81,
+   "score": 2.42,
+   "steady_db": 0.0,
+   "why": [
+    "clipped 2.4"
+   ]
+  },
+  "1": {
+   "atk_ms": 100.0,
+   "bright": 1013,
+   "clip": 13,
+   "cut_db": -33.8,
+   "gain_db": -1.0,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.774,
+   "loud": -14.3,
+   "low": 0.481,
+   "peak": -1.0,
+   "ring_s": 0.56,
+   "score": 6.56,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0",
+    "clipped 0.6"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 944,
+   "clip": 0,
+   "cut_db": -31.6,
+   "gain_db": 4.0,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 0.679,
+   "loud": -14.6,
+   "low": 0.459,
+   "peak": -1.0,
+   "ring_s": 0.48,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 30.0,
+   "bright": 856,
+   "clip": 0,
+   "cut_db": -33.9,
+   "gain_db": 0.8,
+   "hits": 4,
+   "lead_ms": 0,
+   "len": 0.661,
+   "loud": -15.2,
+   "low": 0.403,
+   "peak": -1.0,
+   "ring_s": 0.51,
+   "score": 3.35,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 3.0",
+    "spiky (can't reach its loudness) 0.3"
+   ]
+  }
+ },
+ "ui_accept": {
+  "0": {
+   "atk_ms": 16.0,
+   "bright": 6075,
+   "clip": 0,
+   "cut_db": -16.4,
+   "gain_db": 0.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.35,
+   "loud": -18.0,
+   "low": 0.0,
+   "peak": -5.1,
+   "ring_s": 0.27,
+   "score": 3.33,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 3.3"
+   ]
+  },
+  "1": {
+   "atk_ms": 0.0,
+   "bright": 1561,
+   "clip": 47,
+   "cut_db": -7.8,
+   "gain_db": -11.0,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.35,
+   "loud": -18.0,
+   "low": 0.001,
+   "peak": -11.0,
+   "ring_s": 0.33,
+   "score": 2.49,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "cut off 1.6",
+    "clipped 0.7"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 1696,
+   "clip": 21,
+   "cut_db": -23.5,
+   "gain_db": -7.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.35,
+   "loud": -18.0,
+   "low": 0.0,
+   "peak": -7.7,
+   "ring_s": 0.33,
+   "score": 0.81,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "clipped 0.6"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 2113,
+   "clip": 13,
+   "cut_db": -5.0,
+   "gain_db": -9.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.35,
+   "loud": -18.0,
+   "low": 0.0,
+   "peak": -10.1,
+   "ring_s": 0.34,
+   "score": 3.08,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.3",
+    "cut off 2.2",
+    "clipped 0.6"
+   ]
+  }
+ },
+ "ui_back": {
+  "0": {
+   "atk_ms": 2.0,
+   "bright": 178,
+   "clip": 0,
+   "cut_db": -4.8,
+   "gain_db": -0.4,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -19.0,
+   "low": 0.201,
+   "peak": -11.9,
+   "ring_s": 0.23,
+   "score": 4.56,
+   "steady_db": 0.0,
+   "why": [
+    "dull 2.3",
+    "cut off 2.3"
+   ]
+  },
+  "1": {
+   "atk_ms": 6.0,
+   "bright": 415,
+   "clip": 74,
+   "cut_db": -1.5,
+   "gain_db": -13.7,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.265,
+   "loud": -19.0,
+   "low": 0.11,
+   "peak": -13.7,
+   "ring_s": 0.09,
+   "score": 4.0,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 3.1",
+    "clipped 0.9"
+   ]
+  },
+  "2": {
+   "atk_ms": 0.0,
+   "bright": 382,
+   "clip": 132,
+   "cut_db": -15.6,
+   "gain_db": -11.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -19.0,
+   "low": 0.03,
+   "peak": -11.9,
+   "ring_s": 0.27,
+   "score": 1.32,
+   "steady_db": 0.0,
+   "why": [
+    "long ring 0.2",
+    "clipped 1.2"
+   ]
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 400,
+   "clip": 0,
+   "cut_db": -28.2,
+   "gain_db": 0.6,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.3,
+   "loud": -19.0,
+   "low": 0.017,
+   "peak": -11.6,
+   "ring_s": 0.2,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ },
+ "ui_move": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 10026,
+   "clip": 0,
+   "cut_db": -19.5,
+   "gain_db": 6.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.1,
+   "loud": -22.0,
+   "low": 0.002,
+   "peak": -3.2,
+   "ring_s": 0.05,
+   "score": 0.47,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.5"
+   ]
+  },
+  "1": {
+   "atk_ms": 30.0,
+   "bright": 8598,
+   "clip": 0,
+   "cut_db": -17.4,
+   "gain_db": 1.5,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.1,
+   "loud": -22.0,
+   "low": 0.0,
+   "peak": -4.0,
+   "ring_s": 0.05,
+   "score": 6.0,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 6.0"
+   ]
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 9815,
+   "clip": 0,
+   "cut_db": -4.2,
+   "gain_db": 0.1,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.1,
+   "loud": -22.0,
+   "low": 0.001,
+   "peak": -12.4,
+   "ring_s": 0.05,
+   "score": 2.83,
+   "steady_db": 0.0,
+   "why": [
+    "harsh 0.4",
+    "cut off 2.5"
+   ]
+  },
+  "3": {
+   "atk_ms": 14.0,
+   "bright": 5404,
+   "clip": 0,
+   "cut_db": -6.9,
+   "gain_db": 13.7,
+   "hits": 1,
+   "lead_ms": 27,
+   "len": 0.1,
+   "loud": -22.0,
+   "low": 0.0,
+   "peak": -5.6,
+   "ring_s": 0.05,
+   "score": 4.44,
+   "steady_db": 0.0,
+   "why": [
+    "slow attack 2.7",
+    "cut off 1.8"
+   ]
+  }
+ },
+ "whistle": {
+  "0": {
+   "atk_ms": 0.0,
+   "bright": 2738,
+   "clip": 53,
+   "cut_db": -1.5,
+   "gain_db": -6.0,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.7,
+   "loud": -14.0,
+   "low": 0.002,
+   "peak": -6.0,
+   "ring_s": 0.09,
+   "score": 3.89,
+   "steady_db": 0.0,
+   "why": [
+    "cut off 3.1",
+    "clipped 0.8"
+   ]
+  },
+  "1": {
+   "atk_ms": 2.0,
+   "bright": 3528,
+   "clip": 0,
+   "cut_db": -79.9,
+   "gain_db": -4.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.7,
+   "loud": -14.0,
+   "low": 0.004,
+   "peak": -5.2,
+   "ring_s": 0.22,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "2": {
+   "atk_ms": 2.0,
+   "bright": 3617,
+   "clip": 0,
+   "cut_db": -29.3,
+   "gain_db": -3.9,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.573,
+   "loud": -14.0,
+   "low": 0.002,
+   "peak": -5.0,
+   "ring_s": 0.23,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  },
+  "3": {
+   "atk_ms": 0.0,
+   "bright": 5131,
+   "clip": 0,
+   "cut_db": -57.6,
+   "gain_db": -1.8,
+   "hits": 1,
+   "lead_ms": 0,
+   "len": 0.7,
+   "loud": -14.0,
+   "low": 0.0,
+   "peak": -4.2,
+   "ring_s": 0.5,
+   "score": 0.0,
+   "steady_db": 0.0,
+   "why": []
+  }
+ }
+}

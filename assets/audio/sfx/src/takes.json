@@ -1,0 +1,1599 @@
+{
+ "ball_floor": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard metal sports court: one tight punchy rubber thunk with a short bright metallic ping. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "10": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard court: one punchy round rubber bounce thump with a light metallic ring, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard metal sports court: one tight punchy rubber thunk with a short bright metallic ping. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard metal sports court: one tight punchy rubber thunk with a short bright metallic ping. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard metal sports court: one tight punchy rubber thunk with a short bright metallic ping. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball dribbled once on a hard court with a steel floor: one deep punchy rubber bounce, a round thump with a faint metallic ping on top. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball dribbled once on a hard court with a steel floor: one deep punchy rubber bounce, a round thump with a faint metallic ping on top. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball dribbled once on a hard court with a steel floor: one deep punchy rubber bounce, a round thump with a faint metallic ping on top. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard court: one punchy round rubber bounce thump with a light metallic ring, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "9": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hard court: one punchy round rubber bounce thump with a light metallic ring, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "ball_glass": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A hard ball slamming into a thick plexiglass hockey rink board: one sharp heavy smack with a brief board rattle. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A hard ball slamming into a thick plexiglass hockey rink board: one sharp heavy smack with a brief board rattle. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A hard ball slamming into a thick plexiglass hockey rink board: one sharp heavy smack with a brief board rattle. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "ball_ramp": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hollow sloped steel ramp: one punchy rubber bounce with a short hollow resonant metal bong. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hollow sloped steel ramp: one punchy rubber bounce with a short hollow resonant metal bong. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball bouncing once on a hollow sloped steel ramp: one punchy rubber bounce with a short hollow resonant metal bong. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "banner": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A scoreboard title slamming onto the screen: a fast whoosh into a punchy bright synth impact hit. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A scoreboard title slamming onto the screen: a fast whoosh into a punchy bright synth impact hit. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A scoreboard title slamming onto the screen: a fast whoosh into a punchy bright synth impact hit. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "blowup": {
+  "0": {
+   "cost": "9",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "8",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.4,
+   "text": "A robot smashed to pieces: a big crunchy metal burst, then bolts and steel plates clattering across a metal floor. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "8",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.4,
+   "text": "A robot smashed to pieces: a big crunchy metal burst, then bolts and steel plates clattering across a metal floor. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "8",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.4,
+   "text": "A robot smashed to pieces: a big crunchy metal burst, then bolts and steel plates clattering across a metal floor. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "boost": {
+  "0": {
+   "cost": "10",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.8,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A rocket booster kicking in: an explosive ignition pop then a short roaring jet blast that quickly fades. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A rocket booster kicking in: an explosive ignition pop then a short roaring jet blast that quickly fades. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A rocket booster kicking in: an explosive ignition pop then a short roaring jet blast that quickly fades. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "bump": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two robots bumping shoulders: one short punchy dull heavy metal body thud. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two robots bumping shoulders: one short punchy dull heavy metal body thud. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two robots bumping shoulders: one short punchy dull heavy metal body thud. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two robots bumping shoulders: one short punchy dull heavy metal body thud. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two metal robots colliding shoulder to shoulder: one short punchy clank-thud, a solid metal body hit with a little crunch. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two metal robots colliding shoulder to shoulder: one short punchy clank-thud, a solid metal body hit with a little crunch. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "Two metal robots colliding shoulder to shoulder: one short punchy clank-thud, a solid metal body hit with a little crunch. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "buzzer": {
+  "0": {
+   "cost": "11",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "9",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 1.6,
+   "text": "The final buzzer of a basketball game: one long loud harsh arena buzzer horn. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "2": {
+   "cost": "9",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 1.6,
+   "text": "The final buzzer of a basketball game: one long loud harsh arena buzzer horn. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "3": {
+   "cost": "9",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 1.6,
+   "text": "The final buzzer of a basketball game: one long loud harsh arena buzzer horn. Punchy arcade sports video game sound effect, no music, no speech."
+  }
+ },
+ "call": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A small robot calling for the ball: two quick bright cheerful electronic chirps, bee-boop. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A small robot calling for the ball: two quick bright cheerful electronic chirps, bee-boop. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A small robot calling for the ball: two quick bright cheerful electronic chirps, bee-boop. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "catch": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot catching a basketball in metal hands: one tight leather slap with a crisp mechanical clamp click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot catching a basketball in metal hands: one tight leather slap with a crisp mechanical clamp click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot catching a basketball in metal hands: one tight leather slap with a crisp mechanical clamp click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot catching a basketball in metal hands: one tight leather slap with a crisp mechanical clamp click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "charge": {
+  "0": {
+   "cost": "11",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "11",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 2.0,
+   "text": "A steady charging energy hum: one smooth sustained synth drone with a gentle electric shimmer, constant pitch and constant volume. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "11",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 2.0,
+   "text": "A steady charging energy hum: one smooth sustained synth drone with a gentle electric shimmer, constant pitch and constant volume. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "11",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 2.0,
+   "text": "A steady charging energy hum: one smooth sustained synth drone with a gentle electric shimmer, constant pitch and constant volume. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "dash": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast air whoosh, like something blurring right past the microphone: a quick swell and a clean cut. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast air whoosh, like something blurring right past the microphone: a quick swell and a clean cut. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast air whoosh, like something blurring right past the microphone: a quick swell and a clean cut. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast airy whoosh of something blurring right past the microphone: a quick bright swell and a clean cut, no thump, no impact. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast airy whoosh of something blurring right past the microphone: a quick bright swell and a clean cut, no thump, no impact. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A sharp fast airy whoosh of something blurring right past the microphone: a quick bright swell and a clean cut, no thump, no impact. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "dunk": {
+  "0": {
+   "cost": "16",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 3.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "16",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 3.0,
+   "text": "A monster slam dunk in an arena: a huge booming metal rim slam impact, then a stadium horn and a roaring crowd. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "2": {
+   "cost": "16",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 3.0,
+   "text": "A monster slam dunk in an arena: a huge booming metal rim slam impact, then a stadium horn and a roaring crowd. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "3": {
+   "cost": "16",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 3.0,
+   "text": "A monster slam dunk in an arena: a huge booming metal rim slam impact, then a stadium horn and a roaring crowd. Punchy arcade sports video game sound effect, no music, no speech."
+  }
+ },
+ "fake": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A charged power fizzling out: a quick downward deflating synth power-down bwomp. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A charged power fizzling out: a quick downward deflating synth power-down bwomp. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A charged power fizzling out: a quick downward deflating synth power-down bwomp. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "goal": {
+  "0": {
+   "cost": "14",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "14",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.5,
+   "text": "A goal scored in an arena: a loud punchy stadium goal horn blast with a big crowd cheer bursting in at once. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "2": {
+   "cost": "14",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.5,
+   "text": "A goal scored in an arena: a loud punchy stadium goal horn blast with a big crowd cheer bursting in at once. Punchy arcade sports video game sound effect, no music, no speech."
+  },
+  "3": {
+   "cost": "14",
+   "format": "pcm_44100",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 2.5,
+   "text": "A goal scored in an arena: a loud punchy stadium goal horn blast with a big crowd cheer bursting in at once. Punchy arcade sports video game sound effect, no music, no speech."
+  }
+ },
+ "jet": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A short powerful burst of a jetpack thruster: a punchy pressurized whoosh-roar. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A short powerful burst of a jetpack thruster: a punchy pressurized whoosh-roar. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A short powerful burst of a jetpack thruster: a punchy pressurized whoosh-roar. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "jump": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping: one quick punchy pneumatic piston pop, a short pfft of air. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping: one quick punchy pneumatic piston pop, a short pfft of air. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping: one quick punchy pneumatic piston pop, a short pfft of air. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping: one quick punchy pneumatic piston pop, a short pfft of air. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping off the floor: one quick pneumatic piston pop with a short puff of air, light and springy. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping off the floor: one quick pneumatic piston pop with a short puff of air, light and springy. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot jumping off the floor: one quick pneumatic piston pop with a short puff of air, light and springy. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "land": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing on its feet on a steel floor after a big jump: one solid punchy low metal thud with a tiny hydraulic hiss. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "10": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot landing on a steel floor: one solid punchy metal thud-clank, weighty but not booming, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing on its feet on a steel floor after a big jump: one solid punchy low metal thud with a tiny hydraulic hiss. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing on its feet on a steel floor after a big jump: one solid punchy low metal thud with a tiny hydraulic hiss. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing on its feet on a steel floor after a big jump: one solid punchy low metal thud with a tiny hydraulic hiss. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing hard on a steel floor after a big drop: one deep solid weighty thud with a short metallic clank, like a heavy boot stomp. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing hard on a steel floor after a big drop: one deep solid weighty thud with a short metallic clank, like a heavy boot stomp. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A heavy robot landing hard on a steel floor after a big drop: one deep solid weighty thud with a short metallic clank, like a heavy boot stomp. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot landing on a steel floor: one solid punchy metal thud-clank, weighty but not booming, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "9": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot landing on a steel floor: one solid punchy metal thud-clank, weighty but not booming, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "launch": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A robot springing off a steel ramp lip: a sharp metallic spring kick and a quick upward whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A robot springing off a steel ramp lip: a sharp metallic spring kick and a quick upward whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A robot springing off a steel ramp lip: a sharp metallic spring kick and a quick upward whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "pickup": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot hand snatching a basketball off the floor: a quick dry rubber grab and a small servo click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot hand snatching a basketball off the floor: a quick dry rubber grab and a small servo click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A robot hand snatching a basketball off the floor: a quick dry rubber grab and a small servo click. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "reassemble": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "Scattered robot parts snapping back together: a fast reverse magnetic swoosh ending in a satisfying crisp mechanical clack-lock. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "Scattered robot parts snapping back together: a fast reverse magnetic swoosh ending in a satisfying crisp mechanical clack-lock. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "Scattered robot parts snapping back together: a fast reverse magnetic swoosh ending in a satisfying crisp mechanical clack-lock. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "rim": {
+  "0": {
+   "cost": "4",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball clanking hard off a steel basketball rim: one sharp bright metallic clang with a short ring. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball clanking hard off a steel basketball rim: one sharp bright metallic clang with a short ring. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball clanking hard off a steel basketball rim: one sharp bright metallic clang with a short ring. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "shockwave": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "An energy shockwave blasting outward: a deep punchy whoomp with a bright crackling electric sweep. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "An energy shockwave blasting outward: a deep punchy whoomp with a bright crackling electric sweep. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.9,
+   "text": "An energy shockwave blasting outward: a deep punchy whoomp with a bright crackling electric sweep. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "shot": {
+  "0": {
+   "cost": "4",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball launched hard from a robot arm: a crisp pneumatic launch thump into a fast rising whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball launched hard from a robot arm: a crisp pneumatic launch thump into a fast rising whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A basketball launched hard from a robot arm: a crisp pneumatic launch thump into a fast rising whoosh. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "skrrt": {
+  "0": {
+   "cost": "4",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A sneaker squeak skid on a basketball court, but a robot foot on polished steel: one sharp high squealing skrrt with a gritty metal scrape, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A sneaker squeak skid on a basketball court, but a robot foot on polished steel: one sharp high squealing skrrt with a gritty metal scrape, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A sneaker squeak skid on a basketball court, but a robot foot on polished steel: one sharp high squealing skrrt with a gritty metal scrape, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "A sneaker squeak skid on a basketball court, but a robot foot on polished steel: one sharp high squealing skrrt with a gritty metal scrape, short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "slam": {
+  "0": {
+   "cost": "8",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "spin": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.6,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast spin move: a quick whirling double whoosh with a mechanical servo whirr. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast spin move: a quick whirling double whoosh with a mechanical servo whirr. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast spin move: a quick whirling double whoosh with a mechanical servo whirr. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "step": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One single robot footstep on a metal court: one small tight metallic clank tap, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "10": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One robot footstep on a metal court: a short solid tap-thud of a metal foot, mid-range, not clicky and not booming, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One single robot footstep on a metal court: one small tight metallic clank tap, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One single robot footstep on a metal court: one small tight metallic clank tap, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One single robot footstep on a metal court: one small tight metallic clank tap, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One heavy robot footstep on a steel floor: a short soft muffled metallic thud, low and padded, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One heavy robot footstep on a steel floor: a short soft muffled metallic thud, low and padded, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One heavy robot footstep on a steel floor: a short soft muffled metallic thud, low and padded, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One robot footstep on a metal court: a short solid tap-thud of a metal foot, mid-range, not clicky and not booming, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "9": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "One robot footstep on a metal court: a short solid tap-thud of a metal foot, mid-range, not clicky and not booming, very short. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "swipe": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast robot arm swipe: a short sharp air swish with a light whip crack. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast robot arm swipe: a short sharp air swish with a light whip crack. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast robot arm swipe: a short sharp air swish with a light whip crack. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "9": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "swish": {
+  "0": {
+   "cost": "7",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A ball dropping through a glowing energy hoop: a fast clean net swish into a deep punchy electric whoomp. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A ball dropping through a glowing energy hoop: a fast clean net swish into a deep punchy electric whoomp. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A ball dropping through a glowing energy hoop: a fast clean net swish into a deep punchy electric whoomp. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "tackle": {
+  "0": {
+   "cost": "4",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A brutal full-speed robot tackle: a huge crunching metal collision with a deep punchy impact. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A brutal full-speed robot tackle: a huge crunching metal collision with a deep punchy impact. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.7,
+   "text": "A brutal full-speed robot tackle: a huge crunching metal collision with a deep punchy impact. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "throw": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball being passed hard: a short quick air whoosh with a soft hand-release snap. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "10": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball being passed hard: a short quick air whoosh with a soft hand-release snap. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball being passed hard: a short quick air whoosh with a soft hand-release snap. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A basketball being passed hard: a short quick air whoosh with a soft hand-release snap. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  },
+  "9": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A ball thrown fast right past the microphone: one short quick bright airy swoosh, no impact, no thump. Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "truck": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A heavy robot charging like a bull: fast pounding heavy metal stomps over a growling engine rev. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A heavy robot charging like a bull: fast pounding heavy metal stomps over a growling engine rev. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "5",
+   "format": "pcm_44100",
+   "inf": 0.6,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "A heavy robot charging like a bull: fast pounding heavy metal stomps over a growling engine rev. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ },
+ "ui_accept": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A crisp bright digital confirm blip: two quick rising tones. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A crisp bright digital confirm blip: two quick rising tones. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A crisp bright digital confirm blip: two quick rising tones. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "ui_back": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A soft short digital back blip: one falling tone. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A soft short digital back blip: one falling tone. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A soft short digital back blip: one falling tone. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "ui_move": {
+  "0": {
+   "cost": "3",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A tiny crisp digital menu tick, very short and clean. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "2": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A tiny crisp digital menu tick, very short and clean. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  },
+  "3": {
+   "cost": "3",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.5,
+   "text": "A tiny crisp digital menu tick, very short and clean. Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
+  }
+ },
+ "whistle": {
+  "0": {
+   "cost": "5",
+   "inf": 0.5,
+   "rate": 44100,
+   "seconds": 1.0,
+   "text": "(first pass: one take, judged by numbers only)"
+  },
+  "1": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "A referee blowing a sports whistle once: one short sharp piercing blast. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "2": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "A referee blowing a sports whistle once: one short sharp piercing blast. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "3": {
+   "cost": "4",
+   "format": "pcm_44100",
+   "inf": 0.7,
+   "rate": 44100,
+   "seconds": 0.8,
+   "text": "A referee blowing a sports whistle once: one short sharp piercing blast. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  }
+ }
+}

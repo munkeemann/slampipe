@@ -7,13 +7,14 @@ Per assets/audio/sfx/<name>.wav: length, peak (dBFS), loudness (RMS dBFS of its 
 to), crest (peak over loudness), attack (ms to within 6 dB of the peak), tail (the last 30 ms against the loudness:
 a one-shot should have died away, a loop shouldn't), clipped samples, and brightness (zero crossings, as Hz).
 Flags: missing / silent / clipped / longer than its "max" / shorter than 60 ms / quieter than asked by more than
-6 dB / a one-shot that is cut off while still loud. Also checks every file is a sound make_sfx.py knows, and
-every take in assets/audio/sfx/src was used.
+6 dB / a one-shot that is cut off while still loud. Every variant the game rotates (<name>-2.wav, <name>-3.wav) is
+checked too, against picks.json. Also checks every file is a sound make_sfx.py knows (or one of its variants), and
+every take in src/takes.json has its raw file and its audition file (takes/<name>.<k>.wav, the sound board's).
 """
 import math, os, sys, wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from make_sfx import DIR, SRC, SOUNDS, loud_rms   # noqa: E402
+from make_sfx import DIR, SRC, TAKES, META, PICKS, SOUNDS, load_json, loud_rms   # noqa: E402
 
 
 def read(path: str) -> tuple:
@@ -35,11 +36,18 @@ def main() -> None:
     bad = 0
     print("%-12s %6s %7s %7s %6s %7s %7s %5s %7s  %s" % ("sound", "len s", "peak", "loud", "crest", "atk ms", "tail",
                                                          "clip", "bright", "flags"))
-    for name, s in SOUNDS.items():
-        f = os.path.join(DIR, name + ".wav")
+    picks = load_json(PICKS, {})
+    files = []
+    for name in SOUNDS:
+        ks = picks.get(name, [None])
+        for i, k in enumerate(ks):
+            files.append((name, name if i == 0 else "%s-%d" % (name, i + 1), k))
+    for name, fn, k in files:
+        s = SOUNDS[name]
+        f = os.path.join(DIR, fn + ".wav")
         flags = []
         if not os.path.exists(f):
-            print("%-12s MISSING" % name)
+            print("%-12s MISSING" % fn)
             bad += 1
             continue
         x, rate, ch, sw = read(f)
@@ -69,16 +77,25 @@ def main() -> None:
         if ch != 1 or sw != 2:
             flags.append("NOT MONO 16-BIT")
         bad += bool(flags)
-        print("%-12s %6.2f %7.1f %7.1f %6.1f %7.0f %7.1f %5d %6.0fHz  %s" % (name, length, db(peak), loud, db(peak) - loud,
+        print("%-12s %6.2f %7.1f %7.1f %6.1f %7.0f %7.1f %5d %6.0fHz  %s" % ("%s:%s" % (fn, k), length, db(peak), loud, db(peak) - loud,
                                                                          atk, tail, clip, bright, " ".join(flags) or "ok"))
-    extra = [f for f in os.listdir(DIR) if f.endswith(".wav") and f[:-4] not in SOUNDS]
-    unused = [f for f in os.listdir(SRC) if f.endswith(".pcm") and f[:-4] not in SOUNDS]
+    known = {fn for _, fn, _ in files}
+    extra = [f for f in os.listdir(DIR) if f.endswith(".wav") and f[:-4] not in known]
     for f in extra:
-        print("EXTRA file not in make_sfx.SOUNDS: %s" % f)
-    for f in unused:
-        print("UNUSED take: %s" % f)
-    bad += len(extra)
-    print("SFX CHECK %s: %d sounds, %d flagged" % ("PASS" if bad == 0 else "FAIL", len(SOUNDS), bad))
+        print("EXTRA file not in make_sfx.SOUNDS or picks.json: %s" % f)
+    lost = []
+    meta = load_json(META, {})
+    for name, ks in meta.items():
+        for k in ks:
+            for f in (os.path.join(SRC, "%s.%s.wav" % (name, k)), os.path.join(TAKES, "%s.%s.wav" % (name, k))):
+                if not os.path.exists(f):
+                    lost.append(os.path.relpath(f, DIR))
+    for f in lost:
+        print("TAKE FILE MISSING: %s" % f)
+    bad += len(extra) + len(lost)
+    ntakes = sum(len(v) for v in meta.values())
+    print("SFX CHECK %s: %d sounds, %d files in play, %d takes on the board, %d flagged" % (
+        "PASS" if bad == 0 else "FAIL", len(SOUNDS), len(files), ntakes, bad))
     sys.exit(1 if bad else 0)
 
 

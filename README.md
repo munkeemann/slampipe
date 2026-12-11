@@ -114,26 +114,28 @@ One looping track under the menus and matches (`assets/audio/music/arena.ogg`): 
 boom-bap and trap drums, 808 sub bass, synth stabs, 92 BPM, an 83.5 s loop of 32 bars. It sits a little lower in a
 match than in the menus, and lower again while paused.
 
-Sound effects (`assets/audio/sfx/<name>.wav`, mono), started by `scripts/audio.gd`:
+Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot also `<name>-2.wav` and
+`<name>-3.wav`), started by `scripts/audio.gd`:
 
 | When | Sound |
 |------|-------|
 | the opening tip-off: 3, 2, 1, then the drop | a `ui_move` tick per count (1 a touch higher), `whistle` as it drops |
 | every restart after a score | `whistle` |
-| a score | `swish` (the ball going in) with `goal` (horn and crowd), or `dunk` (bigger) for a dunk |
+| a score | `swish` (the ball going in) with `goal` (horn and crowd), or `dunk` (bigger) for a dunk; everything else ducks under it for 1.6 s |
 | the clock runs out | `buzzer`, then `banner` as the final score comes up; `banner` also for OVERTIME and each match start |
 | a pass, a shot, a dunk's swing | `throw` / `shot`, louder and higher the faster the ball leaves |
 | a person holding a throw | `charge`, a hum whose pitch follows the power meter up and back down; `fake` when it runs out |
 | the ball hitting something | `ball_floor`, `ball_ramp`, `ball_glass` or `rim` (the metal clank), louder the harder it hits |
 | catch, interception, steal / pickup, the ball handed back | `catch` / `pickup` |
-| a hard cut or stop at speed | `skrrt` (at most one per robot every 0.7 s) |
+| a really sharp cut (75 degrees or more from 8 m/s) or a stop from a full sprint | `skrrt` (at most one per robot every 1.6 s, one from anyone every 0.4 s, only within about 26 m) |
 | dash / spin / truck | `dash` (whoosh) / `spin` (whirl) / `truck` (heavy stomps and rumble) |
 | BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (ground-pound boom) |
 | the heavy's tackle going off | `shockwave` |
 | a lunge: swipe / shoulder / tackle | `swipe` / a low `dash` whoosh |
 | a hit: bump / hard | `bump` / `tackle` and `blowup` (metal bursting apart and clattering); `reassemble` as it flies back together |
-| jump, launch off the lip, landing | `jump` / `launch` / `land` |
-| running | `step`, quiet servo footsteps, only from robots near a listener |
+| jump, launch off the lip | `jump` / `launch` |
+| landing after a real drop (falling faster than its own jump lands, or 1.1 s in the air) | `land` |
+| your own robot sprinting | `step`, one quiet footstep a stride; never anyone else's |
 | calling for the ball | `call` |
 | menus | `ui_move` (focus, a setting stepped), `ui_accept`, `ui_back` |
 
@@ -142,23 +144,40 @@ whatever the split): full volume within 7 m, down evenly to 18 dB quieter at 48 
 (watching bots) the ball is the listener. Whistle, horns, buzzer, banners and clicks are never quieter. A missing
 file plays nothing.
 
+The mix: ball bounces, catches, pickups, skids, steps, landings, jumps, bumps, swipes, tackles, blow-ups, passes and
+shots each have 2 or 3 takes that play in turn (never the same one twice running), and every robot sound gets a small
+random pitch and volume change, so nothing repeats exactly. Robot and ball sounds play on the World bus, which a
+score ducks 9 dB for 1.6 s; the horns, whistle, buzzer, banners and clicks play on SFX, which has a small arena
+reverb (10% wet); Master has a gentle limiter (-0.5 dB ceiling). The Effects volume sets SFX (World goes through it).
+
+The sound board, `docs/sound_board.html` (open it as a file), lists every sound with all its takes: click one to
+hear it, trimmed and levelled as the game plays it. The ones playing are green. Say "skrrt: take 3", or run
+`python tools/make_sfx.py --pick=skrrt:3`, to swap one in; nothing new is generated.
+
 To remake them (ElevenLabs; the key is `ELEVENLABS_API_KEY` in the environment or the Windows user environment):
 
 ```
 python tools/make_music.py --force                    the track (about 824 credits for 2 minutes) -> assets/audio/music/src/arena.mp3
 blender -b --factory-startup --python tools/loop_music.py -- arena --bpm=92     cut it on bar lines -> arena.ogg
-python tools/make_sfx.py [--only=skrrt,rim] --force   new takes (3 to 16 credits each) -> assets/audio/sfx/<name>.wav
-python tools/make_sfx.py --prep                       re-trim and re-level every take without paying
+python tools/make_sfx.py --only=skrrt,rim [--takes=3]  new takes (3 to 16 credits each), scored, best picked
+python tools/make_sfx.py --pick=skrrt:3,1             play take 3 as skrrt, take 1 in the rotation (free)
+python tools/make_sfx.py --auto[=skrrt]               re-pick by the numbers (free)
+python tools/make_sfx.py --prep                       re-trim, re-level and re-score every take (free)
 python tools/sfx_check.py                             the numbers: length, peak, loudness, attack, tail, clipping
 Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 ```
 
 `loop_music.py` finds the beat (onset autocorrelation, then a fine search over the whole track), starts the loop on
 a downbeat a few seconds in, ends it a whole number of 4-bar phrases later where the sound best matches the start,
-and blends the last 0.6 s into what comes before the start. Prompts, lengths and loudness targets are in
-`make_sfx.py`'s SOUNDS; the mix and when each plays are in `audio.gd` (SOUNDS, HOOKS). `sound_check.gd` checks every
-hook has its file and every file is used, the volume settings, the distance rule, that the ball's hits are heard as
-what they hit, and counts every sound in a whole headless bot match.
+and blends the last 0.6 s into what comes before the start. Prompts, lengths, loudness targets and what each sound
+is scored against are in `make_sfx.py`'s SOUNDS: raw takes in `assets/audio/sfx/src/<name>.<k>.wav` (take 0 is the
+first pass's), the levelled ones the board plays in `takes/`, the picks in `picks.json`. A take scores well for a fast
+attack, a short ring, one clean hit, the right brightness and low end for what it is, no clipping and no cut-off
+tail. The mix and when each plays are in `audio.gd` (SOUNDS, HOOKS). `sound_check.gd` checks every
+hook has its file and every file is used, the variants against `picks.json` and that they rotate, the buses
+(limiter, reverb, World), the duck under a score, the volume settings, the distance rule, that the ball's hits are
+heard as what they hit, that footsteps only come from a person's own robot, and counts every sound in a whole
+headless bot match (skids, landings and footsteps thinned).
 
 ## Robots
 
