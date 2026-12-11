@@ -4,6 +4,7 @@ blender -b --factory-startup --python tools/render_shot.py -- <scene.glb> <scene
 
 Rebuilds the game's lights from the json (sun, floodlight spots, little omnis) and a dark night sky. Emissive
 materials come through glTF. Not reproduced: glow/bloom, decals (the ball's shadow), labels, particles.
+A json "crosshair" colour (scene_shot --cam=player) draws the player's plain crosshair in the middle of the picture.
 """
 import bpy, json, math, sys
 from mathutils import Vector
@@ -89,4 +90,31 @@ for attr, val in (("taa_render_samples", 32), ("use_bloom", True), ("use_gtao", 
         setattr(scene.eevee, attr, val)
 scene.render.filepath = out
 bpy.ops.render.render(write_still=True)
+
+if info.get("crosshair"):
+    # Like scripts/view/cross_hair.gd: four ticks round a dot, dark outline under the colour.
+    import numpy as np
+    img = bpy.data.images.load(out)
+    w, h = img.size
+    px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
+    k = min(max(min(w / 1600.0, h / 900.0) * 1.6, 0.7), 1.2)
+    cx, cy = w / 2.0, h / 2.0
+
+    def box(x0, y0, x1, y1, c):
+        px[int(round(y0)):int(round(y1)), int(round(x0)):int(round(x1)), :3] = c
+
+    def ticks(width, c):
+        gap, tick, hw = 7 * k, 11 * k, width * k / 2.0
+        box(cx + gap, cy - hw, cx + gap + tick, cy + hw, c)
+        box(cx - gap - tick, cy - hw, cx - gap, cy + hw, c)
+        box(cx - hw, cy + gap, cx + hw, cy + gap + tick, c)
+        box(cx - hw, cy - gap - tick, cx + hw, cy - gap, c)
+        box(cx - width * k * 0.75, cy - width * k * 0.75, cx + width * k * 0.75, cy + width * k * 0.75, c)
+
+    ticks(5.0, (0.0, 0.0, 0.0))
+    ticks(2.4, tuple(info["crosshair"][:3]))
+    img.pixels = px.ravel()
+    img.filepath_raw = out
+    img.file_format = "PNG"
+    img.save()
 print("RENDERED", out)

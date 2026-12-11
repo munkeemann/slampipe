@@ -2,27 +2,38 @@
 
 3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole in the other team's deck: throw it in from
 anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. Hard tackles blow robots apart;
-they reassemble a second later. Couch multiplayer: every keyboard layout or gamepad that joins plays one robot, and
-bots play the rest.
+they reassemble a second later. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
+each in third person (the screen splits), and bots play the rest.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 
 ## Controls
 
-|            | Gamepad            | Keyboard 1 | Keyboard 2   |
-|------------|--------------------|------------|--------------|
-| move       | left stick / d-pad | WASD       | arrows       |
-| sprint     | RT                 | Shift      | Right Ctrl   |
-| jump       | A                  | Space      | Numpad 0     |
-| pass       | X (aim with stick) | J          | Numpad 1     |
-| throw      | hold B, let go in the green | hold K | Numpad 2 |
-| dunk       | throw button in the air over the hole | | |
-| tackle     | RB (juke while carrying) | L    | Numpad 3     |
-| ability    | Y or LB            | I          | Numpad 5     |
-| pause      | Start              | Esc        |              |
+Each person plays one robot in third person, the camera over its right shoulder. The crosshair in the middle of your
+view is your aim: shots and passes go exactly where it points (no aim help), and tackles and abilities go that way.
 
-Join screen: A / Space / Numpad 0 to join, left/right to pick a team, up/down to pick a robot, Start/Enter to play.
-F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
+|                    | Keyboard + mouse              | Gamepad                         |
+|--------------------|-------------------------------|---------------------------------|
+| move               | WASD                          | left stick / d-pad              |
+| aim (turn camera)  | mouse                         | right stick                     |
+| shoot              | Q                             | RT                              |
+| dunk               | Q in the air over the hole    | RT in the air over the hole     |
+| pass               | E                             | RB                              |
+| tackle (with the ball: juke) | R                   | X                               |
+| ability            | F                             | LB or Y                         |
+| jump               | Space                         | A                               |
+| sprint             | Shift                         | LT or L3                        |
+| pause              | Esc                           | Start                           |
+
+The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The crosshair is plain
+on purpose: it never says whether a shot is lined up or who a pass will reach. The mouse is captured while you play
+a match with it; Esc pauses and frees it, and after switching windows a click in the game takes it back.
+
+Screens: one person full screen, two top / bottom, three or four 2x2, five or six 3x2 (an empty cell shows the
+broadcast camera). Bots-only matches and the join screen use the broadcast camera.
+
+Join screen: A / Space to join, left / right (stick, d-pad or A / D) to pick a team, up / down to pick a robot,
+Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
 
 ## Robots
 
@@ -38,20 +49,22 @@ F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
   head-on and side-on hits flatten people, chasing a sprinter from behind only shoves. Anyone in the air goes down.
 - Carrying, the tackle button jukes instead: a quick sidestep that tackles pass straight through.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker.
-- Throw accuracy: the charge meter's green band is best; distance, defenders within 2.5 m and throwing in the air
-  all add spread.
+- People's shots and passes go exactly where their crosshair points. Bots charge their throws instead: the charge
+  meter's green band is best; distance, defenders within 2.5 m and throwing in the air all add spread.
 - One 3-minute game; a tie goes to overtime, next score wins.
 
 ## Layout
 
 - `scripts/sim/`: the game as plain maths, no nodes: `arena.gd` (the surface), `athlete.gd` (movement and states),
   `ball.gd`, `match.gd` (rules), `bot.gd` (AI), `intent.gd` (what a player wants this tick).
-- `scripts/view/`: what you see: arena, robots, ball, camera, HUD. `scripts/game.gd` ties it together,
-  `scripts/controls.gd` reads devices.
+- `scripts/view/`: what you see: arena, robots, ball, HUD; `camera_rig.gd` (broadcast camera), `player_cam.gd` (a
+  person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
+  World3D) and `cross_hair.gd`. `scripts/game.gd` ties it together, `scripts/controls.gd` reads devices.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
-  `tools/robot_render.py` renders its line-up (`docs/renders/`).
+  `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
+  split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces.
 - `docs/concepts/`: concept art (Gemini). `v1_humans/` is the first, pre-robot set.
 
 ## Headless commands
@@ -60,7 +73,14 @@ F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
 Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6
 Godot_console --headless --path . -- --bots --quit-after=10
+Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
+Godot_console --headless --path . --script res://tools/view_check.gd -- --check
 Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
+Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=dunk --cam=player --who=1
 blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
+
+`--humans=N` also works in a window (`play.bat --humans=4`) to see the split screen without four gamepads.
+`docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
+the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).

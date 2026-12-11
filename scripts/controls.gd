@@ -1,25 +1,40 @@
 class_name Controls
 extends RefCounted
-## Reads one input device (a keyboard layout or a gamepad) into an Intent each physics tick, and its menu presses.
-## Devices: "kb1" (WASD), "kb2" (arrows + numpad), "pad0", "pad1", ...
+## Reads one input device (the keyboard and mouse, or a gamepad) into an Intent each physics tick, its menu presses,
+## and how far its player turned their camera. Devices: "kb1" (keyboard + mouse: one player), "pad0", "pad1", ...
 ##
-##             kb1        kb2          pad
-##   move      WASD       arrows       left stick / d-pad
-##   sprint    Shift      Right Ctrl   RT
-##   jump      Space      Numpad 0     A
-##   pass      J          Numpad 1     X
-##   throw     K (hold)   Numpad 2     B (hold) - in the air near the hole: dunk
-##   tackle    L          Numpad 3     RB  (juke while carrying)
-##   ability   I          Numpad 5     Y or LB
-##   join      Space      Numpad 0     A
-##   start     Enter      Enter        Start
-##   back      Esc        Esc          Back / B
+##             keyboard + mouse        gamepad
+##   move      WASD                    left stick / d-pad
+##   aim       mouse                   right stick
+##   shoot     Q                       RT                 - in the air near the hole: dunk
+##   pass      E                       RB
+##   tackle    R                       X                  (juke while carrying)
+##   ability   F                       LB or Y
+##   jump      Space                   A
+##   sprint    Shift                   LT or L3
+##   join      Space                   A
+##   start     Enter                   Start
+##   back      Esc                     Back
+## On the join screen WASD / the left stick pick team (left/right) and robot (up/down).
+## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; shots
+## and passes go exactly along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's
+## held state: the sim decides what pressing and holding it does.
 
-const DEADZONE := 0.2
+const DEADZONE := 0.2          # left stick, radial; rescaled so just past it is a slow walk
+const AIM_DEADZONE := 0.15     # right stick, radial
+const AIM_OUTER := 0.95        # right stick: full speed from here out
+const AIM_CURVE := 2.0         # right stick response: deflection^2, fine aim near the centre
+const AIM_YAW_RATE := 2.8      # radians per second at full tilt
+const AIM_PITCH_RATE := 1.9
+const MOUSE_SENS := 0.0025     # radians per pixel
+const TRIGGER_ON := 0.35
 
 var device := "kb1"
 var pad := -1
-var _was := {}       # button name -> held last tick, for presses
+var invert_y := false
+var mouse_sens := MOUSE_SENS
+var _was := {}                 # button name -> held last tick, for presses
+var _mouse := Vector2.ZERO     # mouse motion since the last look()
 
 
 func _init(dev: String) -> void:
@@ -29,12 +44,11 @@ func _init(dev: String) -> void:
 
 
 static func label_for(dev: String) -> String:
-	match dev:
-		"kb1":
-			return "Keyboard (WASD)"
-		"kb2":
-			return "Keyboard (arrows)"
-	return "Gamepad %d" % (int(dev.substr(3)) + 1)
+	if dev == "kb1":
+		return "Keyboard + mouse"
+	if dev.begins_with("pad"):
+		return "Gamepad %d" % (int(dev.substr(3)) + 1)
+	return "Bot camera"
 
 
 func _key(k: Key) -> bool:
@@ -45,15 +59,19 @@ func _btn(b: JoyButton) -> bool:
 	return Input.is_joy_button_pressed(pad, b)
 
 
+func _trigger(axis: JoyAxis) -> bool:
+	return Input.get_joy_axis(pad, axis) > TRIGGER_ON
+
+
 ## Raw held state of each named control.
 func held() -> Dictionary:
 	var h := {}
 	if device == "kb1":
 		h.jump = _key(KEY_SPACE)
-		h.pass = _key(KEY_J)
-		h.shoot = _key(KEY_K)
-		h.tackle = _key(KEY_L)
-		h.ability = _key(KEY_I)
+		h.shoot = _key(KEY_Q)
+		h.pass = _key(KEY_E)
+		h.tackle = _key(KEY_R)
+		h.ability = _key(KEY_F)
 		h.sprint = _key(KEY_SHIFT)
 		h.start = _key(KEY_ENTER) or _key(KEY_KP_ENTER)
 		h.back = _key(KEY_ESCAPE)
@@ -62,28 +80,14 @@ func held() -> Dictionary:
 		h.right = _key(KEY_D)
 		h.up = _key(KEY_W)
 		h.down = _key(KEY_S)
-	elif device == "kb2":
-		h.jump = _key(KEY_KP_0)
-		h.pass = _key(KEY_KP_1)
-		h.shoot = _key(KEY_KP_2)
-		h.tackle = _key(KEY_KP_3)
-		h.ability = _key(KEY_KP_5)
-		h.sprint = _key(KEY_CTRL) and not _key(KEY_SHIFT)
-		h.start = false
-		h.back = false
-		h.join = _key(KEY_KP_0)
-		h.left = _key(KEY_LEFT)
-		h.right = _key(KEY_RIGHT)
-		h.up = _key(KEY_UP)
-		h.down = _key(KEY_DOWN)
 	else:
 		var st := _stick()
 		h.jump = _btn(JOY_BUTTON_A)
-		h.pass = _btn(JOY_BUTTON_X)
-		h.shoot = _btn(JOY_BUTTON_B)
-		h.tackle = _btn(JOY_BUTTON_RIGHT_SHOULDER)
+		h.shoot = _trigger(JOY_AXIS_TRIGGER_RIGHT)
+		h.pass = _btn(JOY_BUTTON_RIGHT_SHOULDER)
+		h.tackle = _btn(JOY_BUTTON_X)
 		h.ability = _btn(JOY_BUTTON_Y) or _btn(JOY_BUTTON_LEFT_SHOULDER)
-		h.sprint = Input.get_joy_axis(pad, JOY_AXIS_TRIGGER_RIGHT) > 0.35
+		h.sprint = _trigger(JOY_AXIS_TRIGGER_LEFT) or _btn(JOY_BUTTON_LEFT_STICK)
 		h.start = _btn(JOY_BUTTON_START)
 		h.back = _btn(JOY_BUTTON_BACK)
 		h.join = _btn(JOY_BUTTON_A)
@@ -92,6 +96,14 @@ func held() -> Dictionary:
 		h.up = st.y < -0.6
 		h.down = st.y > 0.6
 	return h
+
+
+## Radial deadzone, rescaled so the stick's range past `inner` maps onto 0..1.
+static func shape(v: Vector2, inner: float, outer: float = 1.0) -> Vector2:
+	var l := v.length()
+	if l <= inner:
+		return Vector2.ZERO
+	return v / l * clampf((l - inner) / (outer - inner), 0.0, 1.0)
 
 
 func _stick() -> Vector2:
@@ -104,9 +116,7 @@ func _stick() -> Vector2:
 		v.y = -1.0
 	if _btn(JOY_BUTTON_DPAD_DOWN):
 		v.y = 1.0
-	if v.length() < DEADZONE:
-		return Vector2.ZERO
-	return v.limit_length(1.0)
+	return shape(v, DEADZONE)
 
 
 ## Screen-space movement: x right, y down (like a stick).
@@ -116,6 +126,34 @@ func stick() -> Vector2:
 	var h := held()
 	var v := Vector2(float(h.right) - float(h.left), float(h.down) - float(h.up))
 	return v.normalized() if v.length() > 0.0 else v
+
+
+## Mouse motion (screen pixels) while the mouse is captured; Game forwards it from _input.
+func add_mouse(rel: Vector2) -> void:
+	_mouse += rel
+
+
+## How far to turn the camera this frame, in radians: x = yaw to the right, y = pitch up.
+func look(dt: float) -> Vector2:
+	var d := Vector2.ZERO
+	if pad >= 0:
+		var v := shape(Vector2(Input.get_joy_axis(pad, JOY_AXIS_RIGHT_X), Input.get_joy_axis(pad, JOY_AXIS_RIGHT_Y)),
+				AIM_DEADZONE, AIM_OUTER)
+		var l := v.length()
+		if l > 0.0:
+			v = v / l * pow(l, AIM_CURVE)
+		d = Vector2(v.x * AIM_YAW_RATE, -v.y * AIM_PITCH_RATE) * dt
+	else:
+		d = Vector2(_mouse.x, -_mouse.y) * mouse_sens
+		_mouse = Vector2.ZERO
+	if invert_y:
+		d.y = -d.y
+	return d
+
+
+## Drop mouse motion gathered while nobody was looking (pause, menus).
+func reset_look() -> void:
+	_mouse = Vector2.ZERO
 
 
 ## Names of the controls pressed this tick (held now, not held last tick).
@@ -129,7 +167,8 @@ func presses() -> Array[String]:
 	return out
 
 
-## Fills an athlete's intent for this tick. right/forward are the camera's ground-plane axes.
+## Fills an athlete's intent for this tick. right/forward are the player's camera's ground-plane axes. The aim ray
+## (intent.aim / aim_from) is Game's job: it comes from the player's camera.
 func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) -> void:
 	var h := held()
 	var st := stick()

@@ -1,7 +1,8 @@
 class_name Hud
 extends CanvasLayer
-## Everything drawn flat on screen: the join screen, score and clock, banners for goals and big moments, a card per
-## person with stamina and ability readiness, the controls sheet, pause and the final score.
+## Everything drawn flat on screen, once over the whole window (above the split-screen views and their crosshairs):
+## the join screen, score and clock, banners for goals and big moments, a card per person with stamina and ability
+## readiness, the controls sheet, pause and the final score.
 
 const ORANGE := Color(1.0, 0.48, 0.1)
 const TEAL := Color(0.1, 0.78, 0.78)
@@ -10,11 +11,10 @@ const ROLE_TEXT := {
 	"dasher": "DASHER  all-rounder  -  BOOST: rocket burst of speed",
 	"hopper": "HOPPER  light, jumps highest  -  JET: thrust in mid-air, once per jump",
 }
-const HELP := """MOVE  left stick / WASD / arrows        SPRINT  RT / Shift / Right Ctrl
-JUMP  A / Space / Num0          PASS  X / J / Num1
-THROW  hold B / K / Num2, let go in the green      DUNK  press throw in the air over the hole
-TACKLE  RB / L / Num3  (with the ball: juke)       ABILITY  Y or LB / I / Num5
-Hard hits blow robots apart for a second. Throw in = 2, dunk = 3.     F1 hides this    Start / Esc: pause"""
+const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
+SHOOT  Q / RT  (in the air over the hole: dunk)      PASS  E / RB      TACKLE  R / X  (with the ball: juke)
+ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
+Shots and passes go exactly where the crosshair points.   Throw in = 2, dunk = 3.   Hard hits blow robots apart."""
 
 var _match_ui: Control
 var _orange: Label
@@ -50,10 +50,10 @@ func _ready() -> void:
 	var end_box := _overlay(root, "")
 	_end = end_box
 	_end_label = end_box.get_child(0).get_child(0)
-	_help = _label(HELP, 20, Color(0.9, 0.95, 1.0))
+	_help = _label(HELP, 18, Color(0.9, 0.95, 1.0))
 	_help.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	_help.position = Vector2(-560, -260)
-	_help.size = Vector2(1120, 150)
+	_help.position = Vector2(-680, -250)
+	_help.size = Vector2(1360, 140)
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_help)
 	show_mode("lobby")
