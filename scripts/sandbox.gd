@@ -1,7 +1,7 @@
 class_name Sandbox
 extends Node
 ## Practice mode: one person alone on the pitch, no clock and no score limit, learning to throw, dunk and tackle.
-## Game (scripts/game.gd) makes one for a sandbox match (the join screen's P / Y, or play.bat --sandbox), adds it as a
+## Game (scripts/game.gd) makes one for a sandbox match (the front menu's Practice, or play.bat --sandbox), adds it as a
 ## child and calls it every tick (before_step, on_event, after_step) and every frame (frame). The person plays
 ## orange's robot; the other five stay in the Match and are kept out of the way, stand as dummies or play as bots.
 ##
@@ -215,7 +215,7 @@ func frame(dt: float) -> void:
 		_build_range()
 	_range.visible = trail_on
 	_range_label.visible = trail_on
-	game.hud.update_sandbox(panel_text())
+	game.hud.update_sandbox(panel_text(), me.role, device)
 
 
 func panel_text() -> String:
@@ -263,7 +263,6 @@ func set_class(role: String) -> void:
 	me.ability_cd = 0.0
 	me.ability_t = 0.0
 	game.replace_robot_view(me.id)
-	game.hud.setup_cards(m, game.tags)
 	game.hud.toast("%s  %s" % [role.to_upper(), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
 	_log({"do": "class", "role": role})
 	hand_back("class")

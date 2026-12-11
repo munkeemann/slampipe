@@ -12,7 +12,10 @@ extends SceneTree
 ## Half the cameras look about by themselves (auto_look), the other half are swept through every yaw and the whole
 ## pitch range, so the boom meets the glass and the ramps from every side. Then the stamina bar under each crosshair
 ## (length by the role's tank, grey while winded) and the heavy's "shockwave" event (the effect on his robot, kicks
-## for the cameras near it). Prints PASS/FAIL lines and ALL PASS.
+## for the cameras near it). Then the menus (scripts/view/menus.gd): front menu -> practice setup -> practice with the
+## robot picked, the controls card at the first kickoff and on F1, the pause menu, the join screen's cards, and the
+## settings: they reach the cameras and devices, are never saved under the headless display, and F11 / Alt+Enter ask
+## for the right window mode (a hook stands in for the DisplayServer). Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -58,6 +61,9 @@ func _main() -> void:
 	await _check_stamina_bar()
 	await _check_shockwave_event()
 	await _check_sandbox()
+	await _check_menus()
+	await _check_join_screen()
+	await _check_settings()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -624,9 +630,11 @@ func _check_sandbox() -> void:
 			and benched == 5 and controls_sandbox(game))
 	_sb_run(game, 4.0)
 	var hs := hud.sandbox_state()
-	_report("sandbox: no clock (%.1f s left after 4 s, HUD says %s), panel shows, help lists the sandbox keys" % [m.clock,
-			hs.clock], absf(m.clock - Match.LENGTH) < 0.1 and m.phase == Match.Phase.PLAY and hs.clock == "SANDBOX"
-			and hs.panel_visible and "Throws in  0 / 0" in hs.panel and "SANDBOX" in hs.help)
+	_report("sandbox: no clock (%.1f s left after 4 s, HUD says %s), panel shows, the key strip lists practice's keys (%s)" % [
+			m.clock, hs.clock, ", ".join(hs.strip)], absf(m.clock - Match.LENGTH) < 0.1 and m.phase == Match.Phase.PLAY
+			and hs.clock == "PRACTICE" and hs.panel_visible and "Throws in  0 / 0" in hs.panel and hs.strip_visible
+			and not hs.strip_pad and hs.role == "dasher" and _has_all(hs.strip, ["Ball back", "R", "Robot", "1", "2", "3",
+			"Spot", "T", "Opponents", "B", "Guides", "G", "Menu", "Esc"]))
 	# Throw it away (open air, a quick tap), then R: back in your hands. The trail only draws after the release.
 	var before: Dictionary = sb.trail_state()
 	var pc: PlayerCam = game.split.cams[me.id]
@@ -1002,6 +1010,306 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 			", ".join(rows)], honest)
 	_sb_tap(game, KEY_2)
 	_sb_tap(game, KEY_R)
+
+
+func _has_all(list: Array, want: Array) -> bool:
+	for w in want:
+		if not w in list:
+			return false
+	return true
+
+
+func _free_game(game) -> void:
+	game.queue_free()
+	await process_frame
+	await process_frame
+
+
+## A key event straight to the game's own handlers (F1, F11, Backspace, ...), as the window would deliver it.
+func _send_key(game, k: Key, alt: bool = false) -> void:
+	var e := InputEventKey.new()
+	e.physical_keycode = k
+	e.keycode = k
+	e.alt_pressed = alt
+	e.pressed = true
+	game._input(e)
+	if not root.is_input_handled():
+		game._unhandled_input(e)
+
+
+## A menu action (ui_down, ui_accept, ...) through the real viewport, the way a key, d-pad or stick sends it.
+func _ui(action: String) -> void:
+	for down in [true, false]:
+		var e := InputEventAction.new()
+		e.action = action
+		e.pressed = down
+		root.push_input(e)
+	await process_frame
+
+
+## The front menu, practice setup into practice with the robot picked, the pause menu and the controls card.
+func _check_menus() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var hud: Hud = game.hud
+	var log_dir := ProjectSettings.globalize_path("user://view_check_menus")
+	game.play_log.log_dir = log_dir
+	var st: Dictionary = menus.state()
+	_report("menu: a plain start opens the front menu (mode %s, screen '%s', focus '%s'), no match HUD" % [
+			GAME.Mode.keys()[game.mode], st.screen, st.focus], game.mode == GAME.Mode.MENU and st.screen == "front"
+			and st.focus == "play" and not hud.match_state().visible and game.m == null)
+	# Down moves the focus, accept picks: front menu -> practice setup, as a key or a gamepad would.
+	await _ui("ui_down")
+	var f1: String = menus.state().focus
+	await _ui("ui_accept")
+	game.step_tick(DT)
+	st = menus.state()
+	_report("menu: down then accept goes to practice setup (focus went to '%s'; now screen '%s', focus '%s')" % [f1,
+			st.screen, st.focus], f1 == "practice" and st.screen == "practice" and st.focus == "practice_start"
+			and game.mode == GAME.Mode.MENU)
+	# Pick the heavy, dummies and the wide spot, start: practice with exactly that.
+	menus.press("robot_crusher")
+	menus._practice_step(1, "foes")
+	menus._practice_step(1, "spot")
+	menus._practice_step(1, "spot")
+	menus.press("practice_start")
+	await process_frame
+	var sb: Sandbox = game.sandbox
+	var ok_start: bool = sb != null and game.mode == GAME.Mode.MATCH and menus.state().screen == ""
+	var role := sb.me.role if sb != null else "-"
+	game.step_tick(DT)
+	game.step_frame(DT)
+	var hs := hud.sandbox_state()
+	_report("menu: practice starts with the robot picked (%s, opponents %s, spot %s; panel lights '%s'), ball in hand" % [role,
+			Sandbox.FOE_NAMES[sb.foes] if sb != null else "-", sb.spot_name() if sb != null else "-", hs.role],
+			ok_start and role == "crusher" and sb.foes == Sandbox.Foes.DUMMIES and sb.spot_name() == "wide 14 m"
+			and sb.me.has_ball and sb.me.team == 0 and hs.role == "crusher" and hs.panel_visible and "CRUSHER" in hs.panel
+			and hud.match_state().visible)
+	# The controls card shows at this first kickoff, goes by itself, and F1 brings it back and closes it.
+	var card0: bool = hud.card_visible()
+	hud._process(Hud.CARD_SECS + 1.0)
+	var card1: bool = hud.card_visible()
+	_send_key(game, KEY_F1)
+	var card2: bool = hud.card_visible()
+	hud._process(60.0)
+	var card3: bool = hud.card_visible()
+	_send_key(game, KEY_F1)
+	_report("menu: the controls card shows at the first kickoff (%s), goes by itself (%s), F1 shows it to stay (%s, %s) and closes it (%s)" % [
+			card0, not card1, card2, card3, not hud.card_visible()], card0 and not card1 and card2 and card3
+			and not hud.card_visible())
+	# Changing robot in practice still works and the panel follows.
+	_sb_tap(game, KEY_3)
+	game.step_frame(DT)
+	var r3: String = hud.sandbox_state().role
+	_sb_tap(game, KEY_2)
+	game.step_frame(DT)
+	_report("menu: 3 and 2 in practice switch robot and the panel's lit chip follows (%s, then %s)" % [r3,
+			hud.sandbox_state().role], r3 == "hopper" and hud.sandbox_state().role == "dasher" and sb.me.role == "dasher")
+	# Pause: Esc opens the menu on Resume; Settings and Controls open from it and come back to it; Esc resumes.
+	_sb_tap(game, KEY_ESCAPE)
+	st = menus.state()
+	var paused: bool = game.mode == GAME.Mode.PAUSE and st.screen == "pause" and st.focus == "resume"
+	menus.press("settings")
+	game.step_tick(DT)
+	var in_settings: bool = menus.state().screen == "settings" and game.mode == GAME.Mode.PAUSE
+	_sb_tap(game, KEY_ESCAPE)
+	var back1: bool = menus.state().screen == "pause" and game.mode == GAME.Mode.PAUSE
+	_send_key(game, KEY_F1)
+	var in_controls: bool = menus.state().screen == "controls" and game.mode == GAME.Mode.PAUSE
+	menus.press("back")
+	game.step_tick(DT)
+	var back2: bool = menus.state().screen == "pause"
+	_sb_tap(game, KEY_ESCAPE)
+	_report("pause: Esc opens it on Resume (%s); Settings (%s) and the controls card (%s) open from it and come back (%s, %s); Esc resumes (%s)" % [
+			paused, in_settings, in_controls, back1, back2, game.mode == GAME.Mode.MATCH], paused and in_settings
+			and back1 and in_controls and back2 and game.mode == GAME.Mode.MATCH and menus.state().screen == "")
+	# A button pressed with Enter must not also count as Start (which would pause again at once).
+	_sb_tap(game, KEY_ESCAPE)
+	_key(KEY_ENTER, true)
+	menus.press("resume")
+	game.step_tick(DT)
+	game.step_frame(DT)
+	var still: bool = game.mode == GAME.Mode.MATCH
+	_key(KEY_ENTER, false)
+	game.step_tick(DT)
+	_sb_tap(game, KEY_ENTER)
+	var enter_pauses: bool = game.mode == GAME.Mode.PAUSE
+	_report("pause: Resume picked with Enter resumes once (%s); a fresh Enter pauses (%s)" % [still, enter_pauses],
+			still and enter_pauses)
+	# Leave to menu: the match and practice are gone, the front menu is back. Backspace does the same.
+	menus.press("leave")
+	await process_frame
+	st = menus.state()
+	var left: bool = game.mode == GAME.Mode.MENU and st.screen == "front" and game.sandbox == null and game.m == null \
+			and game.split.cells().is_empty() and not hud.match_state().visible and not controls_sandbox_any(game)
+	game._join("kb1")
+	game._start_match()
+	_sb_run(game, 0.5)
+	_sb_tap(game, KEY_ESCAPE)
+	_send_key(game, KEY_BACKSPACE)
+	await process_frame
+	_report("pause: Leave to menu ends the match (%s); Backspace from pause does too (mode %s, screen '%s')" % [left,
+			GAME.Mode.keys()[game.mode], menus.state().screen], left and game.mode == GAME.Mode.MENU
+			and menus.state().screen == "front" and game.m == null)
+	# The play log has the menu picks (the ones from before it opened too).
+	game.play_log.flush()
+	var picks := []
+	var early := 0
+	for line in FileAccess.get_file_as_string(String(game.play_log.dir).path_join("log.jsonl")).split("\n", false):
+		var d = JSON.parse_string(line)
+		if d is Dictionary and d.get("log") == "ui" and d.get("do") == "menu":
+			picks.append(d.get("pick"))
+			early += int(d.get("early", false))
+	_report("menu: the play log has the menu picks (%d, %d from before it opened: %s ...)" % [picks.size(), early,
+			", ".join(picks.slice(0, 4))], _has_all(picks, ["practice", "robot_crusher", "practice_start", "resume", "leave"])
+			and early >= 3)
+	# Help hints off: no card at a kickoff, no key strip in practice (F1 still shows the card).
+	Settings.put("hints", false)
+	game.apply_settings()
+	game._card_shown = false
+	game.start_practice("kb1")
+	_sb_run(game, 0.2)
+	hs = hud.sandbox_state()
+	var quiet: bool = not hud.card_visible() and not hs.strip_visible and hs.panel_visible
+	_send_key(game, KEY_F1)
+	_report("hints off: no controls card at the kickoff and no key strip (%s); F1 still shows the card (%s)" % [quiet,
+			hud.card_visible()], quiet and hud.card_visible())
+	await _free_game(game)
+	Settings.begin()
+	for f in DirAccess.get_directories_at(log_dir):
+		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
+		DirAccess.remove_absolute(log_dir.path_join(f))
+	DirAccess.remove_absolute(log_dir)
+
+
+func controls_sandbox_any(game) -> bool:
+	for k in game.controls:
+		if (game.controls[k] as Controls).sandbox:
+			return true
+	return false
+
+
+## The join screen: cards per robot, joining with the keyboard, team and robot, bot skill, and back out.
+func _check_join_screen() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	menus.press("play")
+	game.step_tick(DT)
+	var st: Dictionary = menus.state()
+	var empty := true
+	for s in st.slots:
+		empty = empty and s.who == "BOT"
+	_report("join: Play opens the join screen (mode %s), six robot cards all bots, nothing in focus ('%s')" % [
+			GAME.Mode.keys()[game.mode], st.focus], game.mode == GAME.Mode.LOBBY and st.screen == "lobby"
+			and st.slots.size() == 6 and empty and st.focus == "")
+	_sb_tap(game, KEY_SPACE)
+	var s1: Dictionary = menus.state().slots[1]
+	_sb_tap(game, KEY_D)
+	_sb_tap(game, KEY_S)
+	var slots: Array = menus.state().slots
+	_report("join: Space joins on orange's dasher (%s, %s); D then S moves the card to teal's hopper (%s)" % [s1.who, s1.dev,
+			slots[5].who], s1.who == "P1" and s1.dev == "Keyboard + mouse" and slots[5].who == "P1" and slots[1].who == "BOT"
+			and game.joined.size() == 1 and game.joined[0].team == 1 and game.joined[0].slot == 2)
+	var skill0: int = game.skill_i
+	_send_key(game, KEY_F3)
+	var skill1: int = game.skill_i
+	menus.press("skill_0")
+	game.step_tick(DT)
+	_report("join: bot skill is a setting: F3 steps it (%d -> %d), its buttons set it (%d = '%s'), not saved headless" % [skill0,
+			skill1, game.skill_i, Settings.text_of("bot_skill")], skill1 == (skill0 + 1) % 3 and game.skill_i == 0
+			and Settings.val("bot_skill") == 0 and Settings.saves == 0)
+	_sb_tap(game, KEY_ESCAPE)
+	var unjoined: bool = game.joined.is_empty() and game.mode == GAME.Mode.LOBBY
+	_sb_tap(game, KEY_ESCAPE)
+	_report("join: Esc leaves your spot (%s), Esc again goes back to the front menu (screen '%s')" % [unjoined,
+			menus.state().screen], unjoined and game.mode == GAME.Mode.MENU and menus.state().screen == "front")
+	# P on the join screen goes to practice setup; Start with nobody joined plays with the keyboard.
+	menus.press("play")
+	game.step_tick(DT)
+	_sb_tap(game, KEY_P)
+	var p_ok: bool = menus.state().screen == "practice" and game.mode == GAME.Mode.MENU
+	menus.press("back")
+	menus.press("play")
+	game.step_tick(DT)
+	_sb_tap(game, KEY_ENTER)
+	_report("join: P opens practice setup (%s); Enter with nobody joined starts a match with the keyboard playing (%d person)" % [
+			p_ok, game.humans.size()], p_ok and game.mode == GAME.Mode.MATCH and game.humans.size() == 1
+			and game.humans.values()[0] == "kb1")
+	await _free_game(game)
+	Settings.begin()
+
+
+## Settings reach what they steer, never save under the headless display, and the full-screen toggle asks the
+## DisplayServer for the right window mode (a hook stands in for the real window here).
+func _check_settings() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var path := ProjectSettings.globalize_path(Settings.PATH)
+	var had := FileAccess.file_exists(path)
+	var stamp := FileAccess.get_modified_time(path) if had else 0
+	var before := FileAccess.get_file_as_string(path) if had else ""
+	var defaults := true
+	for k in Settings.SPEC:
+		defaults = defaults and Settings.val(k) == Settings.SPEC[k].def
+	_report("settings: a headless run starts from the defaults, whatever the file says", defaults and Settings.headless())
+	menus.press("settings")
+	var focus0: String = menus.state().focus
+	menus._setting_step(1, "fov")
+	menus._setting_step(1, "mouse_sens")
+	menus._setting_step(-1, "pad_sens")
+	menus._setting_step(1, "invert_y")
+	var kb: Controls = game.controls["kb1"]
+	game._join("kb1")
+	game._start_match()
+	_sb_run(game, 0.2)
+	var pc: PlayerCam = game.split.cams[game.players[0].id]
+	var fov_wide: float = pc.fov
+	_report("settings: changes reach the game (fov %s -> camera x%.3f, %.1f deg; mouse %s -> %.5f rad/px; pad %s; invert %s)" % [
+			Settings.text_of("fov"), PlayerCam.fov_scale, fov_wide, Settings.text_of("mouse_sens"), kb.mouse_sens,
+			Settings.text_of("pad_sens"), kb.invert_y], focus0 == "set_display" and Settings.val("fov") == 100.0
+			and is_equal_approx(PlayerCam.fov_scale, 100.0 / PlayerCam.HFOV) and is_equal_approx(kb.mouse_sens, Controls.MOUSE_SENS * 1.1)
+			and is_equal_approx(kb.pad_sens, 0.9) and kb.invert_y)
+	game.pause()
+	menus.press("settings")
+	menus.press("settings_reset")
+	game.resume()
+	_sb_run(game, 0.1)
+	_report("settings: Defaults (from pause) puts them back (fov %.1f -> %.1f deg, mouse %.5f)" % [fov_wide, pc.fov,
+			kb.mouse_sens], pc.fov < fov_wide - 1.0 and is_equal_approx(PlayerCam.fov_scale, 1.0)
+			and is_equal_approx(kb.mouse_sens, Controls.MOUSE_SENS) and not kb.invert_y)
+	var same := FileAccess.file_exists(path) == had and (not had or (FileAccess.get_modified_time(path) == stamp
+			and FileAccess.get_file_as_string(path) == before))
+	_report("settings: nothing is saved under the headless display (save() says %s, %d writes, the file is untouched: %s)" % [
+			Settings.save(), Settings.saves, same], not Settings.save() and Settings.saves == 0 and same)
+	# Full screen: F11 and Alt+Enter toggle, the Display setting picks the kind.
+	var calls := []
+	Settings.display_hook = func(mode: int) -> void: calls.append(mode)
+	_send_key(game, KEY_F11)
+	var d1: String = Settings.val("display")
+	_send_key(game, KEY_F11)
+	var d2: String = Settings.val("display")
+	var mode_before: int = game.mode
+	_key(KEY_ENTER, true)
+	_send_key(game, KEY_ENTER, true)
+	game.step_tick(DT)
+	_key(KEY_ENTER, false)
+	game.step_tick(DT)
+	var d3: String = Settings.val("display")
+	Settings.put("display", "windowed")
+	menus._setting_step(-1, "display")
+	var d4: String = Settings.val("display")
+	menus._setting_step(1, "display")
+	var want := [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_WINDOWED, DisplayServer.WINDOW_MODE_FULLSCREEN,
+			DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN, DisplayServer.WINDOW_MODE_WINDOWED]
+	_report("full screen: F11 goes borderless and back (%s, %s), Alt+Enter too (%s) without counting as Start, the setting picks exclusive (%s); window modes asked for: %s" % [
+			d1, d2, d3, d4, str(calls)], d1 == "borderless" and d2 == "windowed" and d3 == "borderless" and d4 == "fullscreen"
+			and calls == want and game.mode == mode_before and Settings.val("display") == "windowed" and Settings.saves == 0)
+	Settings.display_hook = Callable()
+	Settings.apply_display()   # headless, no hook: must do nothing (and not fail)
+	same = FileAccess.file_exists(path) == had and (not had or FileAccess.get_modified_time(path) == stamp)
+	_report("full screen: under the headless display the real window is left alone and the file still untouched", same)
+	await _free_game(game)
+	Settings.begin()
 
 
 func controls_sandbox(game) -> bool:

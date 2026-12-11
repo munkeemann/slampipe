@@ -34,7 +34,9 @@ extends Node
 ##            running: after a fake, say), falling (the power was on its way back down) and held (seconds since the
 ##            press).
 ##   menu     start / back pressed in a match, the pause menu or the end screen: dev, press, mode, wall
-##   mode     the game's screen changed: from, to (lobby / match / pause / over), wall
+##   mode     the game's screen changed: from, to (menu / lobby / match / pause / over), wall
+##   ui       a menu pick (do "menu": screen, pick, dev) or a settings change (do "setting": key, value); "early":
+##            it happened before this log was opened (wall 0)
 ##   focus    the window lost or got back focus: in, wall
 ##   pad      a gamepad was connected or disconnected: dev, on, name, wall
 ##   end      a match ended: n, how (over / left: back to the join screen / rematch / quit), score, winner (-1 draw),
@@ -55,7 +57,8 @@ extends Node
 
 const SNAP_EVERY := 0.25
 const FLUSH_MS := 1000
-const MODES := ["lobby", "match", "pause", "over"]   # game.gd's Mode, in order
+const MODES := ["lobby", "match", "pause", "over", "menu"]   # game.gd's Mode, in order
+const UI_KEEP := 40      # menu lines kept from before the log opens
 
 var log_dir := ""        # --log-dir=PATH
 var dir := ""            # this session's folder, once a match was recorded
@@ -72,6 +75,7 @@ var _mode := -1
 var _cams := {}          # athlete id -> PlayerCam, for people's yaw / pitch
 var _person := {}        # athlete id -> true: a real person plays it (not a --humans bot with a camera)
 var _held := {}          # athlete id -> {shoot, sprint, shoot_t}: last tick's held buttons
+var _ui_early := []      # menu picks and settings changes from before the log was opened
 var _pending := []       # this tick's input lines, written once the tick's time is known
 var _sandbox_tally := {} # the sandbox's tally, for its end line (empty for a normal match)
 
@@ -147,12 +151,12 @@ func tick(g: Node, presses: Dictionary) -> void:
 		if _mode >= 0 and _f != null:
 			write({"log": "mode", "t": _time(), "wall": _wall(), "from": _mode_name(_mode), "to": _mode_name(mode)})
 			flush()
-		if mode == 0:
+		if mode == 0 or mode == 4:
 			_close_match("left")
 		_mode = mode
 	if _f != null and Time.get_ticks_msec() - _last_flush >= FLUSH_MS:
 		flush()
-	if not recording or mode == 0:
+	if not recording or mode == 0 or mode == 4:
 		return
 	for dev in presses:
 		for p in presses[dev]:
@@ -246,6 +250,17 @@ func sandbox(d: Dictionary, tally: Dictionary) -> void:
 	var line := {"log": "sandbox", "t": _m.time}
 	line.merge(d)
 	write(line)
+
+
+## A menu pick or a settings change (Menus, Game): {do: "menu", screen, pick, dev} / {do: "setting", key, value}.
+## Lines from before the first recorded match are kept and written when the log opens.
+func ui(d: Dictionary) -> void:
+	var line := {"log": "ui", "t": _time(), "wall": _wall() if _f != null else 0.0}
+	line.merge(d)
+	if _f != null:
+		write(line)
+	elif dir == "" and _ui_early.size() < UI_KEEP:
+		_ui_early.append(line)
 
 
 func _notification(what: int) -> void:
@@ -375,6 +390,10 @@ func _open() -> bool:
 			"os": OS.get_name(), "display": DisplayServer.get_name(), "window": win, "args": OS.get_cmdline_user_args(),
 			"snap_every": SNAP_EVERY, "arena": _constants("res://scripts/sim/arena.gd"),
 			"match": _constants("res://scripts/sim/match.gd"), "athlete": _constants("res://scripts/sim/athlete.gd")})
+	for line in _ui_early:
+		line["early"] = true
+		write(line)
+	_ui_early.clear()
 	flush()
 	return true
 
