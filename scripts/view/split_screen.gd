@@ -194,10 +194,26 @@ func update(m: Match, alpha: float, dt: float) -> void:
 				hair.set_power(Match.throw_power(a) if winding else -1.0, winding and Match.power_falling(a))
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 				hair.set_ability(a.role, a.ability, a.ability_cd, float(Athlete.ROLES[a.role].cooldown))
+				hair.set_loft(_loft_mark(m, a, cell.cam as Camera3D, hair))
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
 			cam.global_transform = broadcast.global_transform
 			cam.fov = broadcast.fov
+
+
+## Where a held throw into open air would leave, on this person's overlay (Match.LOFT above the crosshair): only
+## while they hold the ball with the crosshair on open air. Off: Vector2(-1, -1).
+func _loft_mark(m: Match, a: Athlete, cam: Camera3D, hair: CrossHair) -> Vector2:
+	if not a.has_ball or a.is_down():
+		return Vector2(-1, -1)
+	var ra := m.real_aim(a, cam.global_position, -cam.global_transform.basis.z)
+	if not ra.real:
+		return Vector2(-1, -1)
+	var p := a.throw_point() + (ra.dir as Vector3) * 40.0
+	if cam.is_position_behind(p):
+		return Vector2(-1, -1)
+	var vp := cam.get_viewport().get_visible_rect().size
+	return cam.unproject_position(p) / vp * hair.size
 
 
 ## Kickoff: every camera behind its robot facing the way its team attacks.

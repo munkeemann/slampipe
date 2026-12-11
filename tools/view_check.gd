@@ -265,10 +265,11 @@ func _check(n: int, win: Vector2i) -> void:
 			if close:
 				pulled += 1
 			var rect := pc.get_viewport().get_visible_rect()
-			if pc.pitch > 0.61:
-				# Looking up steeply (a long shot) the robot sits at the bottom edge by design; falling off a ramp
-				# with the camera lagging, its head can dip a few pixels under it for a frame.
-				rect = rect.grow_individual(0, 0, 0, rect.size.y * 0.04)
+			if pc.pitch > 0.3:
+				# Looking up the camera stays chest high (it doesn't sink to the floor), so the robot sinks to the
+				# bottom edge and, further up, under it (sooner in a wide, short split-screen cell, whose view is only
+				# about 42 degrees tall): fine, as long as it's straight below the view.
+				rect = rect.grow_individual(0, 0, 0, rect.size.y * 0.8)
 			var in_view := not pc.is_position_behind(head) and rect.has_point(pc.unproject_position(head))
 			if p.distance_to(head) > pc.boom_full() + 1.5 or not (in_view or close):
 				follow_bad += 1
@@ -953,6 +954,24 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	_report("sandbox: holding Q shows the arc (%d dots, none before %d); the ball lands where it ends (%.2f m off)" % [
 			shown.points, none_yet, off], none_yet == 0 and shown.visible and shown.points >= 12 and off < 0.6)
 	_sb_tap(game, KEY_R)
+	# The loft ring: ball in hand, crosshair on open air -> a ring straight above the crosshair (a held throw leaves
+	# Match.LOFT higher); crosshair on the floor -> no ring (that throw goes exactly to the floor point).
+	var hair: CrossHair = null
+	for cell in game.split.cells():
+		if cell.id == me.id:
+			hair = cell.hair
+	var pcl: PlayerCam = game.split.cams[me.id]
+	pcl.set_look(pcl.yaw, 0.35)
+	game.step_frame(DT)
+	var ring_up: Vector2 = hair.loft_at
+	var mid := hair.size * 0.5
+	var want_px := mid.y * tan(Match.LOFT) / tan(deg_to_rad(pcl.fov) * 0.5)
+	pcl.set_look(pcl.yaw, -0.6)
+	game.step_frame(DT)
+	var ring_floor: Vector2 = hair.loft_at
+	_report("sandbox: aimed at open air a ring marks the throw's way out %.0f px above the crosshair (about %.0f expected), %.0f px aside; aimed at the floor, none (%s)" % [
+			mid.y - ring_up.y, want_px, ring_up.x - mid.x, ring_floor], ring_up.x >= 0.0 and absf((mid.y - ring_up.y) - want_px) < want_px * 0.25
+			and absf(ring_up.x - mid.x) < hair.size.x * 0.06 and ring_floor.x < 0.0)
 	# On a sprint (W + Shift), and a few ticks into a jump on that sprint: the throw carries the run-up (and the lift),
 	# the arc shows it (it reaches past the same throw's arc standing), and the ball lands where the arc ends.
 	for jump in [false, true]:
@@ -1054,6 +1073,17 @@ func _ui(action: String) -> void:
 	await process_frame
 
 
+## A gamepad button pressed and let go, as a real pad sends it (device 0), through the real viewport.
+func _pad(button: JoyButton) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.device = 0
+		e.pressed = down
+		root.push_input(e)
+	await process_frame
+
+
 ## The front menu, practice setup into practice with the robot picked, the pause menu and the controls card.
 func _check_menus() -> void:
 	var game = await _new_game(0, Vector2i(1600, 900))
@@ -1065,15 +1095,24 @@ func _check_menus() -> void:
 	_report("menu: a plain start opens the front menu (mode %s, screen '%s', focus '%s'), no match HUD" % [
 			GAME.Mode.keys()[game.mode], st.screen, st.focus], game.mode == GAME.Mode.MENU and st.screen == "front"
 			and st.focus == "play" and not hud.match_state().visible and game.m == null)
-	# Down moves the focus, accept picks: front menu -> practice setup, as a key or a gamepad would.
-	await _ui("ui_down")
+	# Down moves the focus, accept picks: front menu -> practice setup, here with a real gamepad's d-pad and A.
+	await _pad(JOY_BUTTON_DPAD_DOWN)
 	var f1: String = menus.state().focus
-	await _ui("ui_accept")
+	await _pad(JOY_BUTTON_A)
 	game.step_tick(DT)
 	st = menus.state()
-	_report("menu: down then accept goes to practice setup (focus went to '%s'; now screen '%s', focus '%s')" % [f1,
+	_report("menu: a gamepad's d-pad down then A goes to practice setup (focus went to '%s'; now screen '%s', focus '%s')" % [f1,
 			st.screen, st.focus], f1 == "practice" and st.screen == "practice" and st.focus == "practice_start"
 			and game.mode == GAME.Mode.MENU)
+	# Back to the keyboard (any key): practice is played by the device that pressed last, and the rest of this is keys.
+	var kb := InputEventKey.new()
+	kb.physical_keycode = KEY_CTRL
+	kb.pressed = true
+	root.push_input(kb)
+	kb = kb.duplicate()
+	kb.pressed = false
+	root.push_input(kb)
+	await process_frame
 	# Pick the heavy, dummies and the wide spot, start: practice with exactly that.
 	menus.press("robot_crusher")
 	menus._practice_step(1, "foes")

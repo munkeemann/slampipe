@@ -13,14 +13,15 @@ const SHOULDER := 1.0          # boom starts this far right of the head...
 const RISE := 0.6              # ...and this far above it (the robot sits low left, the aim point stays clear)
 const HEAD := 1.6              # head height at size 1 (Athlete.height() is 1.9)
 const PITCH_MIN := -0.87       # about -50 degrees: looking down
-const PITCH_MAX := 1.22        # about +70 degrees: looking up (a held throw leaves about 3 degrees above the crosshair,
-                               # so a high soft arc of 65-70 is there for short shots)
+const PITCH_MAX := 0.96        # 55 degrees: looking up. A held throw leaves 20 degrees above the crosshair (Match.LOFT,
+                               # the small ring over the crosshair), so this reaches about the steepest arc there is (80)
 const PITCH_START := -0.14
-const BOOM_UP := 0.45          # looking up past this (about 26 degrees) the boom swings down more slowly than the
-const BOOM_FOLLOW := 0.75      # view tilts (at 70 up it's 59 down behind you): the camera drops low behind the robot,
-                               # which sinks to the bottom of the picture (its head about 23 degrees under the crosshair
-                               # at 70 up), out of the way of the crosshair and the arc. The boom comes in along the
-                               # floor (it can't go under it), so the camera ends up about 2.2 m from the head.
+const BOOM_UP := 0.12          # looking up past this (7 degrees) the boom swings down only 40% as fast as the view
+const BOOM_FOLLOW := 0.4       # tilts, and it stops before the camera would sink under CAM_MIN_UP over the ground:
+const CAM_MIN_UP := 1.2        # it comes in instead (to no closer than BOOM_MIN past the shoulder), so looking up the
+const BOOM_MIN := 1.6          # camera stays about chest high, tilting, and the robot sinks to the bottom of the
+                               # picture: its head about 20 degrees under the crosshair at 35 up (where long shots are
+                               # aimed), at the bottom edge by 45, under it past that (steep lobs only)
 const GLASS_GAP := 0.4         # keep this far inside the side and back glass (more than FLOOR_GAP: Arena.clearance
 const FLOOR_GAP := 0.35        # counts the back glass too) and this far off the floor, ramps and decks
 const ROOF_GAP := 0.5
@@ -137,18 +138,19 @@ func place(dt: float) -> void:
 	var back := Vector3(sin(yaw) * cos(bp), sin(bp), cos(yaw) * cos(bp))   # the boom's line: f, but not steeper up
 	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
 	var anchor := safe(pivot + right * SHOULDER + Vector3.UP * RISE)
-	var total := pivot.distance_to(anchor) + DIST
+	var s0 := pivot.distance_to(anchor)
+	var total := s0 + DIST
 	var free := total
 	var t := BOOM_STEP
 	while t <= total + 0.001:
-		if not is_clear(_boom(anchor, back, t)):
+		if not _boom_ok(anchor, back, t, s0, bp):
 			# Narrow it down between the last clear step and this one, so a camera sliding along a ramp moves
 			# smoothly instead of in BOOM_STEP jumps.
 			var lo := maxf(t - BOOM_STEP, 0.0)
 			var hi := t
 			for i in 6:
 				var mid := (lo + hi) * 0.5
-				if is_clear(_boom(anchor, back, mid)):
+				if _boom_ok(anchor, back, mid, s0, bp):
 					lo = mid
 				else:
 					hi = mid
@@ -164,6 +166,14 @@ func place(dt: float) -> void:
 		p += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.18
 		_shake = maxf(_shake - dt * 3.0, 0.0)
 	global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), safe(p))
+
+
+## The camera can sit t metres along the boom: in the clear, and (looking up, past BOOM_MIN) not under CAM_MIN_UP.
+func _boom_ok(anchor: Vector3, back: Vector3, t: float, s0: float, bp: float) -> bool:
+	var p := _boom(anchor, back, t)
+	if not is_clear(p):
+		return false
+	return bp <= 0.0 or t <= s0 + BOOM_MIN or p.y >= Arena.ground_y(p.x, p.z) + CAM_MIN_UP
 
 
 ## The point t metres along the boom: pivot -> anchor, then back from the anchor along -f.

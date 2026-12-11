@@ -6,11 +6,11 @@ extends RefCounted
 ##             keyboard + mouse        gamepad
 ##   move      WASD                    left stick / d-pad
 ##   aim       mouse                   right stick
-##   throw     Q                       RT                 - pass or shot, by where you aim; in the air near the hole: dunk
+##   throw     Q                       LT                 - pass or shot, by where you aim; in the air near the hole: dunk
 ##   tackle    E                       X or RB            (MELEE: the robot's own move; another with the ball)
 ##   ability   F                       LB or Y
 ##   jump      Space                   A
-##   sprint    Shift                   LT or L3
+##   sprint    Shift                   RT or L3
 ##   join      Space                   A
 ##   start     Enter                   Start
 ##   back      Esc                     Back
@@ -103,11 +103,11 @@ func held() -> Dictionary:
 	else:
 		var st := _stick()
 		h.jump = _btn(JOY_BUTTON_A)
-		h.shoot = _trigger(JOY_AXIS_TRIGGER_RIGHT)
+		h.shoot = _trigger(JOY_AXIS_TRIGGER_LEFT)    # aim-and-shoot on the left trigger, sprint on the right
 		h.pass = false
 		h.tackle = _btn(JOY_BUTTON_X) or _btn(JOY_BUTTON_RIGHT_SHOULDER)
 		h.ability = _btn(JOY_BUTTON_Y) or _btn(JOY_BUTTON_LEFT_SHOULDER)
-		h.sprint = _trigger(JOY_AXIS_TRIGGER_LEFT) or _btn(JOY_BUTTON_LEFT_STICK)
+		h.sprint = _trigger(JOY_AXIS_TRIGGER_RIGHT) or _btn(JOY_BUTTON_LEFT_STICK)
 		h.start = _btn(JOY_BUTTON_START)
 		h.back = _btn(JOY_BUTTON_BACK)
 		h.join = _btn(JOY_BUTTON_A)
