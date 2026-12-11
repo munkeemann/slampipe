@@ -58,6 +58,9 @@ const SWAT_REACH := 3.0         # m from the heavy's chest to a dunker's chest: 
                                 # hole on the dunker's side of the mound reaches; the far side doesn't)
 const SWAT_JUMP := 0.8          # m more reach in the air
 const SWAT_FREE := 0.5          # a dunker this much of his power or less is swatted standing; heavier needs his jump
+const SWAT_BIGGER := 1.4        # anyone else (out of the paint rule: the medium) swats a dunker this much lighter if he's
+                                # off the ground for it: a light attacking the rim prays (the user's words)
+const PAINT_CONTEST := 2.2      # a shot contested by a heavy in his paint goes this much wider (1.5 for other pressure)
 const PAINT_POP := 3.5          # a ball he knocks loose comes toward him this fast (and up PAINT_POP_UP)
 const PAINT_POP_UP := 4.0
 const PAINT_HOLD := 0.35        # s: and the carrier's teammates can't grab it this soon
@@ -905,6 +908,16 @@ func pressured(a: Athlete) -> bool:
 	return false
 
 
+## A shot by anyone but a heavy, with an anchored heavy of the other side within PRESSURE_BIG: he's protecting the rim.
+func contested_by_heavy(a: Athlete) -> bool:
+	if a.anchor:
+		return false
+	for o in athletes:
+		if o.team != a.team and anchored(o) and o.center().distance_to(a.center()) < PRESSURE_BIG:
+			return true
+	return false
+
+
 ## In either paint: within PAINT_R of a hole's centre (flat).
 static func in_paint(p: Vector3) -> bool:
 	for side in [-1, 1]:
@@ -925,7 +938,9 @@ func shot_spread(a: Athlete, quality: float) -> float:
 	var from := a.throw_point()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
 	var sigma := (0.2 + 0.035 * hd) * (1.9 - 1.3 * quality)
-	if pressured(a):
+	if contested_by_heavy(a):
+		sigma *= PAINT_CONTEST
+	elif pressured(a):
 		sigma *= 1.5
 	if not a.grounded:
 		sigma *= 1.15
@@ -1441,7 +1456,11 @@ func _swats() -> void:
 			continue
 		var c := Arena.hole_center(d.dunk_side)
 		for h in athletes:
-			if h.team == d.team or not anchored(h) or Vector2(h.pos.x - c.x, h.pos.z - c.z).length() > PAINT_R:
+			if h.team == d.team or h.is_down() or Vector2(h.pos.x - c.x, h.pos.z - c.z).length() > PAINT_R:
+				continue
+			# The heavy in his paint; or anyone in the air for it a good deal bigger than the dunker (a medium on a light).
+			var big := anchored(h)
+			if not big and (h.grounded or h.power < d.power * SWAT_BIGGER):
 				continue
 			var chest := h.pos + Vector3.UP * (0.75 * h.height())   # he reaches up, however the slope tilts him
 			if chest.distance_to(d.center()) > SWAT_REACH + (SWAT_JUMP if not h.grounded else 0.0):
@@ -1457,7 +1476,7 @@ func _swats() -> void:
 			_count("hard_hits")
 			_event({"type": "hit", "by": h.id, "on": d.id, "hard": true, "impact": HARD_HIT, "fumble": true,
 					"stuffed": true, "swat": true, "aoe": false, "speed": 0.0, "angle": -1.0, "sprint": false,
-					"by_role": h.role, "on_role": d.role, "charge_lost": false, "from_angle": -1.0, "paint": true,
+					"by_role": h.role, "on_role": d.role, "charge_lost": false, "from_angle": -1.0, "paint": big,
 					"wall": false})
 			break
 
