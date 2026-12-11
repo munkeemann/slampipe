@@ -248,6 +248,12 @@ func shockwave(at: Vector3, radius: float = WAVE_RADIUS) -> void:
 	_pose_wave()
 
 
+## How fast the effects that run on their own clock (the blow-apart sparks) play: the replay's slow motion.
+func set_time_scale(k: float) -> void:
+	if _sparks != null:
+		_sparks.speed_scale = maxf(k, 0.01)
+
+
 # --- for tools and tests ---
 
 func piece_count() -> int:

@@ -15,7 +15,7 @@ const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
 const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1280, 800)]
 const SCENES := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "pause_controls", "over",
-		"hud1", "hud1_card", "hud2", "hud4", "hud6", "practice_hud", "practice_hud_pad"]
+		"hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad"]
 
 var _out := ""
 var _problems := 0
@@ -69,6 +69,9 @@ func _shoot(scene: String, size: Vector2i) -> void:
 	if scene in ["hud2", "hud4", "hud6"]:
 		n = int(scene.substr(3))
 		game.fake_humans = n
+	elif scene == "replay":
+		n = 4
+		game.fake_humans = n
 	root.add_child(game)
 	game.set_process(false)
 	game.set_physics_process(false)
@@ -112,6 +115,16 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game._start_match()
 			_run(game, 2.0)
 			_busy_hud(game)
+		"replay":
+			# A goal's replay over a 4-way split: full screen (the split views hidden), the REPLAY tag and the skip
+			# keys; the goal banner and the toast are held under it.
+			for k in n:
+				game._join("fake%d" % k)
+			game._start_match()
+			_run(game, 2.0)
+			_busy_hud(game)
+			game.split.visible = false
+			hud.show_replay(true, "+3 ORANGE  -  DUNK BY P1", Hud.team_color(0))
 		"practice_hud", "practice_hud_pad":
 			game.start_practice("kb1" if scene == "practice_hud" else "pad0", "crusher", 1, 0)
 			_run(game, 1.0)
@@ -126,6 +139,8 @@ func _shoot(scene: String, size: Vector2i) -> void:
 	var nodes := []
 	var layers := [game.split, game.hud, game.menus]
 	for li in layers.size():
+		if not (layers[li] as CanvasLayer).visible:
+			continue   # a hidden layer draws nothing (the split views under a replay)
 		_walk(layers[li], li, 1.0, nodes, [])
 	# With a menu up, what's under it is dimmed and may be covered: only the menu's own layer is checked.
 	var top := 2 if menus.screen != "" else -1

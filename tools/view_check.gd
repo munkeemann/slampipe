@@ -216,10 +216,16 @@ func _check(n: int, win: Vector2i) -> void:
 		if not pc.auto:
 			manual[players[i].id] = i
 	var t := 0.0
+	var replay_ticks := 0
 	for tick in ticks:
 		game.step_tick(DT)
 		m = game.m
 		t += DT
+		if game.in_replay():
+			# A goal's replay: the match and these cameras hold still under it (tools/replay_check.gd checks it).
+			replay_ticks += 1
+			game.step_frame(DT)
+			continue
 		for a in m.athletes:
 			if cams.has(a.id):
 				var pc: PlayerCam = cams[a.id]
@@ -298,8 +304,8 @@ func _check(n: int, win: Vector2i) -> void:
 		_report("%s: the empty cell shows the broadcast camera" % tag, mirror_bad == 0, "%d frames off" % mirror_bad)
 	_report("%s: the crosshair stays plain (no lined-up colours; tag only when split)" % tag, not_plain == 0,
 			"%d frames not plain" % not_plain)
-	print("INFO  %s: %.0f s, score %s; camera frames %d: robot down %d, on a deck %d, high in the air %d; pitch %.0f..%.0f deg" % [
-			tag, t, str(m.score), samples, down, deck, high, rad_to_deg(pitch_lo), rad_to_deg(pitch_hi)])
+	print("INFO  %s: %.0f s, score %s (%.1f s of it replays); camera frames %d: robot down %d, on a deck %d, high in the air %d; pitch %.0f..%.0f deg" % [
+			tag, t, str(m.score), replay_ticks * DT, samples, down, deck, high, rad_to_deg(pitch_lo), rad_to_deg(pitch_hi)])
 	# Back to the join screen and into a rematch: the views go and come back, nothing left behind.
 	game._enter_lobby()
 	await process_frame

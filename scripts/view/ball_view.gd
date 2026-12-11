@@ -124,6 +124,17 @@ func _ready() -> void:
 		_trail.append(gmesh)
 
 
+## The ball's spin as drawn (the replay records it every tick and puts it back).
+func spin_quat() -> Quaternion:
+	return _spin.orthonormalized().get_rotation_quaternion()
+
+
+func set_spin(q: Quaternion) -> void:
+	_spin = Basis(q.normalized())
+	if _body != null:
+		_body.basis = _spin
+
+
 func sync(b: Ball, alpha: float, dt: float) -> void:
 	var p := b.prev_pos.lerp(b.pos, alpha)
 	position = p

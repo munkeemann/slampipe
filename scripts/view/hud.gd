@@ -38,6 +38,7 @@ func _ready() -> void:
 	add_child(_root)
 	_build_match(_root)
 	_build_sandbox(_match_ui)
+	_build_replay(_match_ui)
 	_card = ControlsCard.new(true)
 	_card.theme_type_variation = "HudPanel"
 	_card.foot.text = "F1 closes"
@@ -171,6 +172,11 @@ func toast(text: String, color: Color = Color.WHITE, secs: float = 0.9) -> void:
 
 
 func _process(dt: float) -> void:
+	if _replay_on:
+		# The replay holds everything else where it was (the goal banner comes back after it).
+		_replay_t += dt
+		_replay_dot.modulate.a = 0.55 + 0.45 * cos(_replay_t * TAU * 0.8)
+		return
 	_banner_t -= dt
 	_toast_t -= dt
 	_banner.modulate.a = clampf(_banner_t * 2.0, 0.0, 1.0)
@@ -334,3 +340,88 @@ func sandbox_state() -> Dictionary:
 	return {"panel": _sb_text.text, "panel_visible": _sb.visible and _match_ui.visible, "word": _sb_word.text,
 			"detail": _sb_detail.text, "word_t": _sb_word_t, "clock": _clock.text, "role": _sb_role,
 			"strip_visible": _strip.visible and _match_ui.visible, "strip": keys, "strip_pad": _strip_pad}
+
+
+# --- the replay after a score (scripts/view/replay.gd) ---
+# A "REPLAY" tag top left (a pulsing red light, the word, who scored and how) and the skip keys along the bottom.
+# While it's up the goal banner, toasts and the controls card are hidden and their clocks held, and come back as they
+# were.
+
+const REPLAY_RED := Color(1.0, 0.22, 0.2)
+
+var _replay_on := false
+var _replay_t := 0.0
+var _replay_box: PanelContainer
+var _replay_dot: Panel
+var _replay_cap: Label
+var _replay_skip: PanelContainer
+var _replay_hid := {}          # Control -> was visible
+
+
+func _build_replay(parent: Control) -> void:
+	_replay_box = PanelContainer.new()
+	_replay_box.theme_type_variation = "HudPanel"
+	_replay_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_box.position = Vector2(16, 10)
+	_replay_box.visible = false
+	parent.add_child(_replay_box)
+	var v := UiTheme.vbox(2)
+	_replay_box.add_child(v)
+	var row := UiTheme.hbox(10)
+	_replay_dot = Panel.new()
+	_replay_dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_dot.custom_minimum_size = Vector2(18, 18)
+	_replay_dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var dot := StyleBoxFlat.new()
+	dot.bg_color = REPLAY_RED
+	dot.set_corner_radius_all(9)
+	_replay_dot.add_theme_stylebox_override("panel", dot)
+	row.add_child(_replay_dot)
+	var word := UiTheme.label("REPLAY", "", UiTheme.TEXT)
+	word.add_theme_font_size_override("font_size", UiTheme.F_H2)
+	row.add_child(word)
+	v.add_child(row)
+	_replay_cap = UiTheme.label("", "", UiTheme.GOLD)
+	v.add_child(_replay_cap)
+	_replay_skip = PanelContainer.new()
+	_replay_skip.theme_type_variation = "HudPanel"
+	_replay_skip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_skip.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_replay_skip.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_replay_skip.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_replay_skip.visible = false
+	parent.add_child(_replay_skip)
+	_replay_skip.add_child(UiTheme.prompt("Skip", "Space|Enter|Click", "A"))
+	_recentre(_replay_skip, -12.0)
+
+
+## The replay starts (caption: who scored and how, in their colour) or ends.
+func show_replay(on: bool, caption: String = "", color: Color = UiTheme.GOLD) -> void:
+	if on == _replay_on:
+		return
+	_replay_on = on
+	_replay_box.visible = on
+	_replay_skip.visible = on
+	if on:
+		_replay_t = 0.0
+		_replay_cap.text = caption
+		_replay_cap.add_theme_color_override("font_color", color)
+		_replay_cap.visible = caption != ""
+		_replay_hid.clear()
+		for c: Control in [_banner, _toast, _card, _sb_word_box]:
+			_replay_hid[c] = c.visible
+			c.visible = false
+	else:
+		for c in _replay_hid:
+			(c as Control).visible = _replay_hid[c]
+		_replay_hid.clear()
+
+
+func replay_on() -> bool:
+	return _replay_on
+
+
+## For tools: the replay tag now.
+func replay_state() -> Dictionary:
+	return {"on": _replay_on, "tag": _replay_box.visible and _match_ui.visible, "caption": _replay_cap.text,
+			"skip": _replay_skip.visible and _match_ui.visible}
