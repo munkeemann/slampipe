@@ -1033,7 +1033,7 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 			me.spawn(0.0, c.z - back, Vector3(0, 0, 1))
 			m.give_ball(me)
 			pc.reset_behind(me)
-			me.charge = Athlete.POWER_TIME
+			me.charge = me.power_time
 			var made := false
 			for i in 100:
 				Sandbox.look_at_hole(pc, me, lerpf(0.0, PlayerCam.PITCH_MAX, i / 99.0))

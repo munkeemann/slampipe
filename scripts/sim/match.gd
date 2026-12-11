@@ -43,6 +43,24 @@ const SLAM_HARD_R := 1.6       # and blows apart those this close
 const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
+# The paint: round each hole, the mound and a step round its foot. A heavy in either paint (anchored) is the centre the
+# user asked for, "Shaq ... excels in the paint in both ends. Blocks shots, demolishes attackers, protects the rim.
+# Wins every matchup that gets close to him": no hit knocks him down there and nobody strips or steals from him (he
+# finishes through contact); his hits there flatten a carrier or a dunker whatever their speed and the ball pops his
+# way; he contests shots from further off and his long arms reach further for an opponent's shot or pass; and a dunk
+# at his rim within his reach gets swatted: a light's always ("light has to pray for safety attacking the rim"),
+# anyone bigger's only when he's off the ground for it (a timed block).
+const PAINT_R := 10.0           # m from the hole's centre, flat (the mound's foot is 8.5)
+const PAINT_PUSH := 0.35        # an anchored heavy budges this much of a shove
+const PAINT_REACH := 1.5        # x GRAB_REACH for an opponent's shot or pass
+const PRESSURE_BIG := 3.5       # a heavy contests a shot from this far (PRESSURE_R for the rest)
+const SWAT_REACH := 3.0         # m from the heavy's chest to a dunker's chest: swatted (standing about 4 m out from the
+                                # hole on the dunker's side of the mound reaches; the far side doesn't)
+const SWAT_JUMP := 0.8          # m more reach in the air
+const SWAT_FREE := 0.5          # a dunker this much of his power or less is swatted standing; heavier needs his jump
+const PAINT_POP := 3.5          # a ball he knocks loose comes toward him this fast (and up PAINT_POP_UP)
+const PAINT_POP_UP := 4.0
+const PAINT_HOLD := 0.35        # s: and the carrier's teammates can't grab it this soon
 # Melee: the medium's shoulder and the light's swipe go for the ball. Either gets it only when the ball is on the side
 # of the carrier that faces them and the move is aimed within MELEE_CONE of the line to it (ball_exposed). The
 # shoulder is a body blow: it jars the ball loose from square behind or beside too, and only a ball held clearly on
@@ -274,6 +292,7 @@ func step(dt: float) -> void:
 				_count("lip_launches")
 	_hands(dt)
 	_contacts()
+	_swats()
 	_ball_step(dt)
 
 
@@ -339,7 +358,7 @@ func _actions(dt: float) -> void:
 			elif a.charge >= 0.0:
 				if it.shoot:
 					a.charge += dt
-					if a.charge >= Athlete.FAKE_TIME - 0.0001:
+					if a.charge >= a.fake_time() - 0.0001:
 						a.charge = -1.0
 						_count("fakes")
 						_event({"type": "fake", "who": a.id, "air": not a.grounded})
@@ -655,17 +674,17 @@ func pass_ball(a: Athlete) -> void:
 		for i in 4:   # lead the receiver: where they'll be when the ball arrives (the arm may make it a lob)
 			var d0 := target - from
 			var hd0 := Vector2(d0.x, d0.z).length()
-			var t0 := clampf(hd0 / PASS_SPEED, 0.25, 1.6)
+			var t0 := clampf(hd0 / (PASS_SPEED * a.pass_pace), 0.25 / a.pass_pace, 1.6)
 			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
-					a.arm, w)
+					a.arm * a.pass_pace, w)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
 			target = c + rv * est
 		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
-	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
+	var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * a.pass_pace), 0.25 / a.pass_pace, 1.6)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
-	# The ball flies v (the run-up is part of it): the arm only has to make up the rest.
-	v = within_arm(from, target, v, a.arm, w)
+	# The ball flies v (the run-up is part of it): the arm only has to make up the rest (the light's flick: faster).
+	v = within_arm(from, target, v, a.arm * a.pass_pace, w)
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
@@ -694,10 +713,12 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 		at_hole = dir.z * side > 0.0 and dir.y > 0.0
 	else:
 		var target := _ball_at(hit)
-		v = within_arm(from, target, through(from, target), a.arm, w)
-		short = not passes_through(from, target, v)
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
+		# A pass (not a shot) from the light: a quick flick, faster than its arm throws a shot.
+		var pace := 1.0 if at_hole else a.pass_pace
+		v = within_arm(from, target, through(from, target, pace), a.arm * pace, w)
+		short = not passes_through(from, target, v)
 	return {"v": v, "inherit": w, "real": real, "hit": hit, "at_hole": at_hole, "power": power,
 			"falling": power_falling(a), "short": short}
 
@@ -734,11 +755,11 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
-## higher rather than faster than 24 m/s across).
-static func through(from: Vector3, to: Vector3) -> Vector3:
+## higher rather than faster than 24 m/s across), x pace (the light's passes are quicker and flatter).
+static func through(from: Vector3, to: Vector3, pace: float = 1.0) -> Vector3:
 	var d := to - from
 	var hd := Vector2(d.x, d.z).length()
-	var t := maxf(clampf(hd / PASS_SPEED, 0.25, 1.6), hd / 24.0)
+	var t := maxf(clampf(hd / (PASS_SPEED * pace), 0.25 / pace, 1.6), hd / (24.0 * pace))
 	return Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
 
 
@@ -878,9 +899,24 @@ static func shot_quality(charge: float) -> float:
 
 func pressured(a: Athlete) -> bool:
 	for o in athletes:
-		if o.team != a.team and not o.is_down() and o.center().distance_to(a.center()) < PRESSURE_R:
+		if o.team != a.team and not o.is_down() \
+				and o.center().distance_to(a.center()) < (PRESSURE_BIG if o.anchor else PRESSURE_R):
 			return true
 	return false
+
+
+## In either paint: within PAINT_R of a hole's centre (flat).
+static func in_paint(p: Vector3) -> bool:
+	for side in [-1, 1]:
+		var c := Arena.hole_center(side)
+		if Vector2(p.x - c.x, p.z - c.z).length() < PAINT_R:
+			return true
+	return false
+
+
+## A heavy on his feet in either paint: he owns it (see PAINT_R).
+static func anchored(a: Athlete) -> bool:
+	return a.anchor and not a.is_down() and in_paint(a.pos)
 
 
 ## How spread a throw from here would be (metres, one standard deviation at the ring), for the HUD and bots.
@@ -1026,7 +1062,7 @@ func use_ability(a: Athlete) -> void:
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
-				var hard := off.length() <= SLAM_HARD_R
+				var hard := off.length() <= SLAM_HARD_R and not anchored(o)
 				if hard:
 					o.knock_down(dir.normalized(), SLAM_IMPACT)
 					if had:
@@ -1043,22 +1079,23 @@ func use_ability(a: Athlete) -> void:
 	_event({"type": "ability", "who": a.id, "ability": a.ability})
 
 
-## 0..1: how much of a full-power throw a person's hold has built: up to full over Athlete.POWER_TIME, then back
-## down at the same rate (0 at Athlete.FAKE_TIME, where the wind-up is called off).
+## 0..1: how much of a full-power throw a person's hold has built: up to full over the robot's power_time
+## (Athlete.POWER_TIME; the light's is quicker), then back down at the same rate (0 at fake_time(), where the wind-up
+## is called off).
 static func throw_power(a: Athlete) -> float:
-	return power_at(a.charge)
+	return power_at(a.charge, a.power_time)
 
 
-## throw_power for a hold of `held` seconds.
-static func power_at(held: float) -> float:
-	if held <= Athlete.POWER_TIME + 0.0001:   # (a tick's rounding either side of the top is the top)
-		return clampf(held / Athlete.POWER_TIME, 0.0, 1.0)
-	return clampf(2.0 - held / Athlete.POWER_TIME, 0.0, 1.0)
+## throw_power for a hold of `held` seconds, full at `full`.
+static func power_at(held: float, full: float = Athlete.POWER_TIME) -> float:
+	if held <= full + 0.0001:   # (a tick's rounding either side of the top is the top)
+		return clampf(held / full, 0.0, 1.0)
+	return clampf(2.0 - held / full, 0.0, 1.0)
 
 
 ## A person's power is past full and on its way back down (toward a fake).
 static func power_falling(a: Athlete) -> bool:
-	return a.charge > Athlete.POWER_TIME + 0.0001
+	return a.charge > a.power_time + 0.0001
 
 
 ## The line from the hand to the crosshair's ray, crossing it where it hits something (no parallax).
@@ -1257,8 +1294,14 @@ static func _pair(a: Athlete, b: Athlete) -> int:
 
 ## The target's side of a hit: blown apart (and the ball loose) if hard enough, else bumped. extra goes into the event.
 func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra: Dictionary = {}) -> bool:
-	var hard := impact >= HARD_HIT
 	var had_ball := b.has_ball
+	var paint_hit := anchored(a) and (had_ball or b.state == Athlete.State.DUNK)
+	if paint_hit:
+		impact = maxf(impact, HARD_HIT)   # in his paint he flattens a carrier or a dunker, however he gets there
+	var hard := impact >= HARD_HIT
+	var wall := anchored(b)
+	if wall:
+		hard = false                      # and nothing flattens him there
 	var was_dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
 	var av := Vector3(a.vel.x, 0, a.vel.z)
@@ -1269,13 +1312,23 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	if hard:
 		b.knock_down(dir, impact)
 		if had_ball:
-			_fumble(b, dir)
+			if paint_hit:
+				_pop_to(a, b)
+			else:
+				_fumble(b, dir)
 		_count("hard_hits")
+		if paint_hit:
+			_count("paint_hits")
 		if had_ball:
 			_count("fumbles")
 		if was_dunking:
 			_count("dunks_stuffed")
 		_count("hard_by_" + a.role)
+	elif wall:
+		# A heavy in his paint just leans into it: barely moved, the ball and any wind-up kept.
+		b.shove(dir, impact * PAINT_PUSH)
+		b.stagger = 0.0
+		_count("paint_walls")
 	else:
 		# A bump: knocked aside and the wind-up broken (start the throw again), but still on your feet with the ball.
 		b.shove(dir, impact)
@@ -1285,7 +1338,7 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var e := {"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
 			"stuffed": was_dunking and hard, "aoe": aoe, "speed": av.length(), "angle": angle,
 			"sprint": a.intent.sprint, "by_role": a.role, "on_role": b.role, "charge_lost": winding,
-			"from_angle": from_angle}
+			"from_angle": from_angle, "paint": paint_hit, "wall": wall}
 	e.merge(extra)
 	_event(e)
 	return hard
@@ -1298,11 +1351,15 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	var had := b.has_ball
 	var dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
-	var strip := had and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND)
+	var wall := anchored(b)
+	var strip := had and not wall and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND)
 	var bp := held_ball(b) if had else b.center()
-	b.shove(dir, maxf(impact, BUMP_IMPACT))
-	b.stagger = maxf(b.stagger, BUMP_STAGGER)
-	b.charge = -1.0
+	if wall:
+		b.shove(dir, maxf(impact, BUMP_IMPACT) * PAINT_PUSH)   # a heavy in his paint: a shoulder just bounces off
+	else:
+		b.shove(dir, maxf(impact, BUMP_IMPACT))
+		b.stagger = maxf(b.stagger, BUMP_STAGGER)
+		b.charge = -1.0
 	if strip:
 		var kick := Vector3(a.tackle_dir.x, 0, a.tackle_dir.z).normalized() * STRIP_SPEED
 		_release(b, bp, kick + Vector3.UP * STRIP_UP + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), "fumble")
@@ -1336,7 +1393,9 @@ func _swipes() -> void:
 			if b.team == a.team or not b.has_ball or b.is_down():
 				continue
 			var near := held_ball(b).distance_to(a.center()) <= SWIPE_REACH
-			if near and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir):
+			# Not from a trucking heavy, a heavy in his paint, or a dashing medium (too big for a guard to reach in on).
+			if near and b.state != Athlete.State.TRUCK and b.state != Athlete.State.DASH and not anchored(b) \
+					and ball_exposed(a, b, a.tackle_dir):
 				_steal(a, b)
 				break
 			if (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
@@ -1373,6 +1432,36 @@ func _steal(a: Athlete, b: Athlete) -> void:
 			"on_role": b.role})
 
 
+## A dunk at a hole a heavy is anchored by: the dunker within SWAT_REACH of his chest (more in the air) and the ball
+## is swatted out (toward him) and the dunker flattened. A light dunker is swatted whenever he's in reach; anyone
+## heavier (SWAT_FREE) only if he's off the ground: the block has to be timed.
+func _swats() -> void:
+	for d in athletes:
+		if d.state != Athlete.State.DUNK or not d.has_ball or d.dunk_t >= 0.95:
+			continue
+		var c := Arena.hole_center(d.dunk_side)
+		for h in athletes:
+			if h.team == d.team or not anchored(h) or Vector2(h.pos.x - c.x, h.pos.z - c.z).length() > PAINT_R:
+				continue
+			var chest := h.pos + Vector3.UP * (0.75 * h.height())   # he reaches up, however the slope tilts him
+			if chest.distance_to(d.center()) > SWAT_REACH + (SWAT_JUMP if not h.grounded else 0.0):
+				continue
+			if d.power > h.power * SWAT_FREE and h.grounded:
+				continue
+			var dir := Vector3(d.pos.x - h.pos.x, 0, d.pos.z - h.pos.z)
+			dir = dir.normalized() if dir.length() > 0.05 else -h.facing
+			d.knock_down((dir + Vector3.UP * 0.4).normalized(), HARD_HIT)
+			_pop_to(h, d)
+			_count("swats")
+			_count("dunks_stuffed")
+			_count("hard_hits")
+			_event({"type": "hit", "by": h.id, "on": d.id, "hard": true, "impact": HARD_HIT, "fumble": true,
+					"stuffed": true, "swat": true, "aoe": false, "speed": 0.0, "angle": -1.0, "sprint": false,
+					"by_role": h.role, "on_role": d.role, "charge_lost": false, "from_angle": -1.0, "paint": true,
+					"wall": false})
+			break
+
+
 ## Trucking heavies run into the defenders in front of them: each is bumped aside once a truck (shoved, or knocked
 ## down if the hit is hard enough: the usual impact rules), and the heavy keeps the ball and most of his speed.
 func _trucks() -> void:
@@ -1396,6 +1485,20 @@ func _trucks() -> void:
 			_count("truck_hits")
 			_land(a, b, (fwd * 0.6 + aside.normalized()).normalized(), hit_impact(a, b, n), false, {"truck": true})
 			a.move_speed *= Athlete.TRUCK_SLOW
+
+
+## A heavy in his paint knocks the ball loose: it pops up toward him (and the carrier's teammates are a beat late).
+func _pop_to(a: Athlete, b: Athlete) -> void:
+	var from := held_ball(b)
+	var to := a.center() - from
+	var flat := Vector3(to.x, 0, to.z)
+	var d := flat.normalized() if flat.length() > 0.05 else -a.facing
+	_release(b, from, d * PAINT_POP * clampf(flat.length() / 2.0, 0.4, 1.0) + Vector3.UP * PAINT_POP_UP, "fumble")
+	b.grab_cd = 0.8
+	for o in athletes:
+		if o.team == b.team and o != b:
+			o.grab_cd = maxf(o.grab_cd, PAINT_HOLD)
+	_count("paint_pops")
 
 
 func _fumble(b: Athlete, dir: Vector3) -> void:
@@ -1457,6 +1560,9 @@ func _try_grab() -> void:
 				and a.team != ball.thrower.team:
 			continue
 		var d := _dist_to_body(a, ball.pos)
+		if anchored(a) and (ball.kind == "shot" or ball.kind == "pass") and ball.thrower != null \
+				and ball.thrower.team != a.team:
+			d /= PAINT_REACH   # his long arms: an opponent's shot or pass in reach that much further
 		# A dead heat (two robots reaching it on the same tick) is a coin toss, not whoever is listed first.
 		if d < best_d - 0.001 or (best != null and absf(d - best_d) <= 0.001 and rng.randf() < 0.5):
 			best_d = d

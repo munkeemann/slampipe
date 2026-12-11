@@ -9,8 +9,8 @@ extends RefCounted
 const ROBOTS := {
 	"crusher": {
 		"name": "CRUSHER", "weight": "Heavy",
-		"line": "Slow and hard to knock down; hits everyone near him.",
-		"good": ["Hits hardest", "Hard to knock down", "Slow to start and stop"],
+		"line": "The centre: owns the paint round both holes.",
+		"good": ["Unmovable near a hole", "Swats dunks, hits hardest", "Slow to start and stop"],
 		"ability": "SLAM", "ability_text": "Ground pound: blows apart robots close by.",
 		"melee": "Tackle everyone round him.", "melee_ball": "Truck.",
 	},
@@ -23,8 +23,8 @@ const ROBOTS := {
 	},
 	"hopper": {
 		"name": "HOPPER", "weight": "Light",
-		"line": "Fastest, quick hands; easy to knock down.",
-		"good": ["Fastest", "Sprints longest", "Easy to knock down"],
+		"line": "The point guard: fastest, quick hands and passes.",
+		"good": ["Fastest", "Quick release and passes", "Easy to knock down"],
 		"ability": "BOOST", "ability_text": "A burst of rocket speed.",
 		"melee": "Steal the ball.", "melee_ball": "Spin to the other hand.",
 	},

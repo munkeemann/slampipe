@@ -381,6 +381,12 @@ func _check_game() -> void:
 		if i >= 60 * 90 and held > 0 and int(au2.plays.get("charge", 0)) > 0 and not _holding(g2):
 			break
 		ran += 1.0 / 60.0
+		# Nobody's held a throw yet (the views may be on robots that seldom shoot): every 15 s hand one of them the
+		# ball in open play, and its bot winds up a throw soon enough.
+		if held == 0 and i >= 60 * 30 and i % (60 * 15) == 0 and g2.m.phase == Match.Phase.PLAY and not g2.in_replay():
+			var pick: Athlete = g2.m.athletes[int(g2.players[(i / (60 * 15)) % 2].id)]
+			if not pick.is_down() and pick.grounded:
+				g2.m.give_ball(pick)
 		var st0: int = au2.plays.get("step", 0)
 		g2.step_tick(1.0 / 60.0)
 		if g2.in_replay():
