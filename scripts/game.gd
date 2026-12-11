@@ -5,6 +5,8 @@ extends Node3D
 ##
 ## Command line (after --):  --bots      skip the join screen and watch six bots
 ##                           --quick     skip the join screen: keyboard + mouse plays orange's dasher
+##                           --sandbox   skip the join screen into practice alone (scripts/sandbox.gd): keyboard +
+##                                       mouse plays (a gamepad's A takes over); with --humans=1 a bot plays it
 ##                           --humans=N  N people's views without N devices: bots play those robots but each
 ##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
 ##                           --skill=0.6 bot skill 0..1
@@ -39,6 +41,7 @@ var _t := 0.0
 var _quit_after := -1.0
 var _mouse_hold := false   # the window lost focus: leave the mouse alone until a click in the window
 var play_log := PlayLog.new()   # records matches people play (scripts/play_log.gd; --log-dir=PATH for tests)
+var sandbox: Sandbox = null     # practice alone (scripts/sandbox.gd), while one runs
 
 
 func _ready() -> void:
@@ -68,7 +71,9 @@ func _ready() -> void:
 			_quit_after = float(a.substr(13))
 		elif a.begins_with("--humans="):
 			fake_humans = clampi(int(a.substr(9)), 0, 6)
-	if "--quick" in args or fake_humans > 0:
+	if "--sandbox" in args:
+		_start_sandbox("fake0" if fake_humans > 0 else "kb1")
+	elif "--quick" in args or fake_humans > 0:
 		if "--quick" in args:
 			_join("kb1")
 		var k := 0
@@ -86,6 +91,7 @@ func _on_joy(device: int, connected: bool) -> void:
 	var key := "pad%d" % device
 	if connected:
 		controls[key] = Controls.new(key)
+		(controls[key] as Controls).sandbox = sandbox != null
 	else:
 		controls.erase(key)
 		for j in joined.duplicate():
@@ -98,6 +104,7 @@ func _on_joy(device: int, connected: bool) -> void:
 # --- join screen ---
 
 func _enter_lobby() -> void:
+	_end_sandbox()
 	mode = Mode.LOBBY
 	m = null
 	for rv in robot_views:
@@ -156,6 +163,9 @@ func _join(device: String) -> void:
 func _lobby_input(presses: Dictionary) -> void:
 	for dev in presses:
 		var p: Array = presses[dev]
+		if "practice" in p and (dev == "kb1" or String(dev).begins_with("pad")):
+			_start_sandbox(dev)
+			return
 		var me: Dictionary = {}
 		for j in joined:
 			if j.device == dev:
@@ -203,7 +213,8 @@ func _refresh_lobby() -> void:
 		if k.begins_with("pad"):
 			pads += 1
 	var info := "Join: A on a gamepad, or Space for keyboard + mouse.   Left / Right: team.   Up / Down: robot.   Back / Esc: leave.\n"
-	info += "Start / Enter: play (bots fill empty spots).   F2: watch six bots.   F3: bot skill: %s.   Gamepads connected: %d" % [SKILLS[skill_i][0], pads]
+	info += "Start / Enter: play (bots fill empty spots).   F2: watch six bots.   F3: bot skill: %s.   Gamepads connected: %d\n" % [SKILLS[skill_i][0], pads]
+	info += "P / Y: SANDBOX - practise alone, no clock (that keyboard or gamepad plays)"
 	hud.update_lobby(rows, info)
 
 
@@ -263,7 +274,23 @@ func _notification(what: int) -> void:
 
 # --- match ---
 
-func _start_match() -> void:
+## Practice alone (scripts/sandbox.gd): this device plays orange's dasher with no clock; the others stand aside.
+func _start_sandbox(dev: String) -> void:
+	joined = [{"device": dev, "team": 0, "slot": 1, "tag": "P1"}]
+	_start_match(true)
+
+
+func _end_sandbox() -> void:
+	if sandbox != null:
+		sandbox.queue_free()   # its trail goes with it
+		sandbox = null
+	for k in controls:
+		(controls[k] as Controls).sandbox = false
+	hud.show_sandbox(false)
+
+
+func _start_match(practice: bool = false) -> void:
+	_end_sandbox()
 	m = Match.new(seed_n)
 	seed_n += 1
 	humans.clear()
@@ -288,28 +315,73 @@ func _start_match() -> void:
 		rv.queue_free()
 	robot_views.clear()
 	for a in m.athletes:
-		var rv := RobotView.new()
-		add_child(rv)
-		rv.setup(a.role, a.team, tags.get(a.id, ""))
-		robot_views.append(rv)
+		robot_views.append(_new_robot_view(a))
 	ball_view.visible = true
 	split.setup(m, players, cam)
 	for id in fake:
 		(split.cams[id] as PlayerCam).auto = true
 	# Your own tag would hang just off your crosshair: each person's camera leaves out their own robot's tag.
 	for p in players:
-		var bit := 1 << (10 + int(p.id))
-		for n in robot_views[p.id].find_children("*", "Label3D", true, false):
-			(n as Label3D).layers = bit
-		(split.cams[p.id] as PlayerCam).cull_mask &= ~bit
+		(split.cams[p.id] as PlayerCam).cull_mask &= ~(1 << (10 + int(p.id)))
 	_mouse_hold = false
 	mode = Mode.MATCH
 	hud.show_mode("match")
 	hud.setup_cards(m, tags)
-	hud.set_help(not humans.is_empty())
-	hud.banner("3v3  -  GO!", Color(1.0, 0.85, 0.35), 1.4)
+	hud.set_help(not humans.is_empty() or practice)
+	if practice:
+		sandbox = Sandbox.new()
+		sandbox.name = "Sandbox"
+		add_child(sandbox)
+		hud.banner("SANDBOX  -  practise alone", Color(1.0, 0.85, 0.35), 1.6)
+	else:
+		hud.banner("3v3  -  GO!", Color(1.0, 0.85, 0.35), 1.4)
 	_update_mouse()
 	play_log.match_start(self)
+	if sandbox != null:
+		sandbox.begin(self, players[0].id, players[0].device)
+
+
+## A robot for athlete a, its look from its role. A person's own tag goes on a layer only the other cameras show.
+func _new_robot_view(a: Athlete) -> RobotView:
+	var rv := RobotView.new()
+	add_child(rv)
+	rv.setup(a.role, a.team, tags.get(a.id, ""))
+	for p in players:
+		if p.id == a.id:
+			for n in rv.find_children("*", "Label3D", true, false):
+				(n as Label3D).layers = 1 << (10 + a.id)
+	return rv
+
+
+## A new robot for athlete id after its role changed (the sandbox switching class).
+func replace_robot_view(id: int) -> void:
+	var old := robot_views[id]
+	robot_views[id] = _new_robot_view(m.athletes[id])
+	old.queue_free()
+
+
+## The sandbox's robot goes to another device (Space / A pressed on one that isn't playing).
+func take_over(id: int, dev: String) -> void:
+	var a := m.athletes[id]
+	if fake.has(id):
+		fake.erase(id)
+		for b in bots.duplicate():
+			if (b as Bot).me == a:
+				bots.erase(b)
+		(split.cams[id] as PlayerCam).auto = false
+	a.human = true
+	a.intent.clear()
+	humans[id] = dev
+	for p in players:
+		if p.id == id:
+			p.device = dev
+	for j in joined:
+		if j.tag == tags.get(id, ""):
+			j.device = dev
+	if controls.has(dev):
+		(controls[dev] as Controls).reset_look()
+	_mouse_hold = false
+	_update_mouse()
 
 
 func _physics_process(dt: float) -> void:
@@ -327,7 +399,8 @@ func step_tick(dt: float) -> void:
 			_lobby_input(presses)
 		Mode.MATCH:
 			for dev in presses:
-				if "start" in presses[dev] or "back" in presses[dev]:
+				# In the sandbox a gamepad's Back hands the ball back instead (Start still pauses).
+				if "start" in presses[dev] or ("back" in presses[dev] and (sandbox == null or dev == "kb1")):
 					if dev == "kb1" or dev.begins_with("pad"):
 						mode = Mode.PAUSE
 						hud.show_mode("pause")
@@ -367,18 +440,25 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 		var axes := (split.cams[id] as PlayerCam).ground_axes() if split.cams.has(id) else cam.ground_axes()
 		c.fill(a.intent, pr, axes[0], axes[1])
 	for b in bots:
-		b.update(dt)
+		if sandbox == null or sandbox.runs(b):
+			b.update(dt)
 	# Everyone with a camera aims where its crosshair (the middle of their view) points.
 	for id in split.cams:
 		var pc := split.cams[id] as PlayerCam
 		m.athletes[id].intent.aim = pc.aim_dir()
 		m.athletes[id].intent.aim_from = pc.aim_from()
+	if sandbox != null:
+		sandbox.before_step(dt, presses)
 	play_log.before_step(self)
 	m.step(dt)
 	for e in m.take_events():
 		play_log.event(e)
 		_on_event(e)
+		if sandbox != null:
+			sandbox.on_event(e)
 	play_log.after_step(self)
+	if sandbox != null:
+		sandbox.after_step(dt)
 	if m.phase == Match.Phase.OVER:
 		mode = Mode.OVER
 		hud.show_mode("over")
@@ -435,8 +515,8 @@ func _on_event(e: Dictionary) -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	if _quit_after > 0.0 and _t > _quit_after:
-		print("smoke: ran %.1f s, mode %s, score %s, views %d" % [_t, Mode.keys()[mode], str(m.score) if m != null else "-",
-				split.cams.size()])
+		print("smoke: ran %.1f s, mode %s, score %s, views %d%s" % [_t, Mode.keys()[mode], str(m.score) if m != null else "-",
+				split.cams.size(), ("; " + sandbox.summary()) if sandbox != null else ""])
 		get_tree().quit()
 		return
 	step_frame(dt)
@@ -461,6 +541,8 @@ func step_frame(dt: float) -> void:
 		(controls["kb1"] as Controls).reset_look()
 	split.update(m, alpha, dt)
 	hud.update_match(m)
+	if sandbox != null:
+		sandbox.frame(dt)
 
 
 func _turn_cams(dt: float) -> void:

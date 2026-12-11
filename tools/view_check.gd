@@ -57,6 +57,7 @@ func _main() -> void:
 	await _check_keyboard()
 	await _check_stamina_bar()
 	await _check_shockwave_event()
+	await _check_sandbox()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -556,3 +557,229 @@ func _check_shockwave_event() -> void:
 	game.queue_free()
 	await process_frame
 	await process_frame
+
+
+# --- the sandbox (scripts/sandbox.gd) ---
+
+func _sb_run(game, seconds: float) -> void:
+	for i in int(seconds / DT):
+		game.step_tick(DT)
+		game.step_frame(DT)
+
+
+## One tick with a key pressed then let go (a tap).
+func _sb_tap(game, k: Key) -> void:
+	_key(k, true)
+	game.step_tick(DT)
+	game.step_frame(DT)
+	_key(k, false)
+	game.step_tick(DT)
+	game.step_frame(DT)
+
+
+## Point the person's camera (and so their aim) at a point, then tap Q: an aimed throw exactly there.
+func _sb_throw_at(game, me: Athlete, cam_at: Vector3, target: Vector3) -> void:
+	var pc: PlayerCam = game.split.cams[me.id]
+	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	pc.global_transform = aim
+	_key(KEY_Q, true)
+	game.step_tick(DT)
+	_key(KEY_Q, false)
+	pc.global_transform = aim
+	game.step_tick(DT)
+
+
+## Practice alone through the real Game and keyboard: starts with the ball at a spot and no clock, the ball comes
+## back (R, a goal, a dead ball), 1 / 2 / 3 switch class, B toggles none / dummies / bots, T teleports to the spots,
+## the tally and the words count throws and dunks, the trail draws only after a release, and the play log names it.
+func _check_sandbox() -> void:
+	root.size = Vector2i(1600, 900)
+	await process_frame
+	var game = GAME.new()
+	root.add_child(game)
+	game.set_process(false)
+	game.set_physics_process(false)
+	await process_frame
+	var log_dir := ProjectSettings.globalize_path("user://view_check_sandbox")
+	game.play_log.log_dir = log_dir
+	game._start_sandbox("kb1")
+	await process_frame
+	var sb: Sandbox = game.sandbox
+	var m: Match = game.m
+	var me: Athlete = sb.me
+	var hud: Hud = game.hud
+	var spots := Sandbox.spots()
+	var at0 := Vector2(me.pos.x, me.pos.z).distance_to(Vector2(spots[0].x, spots[0].z))
+	var benched := 0
+	for a in m.athletes:
+		if a != me and a.pos.z < -Arena.LIP_Z:
+			benched += 1
+	_report("sandbox: starts in play with the ball at the first spot (%.2f m off), the others on the far deck (%d/5)" % [at0,
+			benched], game.mode == GAME.Mode.MATCH and m.phase == Match.Phase.PLAY and me.has_ball and at0 < 0.1
+			and benched == 5 and controls_sandbox(game))
+	_sb_run(game, 4.0)
+	var hs := hud.sandbox_state()
+	_report("sandbox: no clock (%.1f s left after 4 s, HUD says %s), panel shows, help lists the sandbox keys" % [m.clock,
+			hs.clock], absf(m.clock - Match.LENGTH) < 0.1 and m.phase == Match.Phase.PLAY and hs.clock == "SANDBOX"
+			and hs.panel_visible and "Throws in  0 / 0" in hs.panel and "SANDBOX" in hs.help)
+	# Throw it away (open air, a quick tap), then R: back in your hands. The trail only draws after the release.
+	var before: Dictionary = sb.trail_state()
+	var pc: PlayerCam = game.split.cams[me.id]
+	pc.set_look(pc.yaw, PlayerCam.PITCH_MAX)
+	game.step_frame(DT)
+	_sb_tap(game, KEY_Q)
+	_sb_run(game, 0.3)
+	var after: Dictionary = sb.trail_state()
+	var thrown := not me.has_ball and m.ball.holder == null
+	_sb_tap(game, KEY_R)
+	_report("sandbox: R hands the ball back (thrown %s, back %s); trail none before the throw (%d dots), drawn after (%d)" % [
+			thrown, me.has_ball, before.drawn, after.drawn], thrown and me.has_ball and not before.visible and before.drawn == 0
+			and after.visible and after.drawn > 5)
+	# A dead ball comes back by itself.
+	_sb_tap(game, KEY_Q)
+	_sb_run(game, 0.5)
+	var gone := not me.has_ball
+	_sb_run(game, Sandbox.DEAD_TIME + 3.0)
+	_report("sandbox: a ball lying dead comes back by itself (%s)" % hs.panel.get_slice("\n", 0), gone and me.has_ball)
+	# Class: 1 / 2 / 3, and the pad's d-pad (sb_prev / sb_next).
+	var roles := []
+	for k in [KEY_1, KEY_3, KEY_2]:
+		_sb_tap(game, k)
+		roles.append("%s/%s/%s" % [me.role, (game.robot_views[me.id] as RobotView).role, me.has_ball])
+	sb.before_step(DT, {"kb1": ["sb_prev"]})
+	roles.append(me.role)
+	sb.before_step(DT, {"kb1": ["sb_next"]})
+	roles.append(me.role)
+	_report("sandbox: 1 / 3 / 2 and the d-pad switch class, robot and arm (%s)" % ", ".join(roles),
+			roles == ["crusher/crusher/true", "hopper/hopper/true", "dasher/dasher/true", "crusher", "dasher"]
+			and me.arm == Athlete.ROLES.dasher.arm)
+	# Spots: T goes through every spot with the ball, then free (no teleport).
+	var spot_ok := true
+	var why := ""
+	for i in spots.size():
+		if i > 0 or sb.spot != 0:
+			_sb_tap(game, KEY_T)
+		var s: Dictionary = spots[sb.spot]
+		var off := Vector2(me.pos.x, me.pos.z).distance_to(Vector2(s.x, s.z))
+		if off > 0.3 or not me.has_ball:
+			spot_ok = false
+			why = "%s: %.2f m off, ball %s" % [s.name, off, me.has_ball]
+	var here := me.pos
+	_sb_tap(game, KEY_T)
+	_report("sandbox: T teleports with the ball to %s, then free" % ", ".join(spots.map(func(s): return s.name)),
+			spot_ok and sb.spot_name() == "free" and me.pos.distance_to(here) < 0.5, why)
+	# Opponents: none -> dummies -> bots -> none.
+	_sb_tap(game, KEY_B)
+	var dummies_ok: bool = sb.foes == Sandbox.Foes.DUMMIES
+	var starts := {}
+	for a in m.athletes:
+		if a.team != me.team:
+			dummies_ok = dummies_ok and Vector2(a.pos.x, a.pos.z).distance_to(sb.home_of(a)) < 0.3 and not sb.is_benched(a)
+			starts[a.id] = a.pos
+	_sb_run(game, 2.0)
+	var still := 0.0
+	for id in starts:
+		still = maxf(still, m.athletes[id].pos.distance_to(starts[id]))
+	_sb_tap(game, KEY_B)
+	var bots_on: bool = sb.foes == Sandbox.Foes.BOTS
+	var bot_starts := {}
+	for a in m.athletes:
+		bot_starts[a.id] = a.pos
+	_sb_run(game, 3.0)
+	var moved := 0
+	for a in m.athletes:
+		if a != me and a.pos.distance_to(bot_starts[a.id]) > 2.0:
+			moved += 1
+	_sb_tap(game, KEY_B)
+	var none_ok: bool = sb.foes == Sandbox.Foes.NONE
+	for a in m.athletes:
+		if a != me:
+			none_ok = none_ok and sb.is_benched(a) and a.pos.z < -Arena.LIP_Z
+	_report("sandbox: B goes none -> dummies (standing, moved %.2f m in 2 s) -> bots (%d of 5 moving) -> none (benched)" % [
+			still, moved], dummies_ok and still < 0.3 and bots_on and moved >= 3 and none_ok and me.has_ball)
+	# A goal hands the ball back; the tally and the words count. Free spot: stand on the deck, aim at the hole.
+	_sb_tap(game, KEY_R)
+	var t0: Dictionary = sb.tally.duplicate(true)
+	var hole := Arena.hole_center(1)
+	var cam_at := Vector3(0.0, 7.5, 35.5)
+	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
+	m.give_ball(me)
+	_sb_throw_at(game, me, cam_at, hole)
+	var goal := false
+	var back_t := -1.0
+	for i in int(3.0 / DT):
+		game.step_tick(DT)
+		game.step_frame(DT)
+		goal = goal or m.score[0] >= 2
+		if goal and me.has_ball:
+			back_t = i * DT
+			break
+	var w_in: String = sb.word
+	_report("sandbox: an aimed throw into the hole goes IN (%s) and the ball is back %.2f s later, no kickoff" % [w_in, back_t],
+			goal and w_in == "IN" and me.has_ball and back_t >= 0.0 and back_t < Sandbox.GOAL_WAIT + 0.5
+			and m.phase == Match.Phase.PLAY)
+	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
+	m.give_ball(me)
+	_sb_throw_at(game, me, cam_at, hole + Vector3(3.5, 0, 0))
+	_sb_run(game, 1.5)
+	var w_wide: String = sb.word
+	_sb_tap(game, KEY_R)
+	# A dunk: in the air over the hole with the ball, Q.
+	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
+	m.give_ball(me)
+	me.grounded = false
+	me.pos = hole + Vector3(0, 0.8, -1.6)
+	me.vel = Vector3(0, 3.0, 0)
+	_sb_tap(game, KEY_Q)
+	_sb_run(game, 1.8)
+	var w_dunk: String = sb.word
+	var t1: Dictionary = sb.tally
+	var panel: String = hud.sandbox_state().panel
+	_report("sandbox: tally counts (throws in %d -> %d of %d -> %d, dunks %d/%d; words %s, %s, %s; panel '%s')" % [t0.throws_in,
+			t1.throws_in, t0.throws, t1.throws, t1.dunks_in, t1.dunks, w_in, w_wide, w_dunk, panel.get_slice("\n", 1)],
+			t1.throws_in == t0.throws_in + 1 and t1.throws == t0.throws + 2 and t1.dunks == 1 and t1.dunks_in == 1
+			and w_wide == "WIDE" and w_dunk == "IN" and t1.words.get("WIDE", 0) >= 1 and me.has_ball
+			and ("Dunks  1 / 1" in panel))
+	# G hides the trail.
+	var shown: bool = sb.trail_on
+	_sb_tap(game, KEY_G)
+	game.step_frame(DT)
+	_report("sandbox: G turns the trail off", shown and not sb.trail_on and not sb.trail_state().visible)
+	# The play log names the mode and records the sandbox lines.
+	var path: String = game.play_log.dir.path_join("log.jsonl")
+	game._enter_lobby()
+	game.step_tick(DT)
+	game.play_log.flush()
+	var text := FileAccess.get_file_as_string(path)
+	var mode_ok := false
+	var lines := 0
+	var results := 0
+	var end_ok := false
+	for line in text.split("\n", false):
+		var d = JSON.parse_string(line)
+		if d is Dictionary:
+			if d.get("log") == "match" and d.get("mode") == "sandbox":
+				mode_ok = true
+			elif d.get("log") == "sandbox":
+				lines += 1
+				results += int(d.get("do") == "result")
+			elif d.get("log") == "end" and d.has("sandbox"):
+				end_ok = true
+	_report("sandbox: the play log says mode sandbox, %d sandbox lines (%d results), the tally in the end line" % [lines,
+			results], mode_ok and results >= 4 and end_ok, path)
+	_report("sandbox: the join screen ends it (controls back to normal, panel gone)", game.sandbox == null
+			and not controls_sandbox(game) and not hud.sandbox_state().panel_visible)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	for f in DirAccess.get_directories_at(log_dir):
+		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
+		DirAccess.remove_absolute(log_dir.path_join(f))
+	DirAccess.remove_absolute(log_dir)
+
+
+func controls_sandbox(game) -> bool:
+	for k in game.controls:
+		if not (game.controls[k] as Controls).sandbox:
+			return false
+	return true

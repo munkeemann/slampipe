@@ -164,6 +164,7 @@ class Match:
         self.inputs = [d for d in lines if d.get("log") == "in"]
         self.other = [d for d in lines if d.get("log") in ("menu", "mode", "focus", "pad", "quit")]
         self.end = next((d for d in lines if d.get("log") == "end"), None)
+        self.sandbox = [d for d in lines if d.get("log") == "sandbox"]
         self.snap_t = [s["t"] for s in self.snaps]
         self.carries = []
         self.chains = []
@@ -197,8 +198,8 @@ class Match:
                 end_how = {"pass": "pass", "shot": "shot", "dunk_start": "dunk"}[ty]
             elif ty == "hit" and e.get("fumble") and e.get("on") == holder:
                 end_how = "fumble"
-            elif ty in ("kickoff", "over", "goal") and holder is not None:
-                end_how = "dead"
+            elif ty in ("kickoff", "over", "goal", "give") and holder is not None:
+                end_how = "dead"   # (give: the sandbox handed the ball back)
             if end_how and cur is not None:
                 cur["t1"] = t
                 cur["p1"] = self.pos(e, holder)
@@ -206,7 +207,7 @@ class Match:
                 cur["end_e"] = e
                 self._finish_carry(cur)
                 holder, cur = None, None
-            if ty in GAIN:
+            if ty in GAIN or ty == "give":
                 who = e.get("who")
                 if cur is not None:   # shouldn't happen: a gain while someone holds it
                     cur["t1"], cur["p1"], cur["end"], cur["end_e"] = t, self.pos(e, holder), "lost", e
@@ -245,7 +246,7 @@ class Match:
     def _next_gain(self, k):
         """The event that settles a throw at self.ev[k]: the next gain, goal, kickoff or end."""
         for e in self.ev[k + 1:]:
-            if e.get("type") in GAIN + ("goal", "kickoff", "over"):
+            if e.get("type") in GAIN + ("goal", "kickoff", "over", "give"):
                 return e
         return None
 
@@ -378,7 +379,7 @@ class Match:
     def _chains(self):
         cur = None
         goals = [e for e in self.ev if e.get("type") == "goal"]
-        kicks = [e["t"] for e in self.ev if e.get("type") == "kickoff"]
+        kicks = [e["t"] for e in self.ev if e.get("type") in ("kickoff", "give")]
         for c in self.carries:
             new = cur is None or c["team"] != cur["team"] or any(cur["carries"][-1]["t1"] <= k <= c["t0"] for k in kicks)
             if new:
@@ -443,12 +444,46 @@ class Match:
         focus = [d for d in self.other if d.get("log") == "focus" and not d.get("in")]
         if pauses or focus:
             print("  paused %d times, window lost focus %d times" % (len(pauses), len(focus)))
+        if info.get("mode") == "sandbox":
+            self.sandbox_summary()
         self.player_table(people, bots)
         self.type_table()
         self.input_table(people)
         self.score_list()
         self.possessions()
         self.field()
+
+    def sandbox_summary(self):
+        """Practice mode (scripts/sandbox.gd): how the throws and dunks went, by robot, spot and opponents."""
+        res = [d for d in self.sandbox if d.get("do") == "result"]
+        throws = [d for d in res if d.get("what") == "throw" and d.get("word") != "PASS"]
+        dunks = [d for d in res if d.get("what") == "dunk"]
+        made = lambda ds: sum(1 for d in ds if d.get("word") == "IN")
+        print("  SANDBOX: throws in %d / %d%s, dunks %d / %d; %d hand-backs (%s)" % (
+            made(throws), len(throws), (" (%s)" % pct(made(throws), len(throws))) if throws else "", made(dunks), len(dunks),
+            sum(1 for d in self.sandbox if d.get("do") == "ball"),
+            ", ".join("%s %d" % (w, sum(1 for d in self.sandbox if d.get("do") == "ball" and d.get("why") == w))
+                      for w in ("key", "goal", "dead", "spot", "class", "foes")
+                      if any(d.get("do") == "ball" and d.get("why") == w for d in self.sandbox)) or "-"))
+        if throws:
+            words = {}
+            for d in throws:
+                words[d.get("word")] = words.get(d.get("word"), 0) + 1
+            print("    throws: " + ", ".join("%s %d" % (w, n) for w, n in sorted(words.items(), key=lambda x: -x[1])))
+            for key, label in (("role", "robot"), ("spot", "spot"), ("foes", "opponents")):
+                groups = {}
+                for d in throws:
+                    groups.setdefault(d.get(key, "?"), []).append(d)
+                print("    by %s: " % label + ", ".join("%s %d/%d" % (k, made(v), len(v)) for k, v in groups.items()))
+            misses = [d for d in throws if d.get("word") in ("SHORT", "LONG", "WIDE")]
+            if misses:
+                print("    misses came down on average %s m long (- short), %s m to the side; held throws %d, aimed %d, "
+                      "past the arm's reach %d" % (num(mean([d.get("along", 0.0) for d in misses])),
+                      num(mean([abs(d.get("side", 0.0)) for d in misses])), sum(1 for d in throws if d.get("real")),
+                      sum(1 for d in throws if d.get("real") is False), sum(1 for d in throws if d.get("reach"))))
+        passes = sum(1 for d in res if d.get("word") == "PASS")
+        changes = [d for d in self.sandbox if d.get("do") in ("class", "foes", "spot")]
+        print("    %d throws away from the hole; %d changes of robot / opponents / spot" % (passes, len(changes)))
 
     def stat_rows(self, rs):
         """Rows of (label, value) for a group of robots: one robot, or totals over several (per robot in brackets)."""
