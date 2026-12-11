@@ -99,6 +99,8 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 `--humans=N` also works in a window (`play.bat --humans=4`) to see the split screen without four gamepads.
 `docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
 the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).
+`arena_wide.png` and `player_view_wide.png` show the 64 x 44 m arena at kickoff (`--shot=play --after=1.5
+--cam=game`, `--shot=play --after=1.0 --cam=player --who=0`); `shockwave.png` is a heavy's tackle going off.
 
 ## Play logs
 

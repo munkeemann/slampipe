@@ -40,7 +40,7 @@ func update(dt: float) -> void:
 		think_t = lerpf(0.3, 0.1, skill) + rng.randf_range(0.0, 0.08)
 	var side := Match.attack_side(me.team)
 	if m.phase == Match.Phase.GOAL:
-		_go(Vector3(me.pos.x * 0.5, 0, -side * 8.0), false)
+		_go(Vector3(me.pos.x * 0.5, 0, -side * 10.0), false)
 		return
 	var holder := m.ball.holder
 	if me.has_ball:
@@ -203,7 +203,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	if think:
 		if _on_ramp(side):
 			going_for_dunk = true
-		elif hd < 20.0 and lane_clear:
+		elif hd < 24.0 and lane_clear:
 			# The long arm (the medium) would mostly rather shoot from range; the others go up the ramp.
 			var in_range := hd < Match.arm_reach(me.arm, me.hand().y) * 0.85
 			going_for_dunk = rng.randf() < (0.3 if in_range else 0.75)
@@ -237,8 +237,8 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		for o in opps:
 			var away := _flat(me.pos - o.pos)
 			var d := away.length()
-			if d < 5.0 and d > 0.01 and (o.pos.z - me.pos.z) * side > -1.5:
-				dir += away / d * (5.0 - d) / 5.0 * 1.3
+			if d < 7.0 and d > 0.01 and (o.pos.z - me.pos.z) * side > -1.5:
+				dir += away / d * (7.0 - d) / 7.0 * 1.3
 	it.move = dir.normalized()
 	it.sprint = me.stamina > 0.2 or going_for_dunk
 	if think and me.ability == "boost" and me.ability_cd <= 0.0 and going_for_dunk and hd < 22.0 and not _on_ramp(side):
@@ -319,10 +319,11 @@ func _support(side: int, carrier: Athlete, think: bool) -> void:
 	for t in mates:
 		if t != carrier and t.id < me.id:
 			idx += 1
-	var lateral := (-1.0 if idx == 0 else 1.0) * 7.0
-	if absf(carrier.pos.x) > 5.0:
-		lateral = -signf(carrier.pos.x) * (5.0 + idx * 5.0)
-	var spot := carrier.pos + Vector3(lateral, 0, side * (6.0 + idx * 3.0))
+	# Spread out across the width: a pass across the pitch beats a defender in the middle.
+	var lateral := (-1.0 if idx == 0 else 1.0) * 11.0
+	if absf(carrier.pos.x) > 7.0:
+		lateral = -signf(carrier.pos.x) * (7.0 + idx * 7.0)
+	var spot := carrier.pos + Vector3(lateral, 0, side * (7.0 + idx * 4.0))
 	spot = _on_pitch(spot, 1.5)
 	_go(spot, _flat(spot - me.pos).length() > 6.0)
 
@@ -421,4 +422,4 @@ func _loose(side: int, think: bool) -> void:
 			me.intent.jump = think
 		return
 	var own := -side
-	_go(Vector3(clampf(spot.x * 0.5, -6, 6), 0, own * (Arena.HALF_LEN - 4.0)), false)
+	_go(Vector3(clampf(spot.x * 0.5, -9, 9), 0, own * (Arena.HALF_LEN - 4.0)), false)

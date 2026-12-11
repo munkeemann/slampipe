@@ -133,9 +133,9 @@ func _ramp_ride() -> void:
 	ok(came_back, "walking off the front of the deck drops back down the ramp to the flat")
 	ok(Arena.hole_dist(a.pos) > Arena.HOLE_R or not Arena.on_deck(a.s), "nobody ends up standing in the hole")
 	var b := m.athletes[4]
-	b.spawn(0.0, -4.0, Vector3(0, 0, -1))
+	b.spawn(0.0, -(Arena.HALF_LEN - 22.0), Vector3(0, 0, -1))
 	var launched_b := false
-	for i in 180:
+	for i in 230:
 		b.intent.move = Vector3(0, 0, -1)
 		b.intent.sprint = true
 		m.step(DT)

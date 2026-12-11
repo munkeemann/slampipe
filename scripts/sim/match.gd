@@ -37,7 +37,7 @@ const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other
 # from the over-the-shoulder camera). Anyone can catch a person's throw; it's called a shot when it's headed at the
 # hole they attack, else a pass.
 const AIM_HOLE_R := 4.0        # how near the hole an exact throw's point must be to count as a shot
-const AIM_RANGE := 70.0
+const AIM_RANGE := 100.0
 const THROW_MIN := 6.0
 const THROW_MAX := 26.0         # (unused by people now: each robot has its own arm, Athlete.arm)
 
