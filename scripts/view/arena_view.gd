@@ -355,6 +355,8 @@ func _stands() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
 	var idx := 0
+	var xforms: Array[Transform3D] = []   # kept on the node for tools: a headless renderer can't read instances back
+	var cols: Array[Color] = []
 	for s in [-1.0, 1.0]:
 		for r in rows:
 			var x: float = s * (Arena.HALF_WID + 3.0 + r * 1.3)
@@ -366,9 +368,14 @@ func _stands() -> void:
 				mm.set_instance_transform(idx, t)
 				var roll := rng.randf()
 				var col := ORANGE if roll < 0.35 else (TEAL if roll < 0.7 else Color.from_hsv(rng.randf(), 0.2, rng.randf_range(0.3, 0.8)))
-				mm.set_instance_color(idx, col.darkened(rng.randf_range(0.1, 0.5)))
+				col = col.darkened(rng.randf_range(0.1, 0.5))
+				mm.set_instance_color(idx, col)
+				xforms.append(t)
+				cols.append(col)
 				idx += 1
 	crowd.multimesh = mm
+	crowd.set_meta("xforms", xforms)
+	crowd.set_meta("colors", cols)
 	var cmat := StandardMaterial3D.new()
 	cmat.vertex_color_use_as_albedo = true
 	cmat.roughness = 0.9
