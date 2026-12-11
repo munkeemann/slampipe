@@ -22,16 +22,13 @@ const SLAM_R := 4.0            # crusher's ground pound reach
 const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
-# A person's aim (Intent.aim): a shot goes at the hole when the aim ray passes within AIM_HOLE_R of its centre. The
-# miss is measured on the hole's plane (sideways as is, high/low as long/short); AIM_ASSIST of it is forgiven, and
-# the charge meter's spread is scaled by AIM_SPREAD (the aim's own error is theirs). Passes go to the teammate
-# nearest the aim ray within PASS_CONE, else into the space aimed at.
+# A person's aim (Intent.aim) is exact, with no help: no snapping to teammates, no leading, no forgiveness, no random
+# spread. A pass flies through the very point under the crosshair (a robot, the floor, the glass). A shot does the
+# same, except near the hole: seen from the field the hole is edge-on (or hidden behind the lip), so when the aim
+# ray passes within AIM_HOLE_R of the hole's centre, the crosshair's offset from that centre becomes the landing
+# offset on the hole's plane, one to one: right is right, above is long, below is short.
 const AIM_HOLE_R := 4.0
-const AIM_ASSIST := 0.4
-const AIM_SPREAD := 0.6
 const AIM_RANGE := 70.0
-const PASS_CONE := 0.35        # radians, about 20 degrees
-const PASS_RANGE := 32.0
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -171,6 +168,8 @@ func _actions(dt: float) -> void:
 	var ball_live := phase == Phase.PLAY
 	for a in athletes:
 		var it := a.intent
+		var shoot_press := it.shoot and not a.shoot_was
+		a.shoot_was = it.shoot
 		if a.state != Athlete.State.RUN:
 			if a.charge >= 0.0 and not a.has_ball:
 				a.charge = -1.0
@@ -197,6 +196,14 @@ func _actions(dt: float) -> void:
 			continue
 		if it.pass_ball:
 			pass_ball(a)
+		elif aiming(a):
+			# People throw the moment they press shoot: there's no meter to time, the aim is the whole skill.
+			a.charge = -1.0
+			if shoot_press:
+				if not a.grounded and can_dunk(a):
+					start_dunk(a)
+				else:
+					shoot(a)
 		elif it.shoot:
 			if not a.grounded and can_dunk(a):
 				start_dunk(a)
@@ -223,10 +230,11 @@ func aim_info(a: Athlete) -> Dictionary:
 	var dir := it.aim.normalized()
 	var miss := aim_miss(it.aim_from, dir, Arena.hole_center(attack_side(a.team)))
 	var hole := miss.length() <= AIM_HOLE_R
-	var mate := aimed_mate(a)
-	var hit := aim_point(it.aim_from, dir)
-	return {"hole": hole, "on_target": hole and miss.length() * (1.0 - AIM_ASSIST) < (Arena.HOLE_R - Ball.RADIUS) * 0.8,
-			"mate": mate.id if mate != null else -1, "point": hit.point, "surface": hit.surface, "miss": miss}
+	var hit := aim_point(it.aim_from, dir, a)
+	var who: int = hit.who
+	return {"hole": hole, "on_target": hole and miss.length() < Arena.HOLE_R - Ball.RADIUS - Arena.RIM_TUBE,
+			"mate": who if who >= 0 and athletes[who].team == a.team else -1, "who": who,
+			"point": hit.point, "surface": hit.surface, "miss": miss}
 
 
 func aiming(a: Athlete) -> bool:
@@ -248,43 +256,57 @@ static func aim_miss(from: Vector3, dir: Vector3, c: Vector3) -> Vector3:
 	return right * d.dot(right) + fwd * d.y
 
 
-## Where an aim ray first meets the arena's floor, ramps or decks ("surface"), or where it leaves through the glass
-## or the roof, or runs out of range.
-static func aim_point(from: Vector3, dir: Vector3) -> Dictionary:
+## Where an aim ray first hits something: a robot standing in it (not `skip`, not one that's in bits), the floor,
+## ramps or decks ("surface"), or where it leaves through the glass or the roof, or runs out of range.
+## {point, surface: bool, who: athlete id or -1}.
+func aim_point(from: Vector3, dir: Vector3, skip: Athlete = null) -> Dictionary:
+	var best_t := INF
+	var who := -1
+	for t in athletes:
+		if t == skip or t.is_down():
+			continue
+		var r := t.radius()
+		var hit_t := _ray_capsule(from, dir, t.pos + t.up * r, t.pos + t.up * (t.height() - r), r)
+		if hit_t < best_t:
+			best_t = hit_t
+			who = t.id
 	var p := from
 	var step := 0.25
-	for i in int(AIM_RANGE / step):
+	var walked := 0.0
+	while walked < minf(AIM_RANGE, best_t):
 		var nxt := p + dir * step
 		if absf(nxt.x) > Arena.HALF_WID or absf(nxt.z) > Arena.BACK_Z or nxt.y > Arena.CEILING:
-			return {"point": p, "surface": false}
+			return {"point": p, "surface": false, "who": -1}
 		var gy := Arena.ground_y(nxt.z)
 		if nxt.y <= gy:
-			# Settle between p and nxt.
-			var t := clampf((p.y - Arena.ground_y(p.z)) / maxf(p.y - Arena.ground_y(p.z) - (nxt.y - gy), 0.0001), 0.0, 1.0)
+			var above := p.y - Arena.ground_y(p.z)
+			var t := clampf(above / maxf(above - (nxt.y - gy), 0.0001), 0.0, 1.0)
 			var q := p.lerp(nxt, t)
 			q.y = Arena.ground_y(q.z)
-			return {"point": q, "surface": true}
+			return {"point": q, "surface": true, "who": -1}
 		p = nxt
-	return {"point": p, "surface": false}
+		walked += step
+	if who >= 0:
+		return {"point": from + dir * best_t, "surface": false, "who": who}
+	return {"point": p, "surface": false, "who": -1}
 
 
-## The teammate nearest a person's aim ray, within PASS_CONE of it; null for none.
-func aimed_mate(a: Athlete) -> Athlete:
-	var it := a.intent
-	var dir := it.aim.normalized()
-	var best: Athlete = null
-	var best_ang := PASS_CONE
-	for t in athletes:
-		if t == a or t.team != a.team or t.is_down():
-			continue
-		var v := t.center() - it.aim_from
-		if v.dot(dir) <= 0.0:
-			continue
-		var ang := v.angle_to(dir)
-		if ang < best_ang:
-			best_ang = ang
-			best = t
-	return best
+## Distance along a ray (unit dir) to where it enters a capsule (segment p0-p1, radius r); INF if it misses.
+static func _ray_capsule(o: Vector3, d: Vector3, p0: Vector3, p1: Vector3, r: float) -> float:
+	var u := p1 - p0
+	var w := o - p0
+	var b := d.dot(u)
+	var c := u.dot(u)
+	var dd := d.dot(w)
+	var e := u.dot(w)
+	var den := c - b * b
+	var t := clampf((e - b * dd) / den, 0.0, 1.0) if den > 0.000001 else 0.0
+	var seg := p0 + u * t
+	var s := maxf((seg - o).dot(d), 0.0)
+	var dist := (o + d * s).distance_to(seg)
+	if dist > r:
+		return INF
+	return maxf(s - sqrt(r * r - dist * dist), 0.0)
 
 
 ## Flat direction for a move-type action (juke, boost, jet): the stick if it's pushed, else where the person is
@@ -353,22 +375,13 @@ func open_space(t: Athlete) -> float:
 
 
 func pass_ball(a: Athlete) -> void:
-	var aimed := aiming(a)
-	var r := aimed_mate(a) if aimed else pick_receiver(a)
+	if aiming(a):
+		_pass_aimed(a)
+		return
+	var r := pick_receiver(a)
 	var from := a.hand()
 	var target: Vector3
-	if r == null and aimed:
-		# Into the space aimed at: arrives about chest high there, for someone to run onto.
-		var hit := aim_point(a.intent.aim_from, a.intent.aim.normalized())
-		var p: Vector3 = hit.point
-		var flat := Vector3(p.x - a.pos.x, 0, p.z - a.pos.z)
-		if flat.length() > PASS_RANGE:
-			flat = flat.normalized() * PASS_RANGE
-		if flat.length() < 3.0:
-			flat = _aim_dir(a) * 3.0
-		target = a.pos + flat
-		target.y = Arena.ground_y(target.z) + 1.1
-	elif r == null:
+	if r == null:
 		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
 	else:
 		var c := r.center()
@@ -385,6 +398,35 @@ func pass_ball(a: Athlete) -> void:
 	ball.pass_target = r
 	_count("passes")
 	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1})
+
+
+## A person's pass: straight through the point under the crosshair, at passing pace. Nobody is picked and nobody is
+## led; to hit a runner, aim where they'll be.
+func _pass_aimed(a: Athlete) -> void:
+	var hit := aim_point(a.intent.aim_from, a.intent.aim.normalized(), a)
+	var from := a.hand()
+	var target := _ball_at(hit)
+	var d := target - from
+	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
+	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+	_face_throw(a)
+	_release(a, from, v, "pass")
+	_count("passes")
+	_event({"type": "pass", "who": a.id, "to": hit.who})
+
+
+## Where the ball's centre should go for it to touch the aimed point: a ball's radius off a floor or deck.
+func _ball_at(hit: Dictionary) -> Vector3:
+	var p: Vector3 = hit.point
+	if hit.surface:
+		p += Arena.surface_normal(Arena.s_at_z(p.z)) * Ball.RADIUS
+	return p
+
+
+func _face_throw(a: Athlete) -> void:
+	var f := Vector3(a.intent.aim.x, 0, a.intent.aim.z)
+	if f.length_squared() > 0.0001:
+		a.facing = f.normalized()
 
 
 ## How well-timed a throw's release was, 0..1: best when let go in the sweet spot of the charge meter.
@@ -424,12 +466,14 @@ func shoot(a: Athlete) -> void:
 	var sigma := shot_spread(a, q) * shot_error_scale
 	var tgt := c + Vector3(rng.randfn(0.0, sigma), 0.0, rng.randfn(0.0, sigma))
 	if aiming(a):
+		# Exact: no charge, no spread, no forgiveness.
 		var info := aim_info(a)
-		var spread := Vector3(rng.randfn(0.0, sigma), 0.0, rng.randfn(0.0, sigma)) * AIM_SPREAD
+		q = 1.0
+		_face_throw(a)
 		if info.hole:
-			tgt = c + info.miss * (1.0 - AIM_ASSIST) + spread
+			tgt = c + info.miss
 		else:
-			_throw_at(a, from, q, info, spread)
+			_throw_at(a, from, _ball_at(info))
 			return
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
 	var apex := maxf(from.y, Arena.HOLE_Y) + 2.2 + 0.16 * hd
@@ -559,24 +603,18 @@ func use_ability(a: Athlete) -> void:
 	_event({"type": "ability", "who": a.id, "ability": a.ability})
 
 
-## A person's throw that isn't at the hole: a lob that lands on the spot aimed at, or, aimed at the glass or the
-## sky, a hard throw straight along the aim.
-func _throw_at(a: Athlete, from: Vector3, q: float, info: Dictionary, spread: Vector3) -> void:
-	var v: Vector3
-	if info.surface:
-		var tgt: Vector3 = info.point + spread
-		tgt.y = Arena.ground_y(tgt.z)
-		var hd := Vector2(tgt.x - from.x, tgt.z - from.z).length()
-		var apex := maxf(from.y, tgt.y) + 1.2 + 0.12 * hd
-		var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
-		var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - tgt.y) / Ball.GRAVITY)
-		v = Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
-	else:
-		v = a.intent.aim.normalized() * lerpf(13.0, 22.0, q)
+## A person's throw that isn't at the hole: a lob through the exact point under the crosshair.
+func _throw_at(a: Athlete, from: Vector3, tgt: Vector3) -> void:
+	var hd := Vector2(tgt.x - from.x, tgt.z - from.z).length()
+	var apex := maxf(from.y, tgt.y) + 1.2 + 0.12 * hd
+	var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
+	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - tgt.y) / Ball.GRAVITY)
+	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
 	_release(a, from, v, "shot")
 	ball.shot_team = a.team
+	a.charge = -1.0
 	_count("lobs")
-	_event({"type": "shot", "who": a.id, "quality": q, "dist": 0.0, "lob": true})
+	_event({"type": "shot", "who": a.id, "quality": 1.0, "dist": 0.0, "lob": true})
 
 
 func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
