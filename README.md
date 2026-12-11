@@ -47,7 +47,7 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
 | Robot   | Class  | Speed (sprint) | Signature | Ability |
 |---------|--------|----------------|-----------|---------|
 | Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 26 m, the others only from about 15 m | BOOST (7 s): 1.6 s of rocket speed |
+| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 27 m, the heavy from 16 m, the light from 15 m | BOOST (7 s): 1.6 s of rocket speed |
 | Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
@@ -65,10 +65,19 @@ aimed a little off the way you're running.
 Practise alone, with no clock and no score limit: `play.bat --sandbox` (keyboard + mouse; press A on a gamepad to
 hand it over), or P / Y on the join screen (that keyboard or gamepad plays). You play orange's robot and start at the
 first practice spot with the ball. It comes back to you after every goal (no kickoff), on a key, and with no
-opponents after it lies dead for 3 s. The aim works exactly as in a match: no aim help, no arcs, no range rings.
-Only after a throw do you get a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG,
-WIDE, RIM or BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
-The panel at the top left keeps the tally: throws in / tried, and dunks in / tried.
+opponents after it lies dead for 3 s. The throw works exactly as in a match, but the sandbox shows guides (G turns
+them all off):
+- while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
+  it first lands), green when it would drop in;
+- a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, heavy 16 m, light
+  15 m): the farthest you can stand and still drop a full-power throw in. It follows the floor up the ramp and deck,
+  where you reach a little further;
+- after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
+  BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
+The panel at the top left keeps the tally: throws in / tried, and dunks in / tried, and shows your reach.
+
+From the flat you can't see into the hole, so a shot is a held throw into the air: look up (up to about 50 degrees;
+the ball leaves at about the crosshair's angle) and hold Q for power. Long shots want 40-50 degrees and full power.
 
 |                                      | Keyboard  | Gamepad              |
 |--------------------------------------|-----------|----------------------|
@@ -76,7 +85,7 @@ The panel at the top left keeps the tally: throws in / tried, and dunks in / tri
 | robot: heavy / medium / light        | 1 / 2 / 3 | d-pad left / right   |
 | next practice spot                   | T         | d-pad up             |
 | opponents: none / dummies / bots     | B         | d-pad down           |
-| trail of the last throw on / off     | G         | B                    |
+| guides (arc, reach line, trail)      | G         | B                    |
 | leave                                | Esc, then Backspace | Start, then Back |
 
 Spots: short 12 m, medium 22 m (only the dasher reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
@@ -136,6 +145,9 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).
 `arena_wide.png` and `player_view_wide.png` show the 64 x 44 m arena at kickoff (`--shot=play --after=1.5
 --cam=game`, `--shot=play --after=1.0 --cam=player --who=0`); `shockwave.png` is a heavy's tackle going off.
+`sandbox_medium.png` and `sandbox_heavy.png` are the sandbox guides from the player's view (`--shot=sandbox
+--cam=player --who=1 --back=22`: a held full-power throw's arc dropping in; `--who=0 --back=21 --pitch=8`: the heavy's
+reach line on the floor ahead, curving up the ramp at the sides).
 
 ## Play logs
 

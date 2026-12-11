@@ -8,8 +8,95 @@ extends SceneTree
 ## --cam=player: athlete --who's third-person camera (scripts/view/player_cam.gd), as its player would see it: it
 ## turns like a person would (the way the robot runs; at the hole while carrying the ball), the dunk, hit and slam
 ## shots wait for a moment --who is in, and the render gets the plain crosshair in the middle.
+## sandbox: --who alone with the ball --back=22 m out from the hole it attacks, aiming a held, full-power throw (the
+## pitch that drops it in, else the one that flies furthest; --pitch=deg forces one), with the sandbox guides: the arc
+## and the reach line.
 
 const DT := 1.0 / 60.0
+
+
+## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch
+## picked so a full-power held throw drops in (the middle of the pitches that do), else flies furthest. Returns the arc.
+func _sandbox_pose(m: Match, who: int, back: float, views: Array[RobotView], ballv: BallView, pc: PlayerCam,
+		force_pitch: float) -> Dictionary:
+	var me := m.athletes[who]
+	var side := Match.attack_side(me.team)
+	var c := Arena.hole_center(side)
+	m.phase = Match.Phase.PLAY
+	var bx := [-18.0, -14.0, 10.0, 14.0, 18.0]
+	var k := 0
+	for o in m.athletes:
+		if o != me:
+			o.spawn(bx[k], -side * (Arena.LIP_Z + 2.5), Vector3(0, 0, side))
+			k += 1
+	me.spawn(0.0, c.z - side * back, Vector3(0, 0, side))
+	m.give_ball(me)
+	for i in 30:
+		m.step(DT)
+		for j in views.size():
+			views[j].sync(m.athletes[j], 1.0, DT)
+		ballv.sync(m.ball, 1.0, DT)
+	m.take_events()
+	me.charge = Athlete.POWER_TIME
+	pc.reset_behind(me)
+	var ins: Array[float] = []
+	var far_p := PlayerCam.PITCH_START
+	var far := -INF
+	for i in 120:
+		var p := lerpf(PlayerCam.PITCH_START, PlayerCam.PITCH_MAX, i / 119.0)
+		Sandbox.look_at_hole(pc, me, p)
+		var arc := Sandbox.arc_for(m, me)
+		if arc.in:
+			ins.append(p)
+		if (arc.end as Vector3).z * side > far:
+			far = (arc.end as Vector3).z * side
+			far_p = p
+	var pick: float = ins[ins.size() / 2] if not ins.is_empty() else far_p
+	Sandbox.look_at_hole(pc, me, force_pitch if not is_nan(force_pitch) else pick)
+	for j in views.size():
+		views[j].sync(m.athletes[j], 1.0, DT)
+	ballv.sync(m.ball, 1.0, DT)
+	var arc := Sandbox.arc_for(m, me)
+	print("SANDBOX %s %.1f m out, reach %.1f m: the arc %s (%d dots, ends %.1f m from the hole)" % [me.role, back,
+			Sandbox.reach_of(me.arm, me.size), "goes IN" if arc.in else "falls short", arc.points.size(),
+			Vector2((arc.end as Vector3).x - c.x, (arc.end as Vector3).z - c.z).length()])
+	return arc
+
+
+## The sandbox guides as plain meshes glTF can carry: the reach line and the arc's dots, glowing a little.
+func _add_guides(world: Node3D, me: Athlete, arc: Dictionary) -> void:
+	var line := MeshInstance3D.new()
+	line.name = "ReachLine"
+	line.mesh = Sandbox.range_mesh(me.arm, me.size, Match.attack_side(me.team))
+	line.mesh.surface_set_material(0, _glow(Sandbox.RANGE_COLOR))   # glTF carries surface materials, not overrides
+	world.add_child(line)
+	var dot := SphereMesh.new()
+	dot.radius = Sandbox.ARC_DOT * 1.6
+	dot.height = Sandbox.ARC_DOT * 3.2
+	dot.radial_segments = 8
+	dot.rings = 4
+	var src := dot.get_mesh_arrays()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array = arc.points
+	for i in range(2, pts.size(), 2):
+		for j in (src[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			st.set_normal(src[Mesh.ARRAY_NORMAL][j])
+			st.add_vertex((src[Mesh.ARRAY_VERTEX][j] as Vector3) + (pts[i] as Vector3))
+	var dots := MeshInstance3D.new()
+	dots.name = "Arc"
+	dots.mesh = st.commit()
+	dots.mesh.surface_set_material(0, _glow(Sandbox.ARC_IN if arc.in else Sandbox.ARC_COLOR))
+	world.add_child(dots)
+
+
+func _glow(c: Color) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = c
+	mat.emission_enabled = true
+	mat.emission = c
+	mat.emission_energy_multiplier = 1.5
+	return mat
 
 
 func _init() -> void:
@@ -57,7 +144,13 @@ func _init() -> void:
 	var found := -1.0
 	var focus := Vector3.ZERO
 	var ticks := 0
-	while ticks < int(300.0 / DT):
+	var guide := {}
+	if shot == "sandbox":
+		guide = _sandbox_pose(m, who, float(flags.get("back", "22")), views, ballv, pc,
+				deg_to_rad(float(flags.pitch)) if flags.has("pitch") else NAN)
+		found = m.time
+		focus = m.athletes[who].pos
+	while shot != "sandbox" and ticks < int(300.0 / DT):
 		for b in bots:
 			b.update(DT)
 		m.step(DT)
@@ -138,6 +231,8 @@ func _init() -> void:
 		mmi.get_parent().add_child(baked)
 		mmi.get_parent().remove_child(mmi)
 		mmi.free()
+	if shot == "sandbox":
+		_add_guides(world, m.athletes[who], guide)
 	# What glTF can't carry: drop decals, labels and particles from the export.
 	for n in world.find_children("*", "", true, false):
 		if n is Decal or n is Label3D or n is CPUParticles3D or n is GPUParticles3D:

@@ -17,7 +17,7 @@ ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
 Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
 Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
 const SANDBOX_HELP := """SANDBOX   BALL BACK  R / Back      ROBOT  1 heavy  2 medium  3 light / d-pad left right      SPOT  T / d-pad up
-OPPONENTS (none, dummies, bots)  B / d-pad down      TRAIL of the last throw  G / pad B      LEAVE  Esc / Start, then Backspace / Back"""
+OPPONENTS (none, dummies, bots)  B / d-pad down      GUIDES (arc while Q is held, reach line, trail)  G / pad B      LEAVE  Esc / Start, then Backspace / Back"""
 
 var _match_ui: Control
 var _orange: Label
