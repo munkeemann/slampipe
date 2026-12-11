@@ -161,7 +161,7 @@ func step(dt: float) -> void:
 		else:
 			var was_grounded := a.grounded
 			a.tick(dt)
-			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(absf(a.pos.z) - Arena.LIP_Z) < 0.05:
+			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(Arena.hole_dist(a.pos) - Arena.DECK_R) < 0.05:
 				_count("lip_launches")
 	_contacts()
 	_ball_step(dt)
@@ -313,12 +313,12 @@ func aim_point(from: Vector3, dir: Vector3, skip: Athlete = null) -> Dictionary:
 		var nxt := p + dir * step
 		if absf(nxt.x) > Arena.HALF_WID or absf(nxt.z) > Arena.BACK_Z or nxt.y > Arena.CEILING:
 			return {"point": p, "surface": false, "who": -1}
-		var gy := Arena.ground_y(nxt.z)
+		var gy := Arena.ground_y(nxt.x, nxt.z)
 		if nxt.y <= gy:
-			var above := p.y - Arena.ground_y(p.z)
+			var above := p.y - Arena.ground_y(p.x, p.z)
 			var t := clampf(above / maxf(above - (nxt.y - gy), 0.0001), 0.0, 1.0)
 			var q := p.lerp(nxt, t)
-			q.y = Arena.ground_y(q.z)
+			q.y = Arena.ground_y(q.x, q.z)
 			return {"point": q, "surface": true, "who": -1}
 		p = nxt
 		walked += step
@@ -430,7 +430,7 @@ func pass_ball(a: Athlete) -> void:
 			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0), a.arm)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
 			target = c + rv * est
-		target.y = maxf(target.y, Arena.ground_y(target.z) + 1.1)
+		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
 	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
@@ -540,7 +540,7 @@ static func arm_reach(arm: float, from_y: float) -> float:
 func _ball_at(hit: Dictionary) -> Vector3:
 	var p: Vector3 = hit.point
 	if hit.surface:
-		p += Arena.surface_normal(Arena.s_at_z(p.z)) * Ball.RADIUS
+		p += Arena.ground_normal(p.x, p.z) * Ball.RADIUS
 	return p
 
 
@@ -617,19 +617,26 @@ func start_dunk(a: Athlete) -> void:
 	a.dunk_from = a.pos
 	a.dunk_side = attack_side(a.team)
 	a.charge = -1.0
-	a.facing = Vector3(0, 0, a.dunk_side)
+	a.facing = -_dunk_out(a)
 	_count("dunk_tries")
 	_event({"type": "dunk_start", "who": a.id})
 
 
-## Where a dunker's feet come down: on the deck, on the field side of the hole.
+## Which way out from the hole the dunker came in from (the mound can be run up from any side).
+func _dunk_out(a: Athlete) -> Vector3:
+	var c := Arena.hole_center(a.dunk_side)
+	var d := Vector3(a.dunk_from.x - c.x, 0, a.dunk_from.z - c.z)
+	return d.normalized() if d.length() > 0.2 else Vector3(0, 0, -a.dunk_side)
+
+
+## Where a dunker's feet come down: on the deck, on the side of the hole they came in from.
 func _dunk_land(a: Athlete) -> Vector3:
-	return Arena.hole_center(a.dunk_side) + Vector3(0, 0, -a.dunk_side) * (Arena.HOLE_R + 0.35)
+	return Arena.hole_center(a.dunk_side) + _dunk_out(a) * (Arena.HOLE_R + 0.35)
 
 
 ## Where the ball is during a dunk: overhead on the way up, then slammed down into the hole.
 func dunk_hand(a: Athlete) -> Vector3:
-	var overhead := a.pos + Vector3.UP * (2.1 * a.size) + Vector3(0, 0, a.dunk_side) * 0.5
+	var overhead := a.pos + Vector3.UP * (2.1 * a.size) - _dunk_out(a) * 0.5
 	if a.dunk_t < 0.6:
 		return overhead
 	var k := minf((a.dunk_t - 0.6) / 0.4, 1.0)
@@ -657,14 +664,7 @@ func _dunk_step(a: Athlete, dt: float) -> void:
 			_release(a, c + Vector3(0, 0.45, 0), Vector3(0, -7.0, 0), "dunk")
 			a.grab_cd = 0.8
 		a.state = Athlete.State.RUN
-		a.grounded = true
-		a.x = land.x
-		a.s = Arena.s_at_z(land.z)
-		a.vx = 0.0
-		a.vs = 0.0
-		a.pos = Arena.surface_point(a.x, a.s)
-		a.vel = Vector3.ZERO
-		a.up = Vector3.UP
+		a.place(land.x, land.z)
 
 
 # --- abilities ---
@@ -679,8 +679,7 @@ func use_ability(a: Athlete) -> void:
 				a.boost_dir = bd
 				a.facing = bd
 				if a.grounded:
-					a.vx = bd.x * Athlete.BOOST_SPEED
-					a.vs = bd.z * Athlete.BOOST_SPEED
+					a.set_ground_vel(bd, Athlete.BOOST_SPEED)
 		"jet":
 			if not a.grounded and a.jet_used:
 				return
@@ -702,7 +701,7 @@ func use_ability(a: Athlete) -> void:
 				if o.team == a.team or not o.can_be_hit():
 					continue
 				var off := Vector3(o.pos.x - a.pos.x, 0, o.pos.z - a.pos.z)
-				if off.length() > SLAM_R or o.pos.y - Arena.ground_y(o.pos.z) > 1.2:
+				if off.length() > SLAM_R or o.pos.y - Arena.ground_y(o.pos.x, o.pos.z) > 1.2:
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
@@ -834,7 +833,7 @@ func _contacts() -> void:
 		var group: Array = by[id]
 		if a.aoe_tackle:
 			_count("shockwaves")
-			_event({"type": "shockwave", "who": a.id, "pos": Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z),
+			_event({"type": "shockwave", "who": a.id, "pos": Arena.ground_point(a.pos.x, a.pos.z),
 					"radius": TACKLE_AOE_R})
 		var any_hard := false
 		for h in group:
@@ -866,12 +865,7 @@ func _contacts() -> void:
 
 
 func _nudge(a: Athlete, push: Vector3) -> void:
-	if a.grounded:
-		a.x += push.x
-		a.s += push.z
-		a.pos = Arena.surface_point(a.x, a.s)
-	else:
-		a.pos += push
+	a.nudge(push)
 
 
 ## How hard a hit lands: the hitter's speed along the line between them (so a glancing hit counts for little and a

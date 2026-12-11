@@ -29,7 +29,7 @@ const DEAD_SPEED := 0.8
 const SETTLE := 1.0             # a throw that came down by the hole (or off the rim) gets this long to drop in
 const NEAR_HOLE := 1.0          # "by the hole": within this of the rim
 const JUDGE_MAX := 8.0          # a throw is judged by now whatever it's doing
-const BENCH_X := [-18.0, -14.0, 10.0, 14.0, 18.0]   # out of the way: along the back glass of the far deck
+const BENCH_X := [-18.0, -14.0, 10.0, 14.0, 18.0]   # out of the way: along the far end glass, beside the mound
 # Dummies stand at midfield in the half you attack (x, distance from the centre line), a heavy and a light close
 # enough together for one area tackle to reach both, a medium on its own. In Match order: crusher, dasher, hopper.
 const DUMMY_SPOTS := [Vector2(7.0, 12.0), Vector2(-6.0, 12.0), Vector2(5.0, 12.0)]
@@ -88,7 +88,7 @@ static func spots() -> Array[Dictionary]:
 	var out: Array[Dictionary] = [
 		{"name": "short 12 m", "x": 0.0, "z": c.z - 12.0},
 		{"name": "medium 22 m", "x": 0.0, "z": c.z - 22.0},
-		{"name": "wide 14 m", "x": -14.0 * sin(w), "z": minf(c.z - 14.0 * cos(w), Arena.HALF_LEN - 0.5)},
+		{"name": "wide 14 m", "x": -14.0 * sin(w), "z": c.z - 14.0 * cos(w)},
 		{"name": "dunk run", "x": 0.0, "z": Arena.HALF_LEN - 6.0},
 	]
 	for s in out:
@@ -491,8 +491,8 @@ func _pass_detail(f: Dictionary) -> String:
 		var o := m.athletes[f.to]
 		return "aimed at %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
 	if not f.real:
-		var z := absf((f.point as Vector3).z)
-		var what := "the floor" if z <= Arena.HALF_LEN else ("the ramp" if z < Arena.LIP_Z else "the deck")
+		var fp := f.point as Vector3
+		var what := "the deck" if Arena.on_deck(fp.x, fp.z) else ("the ramp" if Arena.on_mound(fp.x, fp.z) else "the floor")
 		return "aimed at %s, not the hole: it went exactly there" % what
 	return "a throw away from the hole"
 
@@ -666,8 +666,8 @@ static func shot_reach(arm: float, from_y: float) -> float:
 	return sqrt(maxf(v2 * v2 / (g * g) - 2.0 * h * v2 / g, 0.0)) + 0.8
 
 
-## The range line: the farthest you can stand from the hole you attack and still reach it, on the floor, ramp and
-## deck (higher up you reach a little further). Pieces of line, each a list of surface points; cut at the side glass.
+## The range line: the farthest you can stand from the hole you attack and still reach it, on the floor and up the
+## mound (higher up you reach a little further). Pieces of line, each a list of surface points; cut at the side glass.
 static func range_line(arm: float, size: float, side: int) -> Array:
 	var c := Arena.hole_center(side)
 	var pieces: Array = []
@@ -677,8 +677,7 @@ static func range_line(arm: float, size: float, side: int) -> Array:
 		var d := Vector2(sin(th), -side * cos(th))
 		var r := reach_of(arm, size)
 		for it in 3:
-			var z := c.z + d.y * r
-			r = shot_reach(arm, Arena.ground_y(z) + 1.15 * size)
+			r = shot_reach(arm, Arena.ground_y(c.x + d.x * r, c.z + d.y * r) + 1.15 * size)
 		var x := c.x + d.x * r
 		var z2 := c.z + d.y * r
 		if absf(x) > Arena.HALF_WID - 0.15:
@@ -686,8 +685,7 @@ static func range_line(arm: float, size: float, side: int) -> Array:
 				pieces.append(cur)
 			cur = []
 			continue
-		var s := Arena.s_at_z(z2)
-		cur.append(Arena.surface_point(x, s) + Arena.surface_normal(s) * 0.04)
+		cur.append(Arena.ground_point(x, z2) + Arena.ground_normal(x, z2) * 0.04)
 	if cur.size() > 1:
 		pieces.append(cur)
 	return pieces
@@ -727,7 +725,7 @@ static func label_xform(side: int, r: float) -> Transform3D:
 	var c := Arena.hole_center(side)
 	var z := c.z - side * (r - 1.6)
 	return Transform3D(Basis(Vector3(-side, 0, 0), Vector3(0, 0, side), Vector3(0, 1, 0)),
-			Vector3(c.x, Arena.ground_y(z) + 0.05, z))
+			Vector3(c.x, Arena.ground_y(c.x, z) + 0.05, z))
 
 
 ## The reach line as a flat ribbon mesh on the floor, ramp and deck.
@@ -738,7 +736,7 @@ static func range_mesh(arm: float, size: float, side: int) -> ArrayMesh:
 		for i in piece.size() - 1:
 			var p0: Vector3 = piece[i]
 			var p1: Vector3 = piece[i + 1]
-			var n := Arena.surface_normal(Arena.s_at_z(p0.z))
+			var n := Arena.ground_normal(p0.x, p0.z)
 			var w := (p1 - p0).cross(n).normalized() * RANGE_W * 0.5
 			# Clockwise seen from above: Godot's front faces, so the line faces up (exports and renders right too).
 			st.set_normal(n)

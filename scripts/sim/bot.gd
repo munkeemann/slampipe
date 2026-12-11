@@ -105,7 +105,7 @@ static func _seg_dist(p: Vector3, a: Vector3, b: Vector3) -> float:
 
 
 func _on_ramp(side: int) -> bool:
-	return me.pos.z * side > Arena.HALF_LEN - 0.2
+	return signf(me.pos.z) == side and Arena.mound_r(me.pos.x, me.pos.z) < Arena.FOOT_R + 0.2
 
 
 ## Clamp a spot to the flat pitch, inside the side glass.
@@ -169,7 +169,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 			it.move = _flat(hoop - me.pos).normalized()
 		return
 	# Up on the deck with the ball: jump and slam it in.
-	if Arena.on_deck(me.s) and signf(me.pos.z) == side:
+	if Arena.on_deck(me.pos.x, me.pos.z) and signf(me.pos.z) == side:
 		it.move = _flat(hoop - me.pos).normalized() * (0.6 if hd > 2.2 else 0.0)
 		it.jump = think and hd < 3.0
 		return
@@ -227,7 +227,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 		var max_range := Match.arm_reach(me.arm, me.hand().y) * lerpf(0.7, 0.92, skill)
 		var spread := m.shot_spread(me, 1.0)
 		if hd > 5.0 and hd < max_range and threat_d > 3.0 and spread < 0.75 + 0.3 * (1.0 - skill) \
-				and absf(me.pos.z) < Arena.HALF_LEN:
+				and not Arena.on_mound(me.pos.x, me.pos.z):
 			it.shoot = true
 			release_at = clampf(0.82 + rng.randfn(0.0, 0.16 * (1.0 - skill) + 0.03), 0.3, 1.3)
 			return
@@ -245,7 +245,8 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 			it.pass_ball = true
 			return
 	# Run: at the ramp under the ring when going for a dunk, otherwise towards the ring, around defenders.
-	var goal := Vector3(0, 0, side * (Arena.end_z() + 2.0)) if going_for_dunk else Vector3(hoop.x, 0, side * (Arena.HALF_LEN - 6.0))
+	# (A dunk run goes straight up the mound at the hole and on past it, from whichever side you're on.)
+	var goal := hoop + _flat(hoop - me.pos).normalized() * 5.0 if going_for_dunk else Vector3(hoop.x, 0, side * (Arena.HALF_LEN - 6.0))
 	var dir := _flat(goal - me.pos).normalized()
 	if not _on_ramp(side):
 		for o in opps:
@@ -353,7 +354,7 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 	var rank := mine.find(me)
 	var own := -side
 	var ramp_base := Vector3(clampf(carrier.pos.x * 0.4, -4.0, 4.0), 0, own * (Arena.HALF_LEN - 1.5))
-	var carrier_near_ramp := carrier.pos.z * own > Arena.HALF_LEN - 9.0
+	var carrier_near_ramp := signf(carrier.pos.z) == own and Arena.mound_r(carrier.pos.x, carrier.pos.z) < Arena.FOOT_R + 9.0
 	if rank == 0 or (carrier_near_ramp and rank <= 1):
 		# Chase and hit. Aim a little ahead to come at it from the side.
 		if _try_tackle(carrier, think):
@@ -416,7 +417,7 @@ func _ball_spot() -> Vector3:
 		var t := 0.03
 		v.y -= Ball.GRAVITY * t
 		p += v * t
-		if v.y < 0.0 and p.y < Arena.ground_y(p.z) + 1.8:
+		if v.y < 0.0 and p.y < Arena.ground_y(p.x, p.z) + 1.8:
 			break
 	return p
 

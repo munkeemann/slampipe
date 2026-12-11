@@ -7,6 +7,15 @@ each in third person (the screen splits), and bots play the rest.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 
+## The arena
+
+A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound: a small flat deck
+(2.8 m round the hole, 4 m up) with a curved ramp falling away from it on every side, 60 degrees at the lip and easing
+out to the floor about 9.7 m from the hole. The mound backs onto the end glass, so from above its foot is a U round
+the hole; beside it the floor runs flat right up to the glass. You can run up it from any side: fast enough over the
+lip and you launch in toward the hole (blocks, dunks and alley-oops all happen up there), slowly and you walk onto
+the deck. Straight in front, the flat between the two mounds is 64 m.
+
 ## Controls
 
 Each person plays one robot in third person, the camera over its right shoulder. The crosshair in the middle of your
@@ -70,8 +79,8 @@ them all off):
 - while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
   it first lands), green when it would drop in;
 - a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, heavy 16 m, light
-  15 m): the farthest you can stand and still drop a full-power throw in. It follows the floor up the ramp and deck,
-  where you reach a little further;
+  15 m): the farthest you can stand and still drop a full-power throw in. It follows the floor up the mound, where you
+  reach a little further;
 - after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
   BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
 The panel at the top left keeps the tally: throws in / tried, and dunks in / tried, and shows your reach.
@@ -89,7 +98,7 @@ the ball leaves at about the crosshair's angle) and hold Q for power. Long shots
 | leave                                | Esc, then Backspace | Start, then Back |
 
 Spots: short 12 m, medium 22 m (only the dasher reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
-then free (the ball comes to you where you stand). Opponents: none (the other five stand on the far deck and never
+then free (the ball comes to you where you stand). Opponents: none (the other five stand along the far end glass and never
 touch the ball), dummies (three teal robots standing at midfield, a heavy and a light 2 m apart for the heavy's area
 tackle; they catch throws that hit them, get blown apart and walk back), or bots (the other five play a real 3v3,
 still no clock). Sandbox sessions are recorded like matches: the match line says `"mode": "sandbox"`, `sandbox`

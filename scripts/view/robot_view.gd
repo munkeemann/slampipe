@@ -230,7 +230,7 @@ func shockwave(at: Vector3, radius: float = WAVE_RADIUS) -> void:
 		var ang := TAU * (i + _rng.randf_range(-0.3, 0.3)) / n
 		_wave_dirs[i] = Vector2(cos(ang), sin(ang))
 		_wave_sizes[i] = _rng.randf_range(0.6, 1.0)
-	var b := _ground_basis(at.z)
+	var b := _ground_basis(at.x, at.z)
 	_wave.global_transform = Transform3D(b, at + b.y * 0.05)
 	_wave.visible = true
 	_pose_wave()
@@ -1021,9 +1021,9 @@ func _collide(pc: Piece, h: float) -> void:
 		if pc.pos.z * pc.vel.z > 0.0:
 			pc.vel.z = -pc.vel.z * BOUNCE
 			pc.spin *= 0.8
-	var n := _ground_normal(pc.pos.z)
+	var n := Arena.ground_normal(pc.pos.x, pc.pos.z)
 	var reach := absf(b.x.dot(n)) * hs.x + absf(b.y.dot(n)) * hs.y + absf(b.z.dot(n)) * hs.z
-	var gap := (pc.pos.y - Arena.ground_y(pc.pos.z)) * n.y - reach
+	var gap := (pc.pos.y - Arena.ground_y(pc.pos.x, pc.pos.z)) * n.y - reach
 	if gap < 0.0:
 		pc.pos -= n * gap
 		var vn := pc.vel.dot(n)
@@ -1038,20 +1038,15 @@ func _collide(pc: Piece, h: float) -> void:
 		pc.spin *= exp(-3.0 * h)
 		pc.vel = vt + n * vn
 	# The slope estimate can leave a sliver under a steep ramp: never below the surface height.
-	var gy := Arena.ground_y(pc.pos.z)
+	var gy := Arena.ground_y(pc.pos.x, pc.pos.z)
 	if pc.pos.y < gy:
 		pc.pos.y = gy
 
 
-static func _ground_normal(z: float) -> Vector3:
-	var e := 0.05
-	var slope := (Arena.ground_y(z + e) - Arena.ground_y(z - e)) / (2.0 * e)
-	return Vector3(0.0, 1.0, -slope).normalized()
-
-
-static func _ground_basis(z: float) -> Basis:
-	var n := _ground_normal(z)
-	return Basis(Vector3.RIGHT, n, Vector3.RIGHT.cross(n))
+static func _ground_basis(x: float, z: float) -> Basis:
+	var n := Arena.ground_normal(x, z)
+	var bx := (Vector3.RIGHT - n * n.x).normalized()
+	return Basis(bx, n, bx.cross(n))
 
 
 func _rand_unit() -> Vector3:
@@ -1067,7 +1062,7 @@ func _ability_fired(a: Athlete, p: Vector3) -> void:
 			_slam_t = 0.0
 			_shock_t = 0.0
 			_shock.visible = true
-			_shock.global_transform = Transform3D(_ground_basis(p.z), Vector3(p.x, Arena.ground_y(p.z) + 0.06, p.z))
+			_shock.global_transform = Transform3D(_ground_basis(p.x, p.z), Arena.ground_point(p.x, p.z) + Vector3(0, 0.06, 0))
 		"hopper":
 			_puff_t = 0.0
 			_puff.visible = true
@@ -1175,8 +1170,8 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 			var up := Basis(_q).y
 			_ring.global_transform = Transform3D(Basis(_q).scaled(_scale3), p + up * 0.04)
 		else:
-			_ring.global_transform = Transform3D(_ground_basis(p.z).scaled(_scale3),
-					Vector3(p.x, Arena.ground_y(p.z) + 0.04, p.z))
+			_ring.global_transform = Transform3D(_ground_basis(p.x, p.z).scaled(_scale3),
+					Arena.ground_point(p.x, p.z) + Vector3(0, 0.04, 0))
 	# Crusher slam shockwave.
 	if _shock_t >= 0.0:
 		_shock_t += dt
