@@ -21,8 +21,11 @@ func _init() -> void:
 	_ramp_ride()
 	_dunk()
 	_throw()
-	_net_from_below()
+	_deck_rest()
 	_rim_out()
+	_goaltending()
+	_deck_dunk()
+	_abilities()
 	_tackle_head_on()
 	_tackle_from_behind()
 	_juke()
@@ -79,18 +82,23 @@ func find(evs: Array[Dictionary], type: String) -> Dictionary:
 
 func _arena() -> void:
 	var L := Arena.HALF_LEN
-	for s in [L - 0.001, L + 0.001, Arena.COPING_U - 0.001, Arena.COPING_U + 0.001, -L - 0.001, -Arena.COPING_U + 0.001]:
+	for s in [L - 0.001, L + 0.001, Arena.U_LIP - 0.001, Arena.U_LIP + 0.01, Arena.U_LIP + 1.0, -L - 0.001,
+			-Arena.U_LIP + 0.001, -Arena.U_BACK + 0.5]:
 		var p := Arena.surface_point(1.0, s)
 		var c := Arena.clearance(p, 0.0)
-		ok(absf(c.x) < 0.01, "surface point at s=%.3f has zero clearance (got %.4f)" % [s, c.x])
-		ok(absf(c.y - s) < 0.02, "clearance finds s=%.3f again (got %.3f)" % [s, c.y])
+		ok(absf(c.gap) < 0.01, "surface point at s=%.3f has zero clearance (got %.4f)" % [s, c.gap])
+		ok(absf(c.s - s) < 0.02, "clearance finds s=%.3f again (got %.3f)" % [s, c.s])
 		ok(absf(Arena.surface_normal(s).dot(Arena.surface_tangent(s))) < 0.001, "normal is square to tangent at %.2f" % s)
-	var top := Arena.surface_point(0, Arena.COPING_U)
-	ok(absf(top.y - Arena.RAMP_R) < 0.001 and absf(top.z - Arena.end_z()) < 0.001, "the lip is at the top of the ramp")
-	ok(Arena.surface_tangent(Arena.COPING_U).y > 0.99, "the +z ramp is vertical at the lip")
-	ok(Arena.surface_tangent(-Arena.COPING_U).y < -0.99, "the -z ramp is vertical at the lip (s increasing goes down)")
-	ok(absf(Arena.ground_y(Arena.end_z() - 1.9) - Arena.surface_point(0, Arena.s_at_z(Arena.end_z() - 1.9)).y) < 0.01,
+	var lip := Arena.surface_point(0, Arena.U_LIP)
+	ok(absf(lip.y - Arena.RAMP_H) < 0.01 and absf(lip.z - Arena.LIP_Z) < 0.01, "the ramp tops out at the deck's front edge")
+	ok(absf(Arena.surface_tangent(Arena.U_LIP).y - sin(Arena.RAMP_MAX)) < 0.01, "the ramp is 60 degrees at the lip")
+	ok(Arena.surface_tangent(-Arena.U_LIP).y < -0.8, "the -z ramp mirrors it")
+	ok(absf(Arena.ground_y(Arena.LIP_Z - 2.0) - Arena.surface_point(0, Arena.s_at_z(Arena.LIP_Z - 2.0)).y) < 0.01,
 			"ground_y matches the ramp surface")
+	ok(Arena.clearance(Arena.hole_center(1) + Vector3(0, -0.5, 0), 0.35, true).gap > 0.0, "the hole is open for the ball")
+	ok(Arena.clearance(Arena.hole_center(1) + Vector3(0, -0.5, 0), 0.0).gap < 0.0, "robots can't fall into the hole")
+	var under := Arena.clearance(Vector3(0, 2.0, Arena.LIP_Z + 1.0), 0.0)
+	ok(under.gap < 0.0, "under the deck is solid")
 
 
 func _ramp_ride() -> void:
@@ -99,21 +107,25 @@ func _ramp_ride() -> void:
 	a.spawn(0.0, 4.0, Vector3(0, 0, 1))
 	var apex := 0.0
 	var launched := false
+	var on_deck := false
 	var came_back := false
-	var n := int(8.0 / DT)
+	var n := int(9.0 / DT)
 	for i in n:
-		a.intent.move = Vector3(0, 0, 1) if i < 150 else Vector3.ZERO
+		a.intent.move = Vector3(0, 0, 1) if i < 150 else Vector3(0, 0, -1)
 		a.intent.sprint = true
 		m.step(DT)
-		if not a.grounded and a.pos.y > Arena.RAMP_R:
+		if not a.grounded and a.pos.y > Arena.RAMP_H:
 			launched = true
+		if a.grounded and Arena.on_deck(a.s):
+			on_deck = true
 		apex = maxf(apex, a.pos.y)
-		if launched and a.grounded and absf(a.pos.z) < Arena.HALF_LEN:
+		if on_deck and a.grounded and absf(a.pos.z) < Arena.HALF_LEN:
 			came_back = true
 	ok(launched, "sprinting up the ramp launches off the lip")
-	ok(apex > Arena.HOOP_Y + 0.5, "the launch clears the ring height (apex %.2f, ring %.2f)" % [apex, Arena.HOOP_Y])
-	ok(came_back, "after the launch the athlete rides back down onto the flat")
-	# Running at the -z ramp works the same way.
+	ok(apex > Arena.HOLE_Y + 1.0, "the launch goes well above the deck (apex %.2f, deck %.2f)" % [apex, Arena.HOLE_Y])
+	ok(on_deck, "the launch comes down on the deck")
+	ok(came_back, "walking off the front of the deck drops back down the ramp to the flat")
+	ok(Arena.hole_dist(a.pos) > Arena.HOLE_R or not Arena.on_deck(a.s), "nobody ends up standing in the hole")
 	var b := m.athletes[4]
 	b.spawn(0.0, -4.0, Vector3(0, 0, -1))
 	var launched_b := false
@@ -121,7 +133,7 @@ func _ramp_ride() -> void:
 		b.intent.move = Vector3(0, 0, -1)
 		b.intent.sprint = true
 		m.step(DT)
-		if not b.grounded and b.pos.y > Arena.RAMP_R:
+		if not b.grounded and b.pos.y > Arena.RAMP_H:
 			launched_b = true
 	ok(launched_b, "the -z ramp launches too")
 
@@ -142,11 +154,11 @@ func _dunk() -> void:
 
 
 func _throw() -> void:
-	for dist in [8.0, 18.0, 30.0]:
+	for dist in [12.0, 20.0, 30.0]:
 		var m := fresh()
 		m.shot_error_scale = 0.0
 		var a := m.athletes[2]
-		var hz := Arena.hoop_center(1).z
+		var hz := Arena.hole_center(1).z
 		a.spawn(3.0, hz - dist, Vector3(0, 0, 1))
 		give(m, a)
 		var evs := run(m, 5.0, func(i):
@@ -154,39 +166,31 @@ func _throw() -> void:
 		var g := find(evs, "goal")
 		ok(g.get("kind", "") == "throw" and m.score[0] == Match.POINTS_THROW,
 				"a perfect throw from %d m drops in (events %s)" % [int(dist), str(g)])
-	var m2 := fresh()
-	var a2 := m2.athletes[0]
-	a2.spawn(0.0, 0.0, Vector3(0, 0, 1))
-	give(m2, a2)
-	run(m2, 0.5, func(i):
-		a2.intent.shoot = i < 20)
 	ok(Match.shot_quality(0.33) < 0.8 and Match.shot_quality(0.8) == 1.0 and Match.shot_quality(1.3) < 0.5,
 			"the charge meter has a sweet spot")
 
 
-func _net_from_below() -> void:
+func _deck_rest() -> void:
 	var m := fresh()
-	var c := Arena.hoop_center(1)
-	m.ball.pos = c + Vector3(0, -2.5, 0)
-	m.ball.vel = Vector3(0, 12, 0)
-	m.ball.kind = "shot"
-	m.ball.shot_team = 0
-	var evs := run(m, 1.5)
-	ok(find(evs, "goal").is_empty(), "a ball coming up from under the ring bounces off the net")
+	m.ball.pos = Vector3(4.0, Arena.HOLE_Y + 2.0, Arena.LIP_Z + 2.0)
+	m.ball.vel = Vector3.ZERO
+	var evs := run(m, 2.0)
+	ok(find(evs, "goal").is_empty() and absf(m.ball.pos.y - Arena.HOLE_Y - Ball.RADIUS) < 0.05,
+			"a ball dropped on the deck beside the hole rests on the deck (y %.2f)" % m.ball.pos.y)
 
 
 func _rim_out() -> void:
 	var m := fresh()
-	var c := Arena.hoop_center(1)
-	m.ball.pos = c + Vector3(Arena.HOOP_R + 0.1, 2.0, 0)
-	m.ball.vel = Vector3.ZERO
+	var c := Arena.hole_center(1)
+	m.ball.pos = c + Vector3(Arena.HOLE_R + 0.25, 2.0, 0)
+	m.ball.vel = Vector3(1.5, 0, 0)
 	var evs := run(m, 2.0)
-	ok(find(evs, "goal").is_empty(), "a ball landing on the outside of the rim bounces out")
+	ok(find(evs, "goal").is_empty(), "a ball clipping the outside of the rim bounces out")
 	var m2 := fresh()
 	m2.ball.pos = c + Vector3(0, 2.0, 0)
 	m2.ball.vel = Vector3.ZERO
 	var evs2 := run(m2, 1.0)
-	ok(find(evs2, "goal").get("team", -1) == 0, "a ball dropped through the +z ring scores for orange")
+	ok(find(evs2, "goal").get("team", -1) == 0, "a ball dropped into the +z hole scores for orange")
 
 
 func _tackle_head_on() -> void:
@@ -292,23 +296,23 @@ func _stuffed_dunk() -> void:
 	a.spawn(0.0, 8.0, Vector3(0, 0, 1))
 	d.spawn(-2.0, Arena.HALF_LEN + 0.5, Vector3(0, 0, 1))
 	give(m, a)
-	var tackled := false
+	var box := {"tackled": false}
 	var evs := run(m, 5.0, func(_i):
 		a.intent.move = Vector3(0, 0, 1)
 		a.intent.sprint = true
 		a.intent.shoot = not a.grounded and m.can_dunk(a)
 		var to := a.center() - d.center()
 		d.intent.move = Vector3(to.x, 0, to.z).normalized()
-		if not tackled and a.state == Athlete.State.DUNK and d.grounded:
+		if not box.tackled and a.state == Athlete.State.DUNK and d.grounded:
 			d.intent.jump = true
 		else:
 			d.intent.jump = false
 		d.intent.tackle = false
-		if not tackled and a.state == Athlete.State.DUNK and not d.grounded and to.length() < 3.0:
+		if not box.tackled and a.state == Athlete.State.DUNK and not d.grounded and to.length() < 3.0:
 			d.intent.tackle = true
-			tackled = true)
+			box.tackled = true)
 	var h := find(evs, "hit")
-	if tackled:
+	if box.tackled:
 		ok(h.get("stuffed", false), "a flying tackle on a dunker stuffs the dunk (%s)" % str(h))
 		ok(find(evs, "goal").get("kind", "") != "dunk", "a stuffed dunk doesn't score")
 	else:
@@ -317,14 +321,91 @@ func _stuffed_dunk() -> void:
 
 func _own_goal() -> void:
 	var m := fresh()
-	var a := m.athletes[4]   # teal, attacks -z; throws into the +z ring
-	m.ball.pos = Arena.hoop_center(1) + Vector3(0, 1.5, 0)
+	var a := m.athletes[4]   # teal, attacks -z; this goes into the +z hole
+	m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
 	m.ball.vel = Vector3.ZERO
 	m.ball.thrower = a
 	m.ball.kind = "shot"
 	var evs := run(m, 1.0)
 	var g := find(evs, "goal")
-	ok(g.get("kind", "") == "own" and g.get("team", -1) == 0, "into your own ring scores for the other team (%s)" % str(g))
+	ok(g.get("kind", "") == "own" and g.get("team", -1) == 0, "into your own hole scores for the other team (%s)" % str(g))
+
+
+func _goaltending() -> void:
+	var m := fresh()
+	m.shot_error_scale = 0.0
+	var a := m.athletes[2]
+	var keeper := m.athletes[3]
+	var c := Arena.hole_center(1)
+	a.spawn(0.0, c.z - 14.0, Vector3(0, 0, 1))
+	keeper.spawn(Arena.HOLE_R + 0.5, c.z, Vector3(-1, 0, 0))
+	give(m, a)
+	var evs := run(m, 4.0, func(i):
+		a.intent.shoot = i < 48
+		keeper.intent.jump = m.ball.kind == "shot" and m.ball.vel.y < 0.0 and m.ball.pos.y < c.y + 4.0)
+	ok(find(evs, "goal").get("kind", "") == "throw", "a defender beside the hole can't swat a throw on its way in")
+
+
+func _deck_dunk() -> void:
+	var m := fresh()
+	var a := m.athletes[0]
+	var c := Arena.hole_center(1)
+	a.spawn(2.5, c.z - 1.0, Vector3(0, 0, 1))
+	give(m, a)
+	var evs := run(m, 2.0, func(i):
+		a.intent.jump = i == 2
+		a.intent.shoot = not a.grounded and m.can_dunk(a))
+	ok(find(evs, "goal").get("kind", "") == "dunk", "standing on the deck with the ball, jump and dunk")
+	ok(a.grounded and Arena.on_deck(a.s) and Arena.hole_dist(a.pos) >= Arena.HOLE_R, "the dunker lands on the deck beside the hole")
+
+
+func _abilities() -> void:
+	# Dasher boost: faster than a sprint for a moment, then on cooldown.
+	var m := fresh()
+	var d := m.athletes[1]
+	ok(d.ability == "boost", "athlete 1 is a dasher with boost")
+	d.spawn(0.0, -10.0, Vector3(0, 0, 1))
+	var box := {"top": 0.0}
+	run(m, 1.2, func(i):
+		d.intent.move = Vector3(0, 0, 1)
+		d.intent.sprint = true
+		d.intent.ability = i == 0
+		box.top = maxf(box.top, d.vel.length()))
+	ok(box.top > Athlete.SPRINT_SPEED * d.speed_mult + 2.0, "boost goes faster than a sprint (%.1f m/s)" % box.top)
+	ok(d.ability_cd > 0.0, "boost then cools down")
+	# Hopper jet: a second lift in the air, once per jump.
+	var m2 := fresh()
+	var h := m2.athletes[2]
+	ok(h.ability == "jet", "athlete 2 is a hopper with jet")
+	h.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	var hb := {"plain": 0.0, "jet": 0.0}
+	run(m2, 1.2, func(i):
+		h.intent.jump = i == 0
+		hb.plain = maxf(hb.plain, h.pos.y))
+	var m3 := fresh()
+	var h3 := m3.athletes[2]
+	h3.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	var evs3 := run(m3, 1.8, func(i):
+		h3.intent.jump = i == 0
+		h3.intent.ability = i == 15 or i == 30
+		hb.jet = maxf(hb.jet, h3.pos.y))
+	ok(hb.jet > hb.plain + 1.0, "the jet lifts a hopper higher (%.2f vs %.2f)" % [hb.jet, hb.plain])
+	ok(evs3.filter(func(e): return e.type == "ability").size() == 1, "the jet works once per jump")
+	# Crusher slam: blows apart opponents close by on the ground, not teammates or those far away.
+	var m4 := fresh()
+	var cr := m4.athletes[3]          # teal crusher
+	var near := m4.athletes[0]        # orange, close, carrying
+	var far := m4.athletes[1]         # orange, far
+	var mate := m4.athletes[4]        # teal, close
+	cr.spawn(0.0, 0.0, Vector3(0, 0, -1))
+	near.spawn(2.0, 1.0, Vector3(0, 0, 1))
+	far.spawn(-8.0, 0.0, Vector3(0, 0, 1))
+	mate.spawn(-1.5, -1.0, Vector3(0, 0, 1))
+	give(m4, near)
+	run(m4, 0.2, func(i):
+		cr.intent.ability = i == 0)
+	ok(near.state == Athlete.State.DOWN and not near.has_ball, "slam blows apart a close opponent and the ball comes loose")
+	ok(far.state == Athlete.State.RUN and mate.state == Athlete.State.RUN, "slam spares the far opponent and teammates")
 
 
 func _clock_and_overtime() -> void:
@@ -332,7 +413,7 @@ func _clock_and_overtime() -> void:
 	m.clock = 0.05
 	var evs := run(m, 0.2)
 	ok(m.overtime and not find(evs, "overtime").is_empty(), "a tie at the buzzer goes to overtime")
-	m.ball.pos = Arena.hoop_center(-1) + Vector3(0, 1.5, 0)
+	m.ball.pos = Arena.hole_center(-1) + Vector3(0, 1.5, 0)
 	m.ball.vel = Vector3.ZERO
 	m.ball.kind = ""
 	var evs2 := run(m, 4.0)
