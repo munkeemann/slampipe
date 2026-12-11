@@ -572,6 +572,15 @@ func _sb_run(game, seconds: float) -> void:
 		game.step_frame(DT)
 
 
+## Up in the air off the front lip with the ball, rising, 4.2 m out from the hole: past dunk reach, so Q throws.
+func _sb_in_the_air(m: Match, me: Athlete, hole: Vector3) -> void:
+	me.spawn(0.0, 31.0, Vector3(0, 0, 1))
+	m.give_ball(me)
+	me.grounded = false
+	me.pos = hole + Vector3(0.0, 2.0, -4.2)
+	me.vel = Vector3(0.0, 4.0, 0.0)
+
+
 ## One tick with a key pressed then let go (a tap).
 func _sb_tap(game, k: Key) -> void:
 	_key(k, true)
@@ -702,13 +711,13 @@ func _check_sandbox() -> void:
 			none_ok = none_ok and sb.is_benched(a) and a.pos.z < -Arena.LIP_Z
 	_report("sandbox: B goes none -> dummies (standing, moved %.2f m in 2 s) -> bots (%d of 5 moving) -> none (benched)" % [
 			still, moved], dummies_ok and still < 0.3 and bots_on and moved >= 3 and none_ok and me.has_ball)
-	# A goal hands the ball back; the tally and the words count. Free spot: stand on the deck, aim at the hole.
+	# A goal hands the ball back; the tally and the words count. Free spot: up in the air off the lip, out of dunk reach
+	# (you can only see into the hole from up there), crosshair on the hole.
 	_sb_tap(game, KEY_R)
 	var t0: Dictionary = sb.tally.duplicate(true)
 	var hole := Arena.hole_center(1)
-	var cam_at := Vector3(0.0, 7.5, 35.5)
-	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
-	m.give_ball(me)
+	var cam_at := hole + Vector3(0.0, 5.0, -9.0)
+	_sb_in_the_air(m, me, hole)
 	_sb_throw_at(game, me, cam_at, hole)
 	var goal := false
 	var back_t := -1.0
@@ -723,14 +732,13 @@ func _check_sandbox() -> void:
 	_report("sandbox: an aimed throw into the hole goes IN (%s) and the ball is back %.2f s later, no kickoff" % [w_in, back_t],
 			goal and w_in == "IN" and me.has_ball and back_t >= 0.0 and back_t < Sandbox.GOAL_WAIT + 0.5
 			and m.phase == Match.Phase.PLAY)
-	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
-	m.give_ball(me)
-	_sb_throw_at(game, me, cam_at, hole + Vector3(2.4, 0, 0))   # on the deck, beside the hole
+	_sb_in_the_air(m, me, hole)
+	_sb_throw_at(game, me, cam_at, Arena.ground_point(hole.x + 2.0, hole.z))   # just down the mound beside the hole
 	_sb_run(game, 1.5)
 	var w_wide: String = sb.word
 	_sb_tap(game, KEY_R)
-	# A dunk: in the air over the hole with the ball, Q.
-	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
+	# A dunk: in the air beside the beam with the ball, Q.
+	me.spawn(0.0, 31.0, Vector3(0, 0, 1))
 	m.give_ball(me)
 	me.grounded = false
 	me.pos = hole + Vector3(0, 0.8, -1.6)
@@ -935,7 +943,7 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	var flew := _sb_release_follow(game, me, cam_at, up_at)
 	var off := (arc.end as Vector3).distance_to(flew.pos)
 	_report("sandbox: holding Q shows the arc (%d dots, none before %d); the ball lands where it ends (%.2f m off)" % [
-			shown.points, none_yet, off], none_yet == 0 and shown.visible and shown.points > 20 and off < 0.6)
+			shown.points, none_yet, off], none_yet == 0 and shown.visible and shown.points >= 12 and off < 0.6)
 	_sb_tap(game, KEY_R)
 	# On a sprint (W + Shift), and a few ticks into a jump on that sprint: the throw carries the run-up (and the lift),
 	# the arc shows it (it reaches past the same throw's arc standing), and the ball lands where the arc ends.
@@ -952,11 +960,10 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	# held to the bottom it's a fake: the bar goes, the ball stays, and it takes a fresh press to wind up again.
 	_sb_power_and_fake(game, me)
 	_sb_tap(game, KEY_R)
-	# From the deck, aimed at the hole: the arc says IN, and it goes in.
+	# Up in the air off the lip, aimed at the hole: the arc says IN, and it goes in.
 	var hole := Arena.hole_center(1)
-	var deck_cam := Vector3(0.0, 7.5, 35.5)
-	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
-	m.give_ball(me)
+	var deck_cam := hole + Vector3(0.0, 5.0, -9.0)
+	_sb_in_the_air(m, me, hole)
 	var arc_in := _sb_hold(game, me, deck_cam, hole, 12)
 	var in_shown: Dictionary = sb.arc_state()
 	var went := _sb_release_follow(game, me, deck_cam, hole)

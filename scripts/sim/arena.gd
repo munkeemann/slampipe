@@ -3,28 +3,29 @@ extends RefCounted
 ## The playing surface as maths, so the simulation needs no physics engine and runs the same headless.
 ##
 ## A flat pitch, 44 m wide, with glass along the sides and across each end. Near each end stands a round mound with
-## the goal on top: a horizontal hole cut into a small flat deck, ringed by a raised rim, with a curved ramp falling
-## away from the deck on every side (60 degrees at the lip, easing out to the floor). The mound backs onto the end
-## glass, so seen from above its foot is a U round the hole; away from it the floor runs flat right up to the glass.
-## Run up the ramp fast from any side and you launch off the lip toward the hole and can slam the ball down into
-## it; or throw it in from afar. The flat in front of the mound runs 64 m end to end; the whole thing is about 89 m.
+## the goal on top: a horizontal hole ringed by a raised rim, with only a thin lip round it, and a curved ramp
+## falling away from the lip on every side (60 degrees at the top, easing out to the floor). A column of light rises
+## out of the hole and robots can't enter it (the ball can), and the lip is too thin to stand on, so nobody camps up
+## there: you get up only by running at it fast enough, launch off the lip, and have to time your dunk or block in
+## the air. The mound backs onto the end glass, so seen from above its foot is a U round the hole; away from it the
+## floor runs flat right up to the glass. The flat in front of the mounds is 66 m end to end; the whole thing 89 m.
 ##
 ## The mound is a surface of revolution round the hole's vertical axis, so everything about it is worked out in the
 ## plane through that axis: r is the horizontal distance from the hole's centre, and q = HOLE_Q - r is how far
 ## "in" a point is. In q the profile is the old full-width ramp's: flat up to q = HALF_LEN, the ramp's arc up to the
 ## lip at q = LIP_Z, then the deck to the hole's centre at q = HOLE_Q. On the centre line q is simply |z|.
 
-const HALF_LEN := 32.0               # the flat runs to z = +-32 in front of each mound (where its foot crosses x = 0)
+const HALF_LEN := 33.2               # the flat runs to z = +-33.2 in front of each mound (where its foot crosses x = 0)
 const RAMP_R := 8.0                  # radius of the ramp's curve
 const RAMP_MAX := 1.0471975512       # 60 degrees: how steep the ramp is at the lip
 const RAMP_H := 4.0                  # RAMP_R * (1 - cos RAMP_MAX): deck height
 const RAMP_RUN := 6.92820323         # RAMP_R * sin RAMP_MAX: the ramp's horizontal run, foot to lip
-const HOLE_IN := 2.8                 # the deck's radius: the lip is this far from the hole's centre all round
-const DECK_R := HOLE_IN
-const FOOT_R := DECK_R + RAMP_RUN    # the ramp's foot: this far from the hole's centre (about 9.7 m)
+const HOLE_IN := 1.6                 # the lip is this far from the hole's centre all round: just outside the rim
+const DECK_R := HOLE_IN              # the "deck": the thin flat ring between the rim and the lip, too thin to stand on
+const FOOT_R := DECK_R + RAMP_RUN    # the ramp's foot: this far from the hole's centre (about 8.5 m)
 const LIP_Z := HALF_LEN + RAMP_RUN   # q (and |z| on the centre line) at the lip
 const HOLE_Q := LIP_Z + HOLE_IN      # |z| of the hole's centre
-const DECK_LEN := 5.5                # from the front lip to the end glass on the centre line
+const DECK_LEN := 4.3                # from the front lip to the end glass on the centre line
 const BACK_Z := LIP_Z + DECK_LEN     # the end glass
 const HALF_WID := 22.0               # side glass at x = +-22
 const GLASS_TOP := 15.0
@@ -33,6 +34,8 @@ const CEILING := 26.0
 const HOLE_R := 1.3                  # radius of the hole (to the middle of the rim)
 const HOLE_Y := RAMP_H
 const RIM_TUBE := 0.12               # the rim is a ring of this radius sitting on the deck round the hole
+const BEAM_R := HOLE_R * 0.95        # the column of light over the hole: robots can't enter it (the ball can)
+const BEAM_TOP := HOLE_Y + 7.0
 const LAUNCH_MIN := 2.5              # slower than this (toward the hole) over the lip and you roll onto the deck
 
 

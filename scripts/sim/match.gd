@@ -734,9 +734,11 @@ func _dunk_out(a: Athlete) -> Vector3:
 	return d.normalized() if d.length() > 0.2 else Vector3(0, 0, -a.dunk_side)
 
 
-## Where a dunker's feet come down: on the deck, on the side of the hole they came in from.
+## Where a dunker's feet come down: just off the lip on the side they came in from (there's no deck to stand on), to
+## slide back down the ramp.
 func _dunk_land(a: Athlete) -> Vector3:
-	return Arena.hole_center(a.dunk_side) + _dunk_out(a) * (Arena.HOLE_R + 0.35)
+	var p := Arena.hole_center(a.dunk_side) + _dunk_out(a) * maxf(a.beam_clear(), Arena.DECK_R + 0.3)
+	return Arena.ground_point(p.x, p.z)
 
 
 ## Where the ball is during a dunk: overhead on the way up, then slammed down into the hole.

@@ -18,6 +18,12 @@ const ACCEL := 26.0
 const BRAKE := 22.0
 const GRIP := 34.0
 const RAMP_GRAVITY := 0.5      # share of gravity felt along a ramp while riding it (grippy boots)
+# No grip near the top of a mound: from GRIP_FADE (45 degrees) the boots lose hold, and past NO_GRIP (57) you can't
+# push, brake or turn at all - you only get up there on the speed you brought, then slide back. Walking up slowly you
+# stall well short of the lip (a heavy about 0.75 m below it, a light 0.25 m); a heavy carrying the ball at full tilt
+# only just gets off the lip, a light flies 2 m above it.
+const GRIP_FADE := 0.707
+const NO_GRIP := 0.839
 const AIR_ACCEL := 7.0
 const JUMP_V := 8.5
 const TACKLE_SPEED := 15.5
@@ -396,6 +402,8 @@ func _move_ground(dt: float) -> void:
 	var ctl := _control()
 	var n := Arena.ground_normal(pos.x, pos.z)
 	var steep := sqrt(maxf(1.0 - n.y * n.y, 0.0))
+	var hold := clampf((NO_GRIP - steep) / (NO_GRIP - GRIP_FADE), 0.0, 1.0)
+	ctl *= hold
 	var v := vel - n * vel.dot(n)
 	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
@@ -421,7 +429,7 @@ func _move_ground(dt: float) -> void:
 				brake = 3.0
 			State.DOWN, State.GETUP:
 				brake = 16.0
-		brake *= 1.0 - steep    # no grip to stand still on the steep part
+		brake *= (1.0 - steep) * hold    # no grip to stand still on the steep part
 		v = v.move_toward(Vector3.ZERO, brake * dt)
 	# Downhill pull on a slope: gravity's share along the ground.
 	var g_share := 1.0 if is_down() else RAMP_GRAVITY
@@ -458,6 +466,11 @@ func _move_ground(dt: float) -> void:
 	pos = Arena.ground_point(np.x, np.z)
 	if Arena.on_deck(pos.x, pos.z):
 		v = _keep_out_of_hole(v)
+		if not Arena.on_deck(pos.x, pos.z):
+			# Pushed off the thin lip by the beam: drop back onto the ramp.
+			vel = Vector3(v.x, 0.0, v.z)
+			_leave_ground()
+			return
 	n = Arena.ground_normal(pos.x, pos.z)
 	# Keep the speed as the ground bends under it.
 	var sp := v.length()
@@ -473,11 +486,16 @@ static func _lip_point(a: Vector3, b: Vector3, ra: float, rb: float) -> Vector3:
 	return Vector3(p.x, Arena.RAMP_H, p.z)
 
 
-## Robots can't stand in the hole: pushed back out to its rim. Returns the velocity, turned along the rim.
+## How close a robot's middle can get to the beam's axis: the beam plus the robot's own radius.
+func beam_clear() -> float:
+	return Arena.BEAM_R + radius()
+
+
+## Robots can't stand in the hole or the beam over it: pushed back out. Returns the velocity, turned along the edge.
 func _keep_out_of_hole(v: Vector3) -> Vector3:
 	var c := Arena.hole_center(Arena.side_of(pos.z))
 	var off := Vector2(pos.x - c.x, pos.z - c.z)
-	var need := Arena.HOLE_R + 0.3
+	var need := beam_clear()
 	if off.length() >= need:
 		return v
 	# Off-centre a touch so a robot walking straight at it slides round the rim instead of sticking.
@@ -525,10 +543,32 @@ func _move_air(dt: float) -> void:
 		pos.y = Arena.CEILING - height()
 		vel.y = minf(vel.y, 0.0)
 	up = up.slerp(Vector3.UP, clampf(5.0 * dt, 0.0, 1.0)).normalized()
+	_keep_out_of_beam()
 	var c := Arena.clearance(pos, 0.0)
 	var cn: Vector3 = c.n
 	if c.gap < 0.0 and cn.y > 0.3 and vel.dot(cn) < 0.5:
 		_land(c.at)
+
+
+## In the air at deck height or above, the beam over the hole is a wall: pushed back out, the speed into it gone (a
+## launch off the lip carries you up beside it, not over the hole).
+func _keep_out_of_beam() -> void:
+	if pos.y < Arena.HOLE_Y - 0.05 or pos.y > Arena.BEAM_TOP:
+		return
+	var c := Arena.hole_center(Arena.side_of(pos.z))
+	var off := Vector2(pos.x - c.x, pos.z - c.z)
+	var need := beam_clear()
+	if off.length() >= need:
+		return
+	if off.length() < 0.001:
+		off = Vector2(0, -Arena.side_of(pos.z))
+	var out := off.normalized()
+	pos.x = c.x + out.x * need
+	pos.z = c.z + out.y * need
+	var into := vel.x * out.x + vel.z * out.y
+	if into < 0.0:
+		vel.x -= out.x * into * 1.15
+		vel.z -= out.y * into * 1.15
 
 
 func _land(at: Vector3) -> void:
