@@ -109,7 +109,7 @@ func _arena() -> void:
 func _ramp_ride() -> void:
 	var m := fresh()
 	var a := m.athletes[1]
-	a.spawn(0.0, 4.0, Vector3(0, 0, 1))
+	a.spawn(0.0, Arena.HALF_LEN - 22.0, Vector3(0, 0, 1))
 	var apex := 0.0
 	var launched := false
 	var on_deck := false
