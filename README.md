@@ -103,9 +103,61 @@ From the front menu or the pause menu. Saved as you change them to
 | Invert look up / down | off / on |
 | Help hints | on / off: the controls card at the first kickoff and practice's key strip (F1 works either way) |
 | Bot skill | Easy / Normal / Hard (`--skill=` sets it for one run) |
+| Music volume | Off to 100% (70%): the Music bus |
+| Effects volume | Off to 100% (90%): the SFX bus (every sound effect, menu clicks too) |
 
-There is no sound yet, so no volume. Headless runs (tests, tools, smoke runs) never read or write the settings
-file: they always play with the defaults.
+Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
+
+## Sound
+
+One looping track under the menus and matches (`assets/audio/music/arena.ogg`): a futuristic hip-hop instrumental,
+boom-bap and trap drums, 808 sub bass, synth stabs, 92 BPM, an 83.5 s loop of 32 bars. It sits a little lower in a
+match than in the menus, and lower again while paused.
+
+Sound effects (`assets/audio/sfx/<name>.wav`, mono), started by `scripts/audio.gd`:
+
+| When | Sound |
+|------|-------|
+| kickoff (and every restart after a score) | `whistle` |
+| a score | `swish` (the ball going in) with `goal` (horn and crowd), or `dunk` (bigger) for a dunk |
+| the clock runs out | `buzzer`, then `banner` as the final score comes up; `banner` also for OVERTIME and each match start |
+| a pass, a shot, a dunk's swing | `throw` / `shot`, louder and higher the faster the ball leaves |
+| a person holding a throw | `charge`, a hum whose pitch follows the power meter up and back down; `fake` when it runs out |
+| the ball hitting something | `ball_floor`, `ball_ramp`, `ball_glass` or `rim` (the metal clank), louder the harder it hits |
+| catch, interception, steal / pickup, the ball handed back | `catch` / `pickup` |
+| a hard cut or stop at speed | `skrrt` (at most one per robot every 0.7 s) |
+| dash / spin / truck | `dash` (whoosh) / `spin` (whirl) / `truck` (heavy stomps and rumble) |
+| BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (ground-pound boom) |
+| the heavy's tackle going off | `shockwave` |
+| a lunge: swipe / shoulder / tackle | `swipe` / a low `dash` whoosh |
+| a hit: bump / hard | `bump` / `tackle` and `blowup` (metal bursting apart and clattering); `reassemble` as it flies back together |
+| jump, launch off the lip, landing | `jump` / `launch` / `land` |
+| running | `step`, quiet servo footsteps, only from robots near a listener |
+| calling for the ball | `call` |
+| menus | `ui_move` (focus, a setting stepped), `ui_accept`, `ui_back` |
+
+Robots and the ball are quieter the further they are from the nearest robot that has a camera (each person's own,
+whatever the split): full volume within 7 m, down evenly to 18 dB quieter at 48 m and beyond. With nobody playing
+(watching bots) the ball is the listener. Whistle, horns, buzzer, banners and clicks are never quieter. A missing
+file plays nothing.
+
+To remake them (ElevenLabs; the key is `ELEVENLABS_API_KEY` in the environment or the Windows user environment):
+
+```
+python tools/make_music.py --force                    the track (about 824 credits for 2 minutes) -> assets/audio/music/src/arena.mp3
+blender -b --factory-startup --python tools/loop_music.py -- arena --bpm=92     cut it on bar lines -> arena.ogg
+python tools/make_sfx.py [--only=skrrt,rim] --force   new takes (3 to 16 credits each) -> assets/audio/sfx/<name>.wav
+python tools/make_sfx.py --prep                       re-trim and re-level every take without paying
+python tools/sfx_check.py                             the numbers: length, peak, loudness, attack, tail, clipping
+Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
+```
+
+`loop_music.py` finds the beat (onset autocorrelation, then a fine search over the whole track), starts the loop on
+a downbeat a few seconds in, ends it a whole number of 4-bar phrases later where the sound best matches the start,
+and blends the last 0.6 s into what comes before the start. Prompts, lengths and loudness targets are in
+`make_sfx.py`'s SOUNDS; the mix and when each plays are in `audio.gd` (SOUNDS, HOOKS). `sound_check.gd` checks every
+hook has its file and every file is used, the volume settings, the distance rule, that the ball's hits are heard as
+what they hit, and counts every sound in a whole headless bot match.
 
 ## Robots
 
@@ -205,6 +257,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
 
 - `scripts/sim/`: the game as plain maths, no nodes: `arena.gd` (the surface), `athlete.gd` (movement and states),
   `ball.gd`, `match.gd` (rules), `bot.gd` (AI), `intent.gd` (what a player wants this tick).
+- `scripts/audio.gd`: music and sound effects (the Sound section above); `default_bus_layout.tres` its buses.
 - `scripts/view/`: what you see: arena, robots, ball, HUD; `camera_rig.gd` (broadcast camera), `player_cam.gd` (a
   person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
   World3D) and `cross_hair.gd` (each person's crosshair, bars, ability and tag). The flat screens: `hud.gd` (score,
@@ -232,6 +285,7 @@ Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
 Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
+Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close

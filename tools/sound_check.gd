@@ -1,0 +1,315 @@
+extends SceneTree
+## Headless check of the sound (scripts/audio.gd). Under --headless the audio driver is the dummy one: everything
+## runs, nothing is heard.
+##   - every sound in Audio.SOUNDS has its file (assets/audio/sfx/<name>.wav) and it loads, every .wav there is in
+##     SOUNDS, every hook (Audio.HOOKS) names sounds that exist, every sound is on some hook, and every sim event a
+##     hook listens for is one Match can send; the lengths are sane (tools/sfx_check.py has the full numbers);
+##   - the music loads, loops, and is 60 to 120 s long;
+##   - a missing file plays nothing (and no error);
+##   - the volume settings reach the Music and SFX buses (0 mutes) and are never saved headless;
+##   - the distance rule: full volume near the listener, FAR_DB down far away;
+##   - a whole bot match: how often each sound started, and that the ones a bot match must make all did;
+##   - two --humans players (bots with cameras): the throw's charge hum starts and stops;
+##   - the menus click (move, accept, back).
+##
+##   Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
+
+const GAME := preload("res://scripts/game.gd")
+const AUDIO := preload("res://scripts/audio.gd")
+## A bot match must make these (every one has a sim event or a state bots reach in three minutes).
+const BOT_MATCH := ["whistle", "throw", "shot", "catch", "pickup", "ball_floor", "skrrt", "step", "jump", "land",
+		"bump", "blowup", "reassemble", "buzzer", "banner"]
+## Sim events made by name at run time (match.gd's `how` and the shoulder's "strip" / "bump").
+const DYNAMIC_EVENTS := ["catch", "pickup", "block", "intercept", "strip", "bump"]
+
+
+class ErrorLog extends Logger:
+	var count := 0
+	var warnings := 0
+	var first := ""
+
+	func _log_error(function: String, file: String, line: int, code: String, rationale: String,
+			_editor_notify: bool, error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		if error_type == Logger.ERROR_TYPE_WARNING:
+			warnings += 1
+			return
+		count += 1
+		if first == "":
+			first = "%s:%d %s: %s %s" % [file, line, function, code, rationale]
+
+	func _log_message(_message: String, _error: bool) -> void:
+		pass
+
+
+var _log := ErrorLog.new()
+var _fails := 0
+
+
+func _initialize() -> void:
+	OS.add_logger(_log)
+	_main.call_deferred()
+
+
+func _report(what: String, ok: bool, detail: String = "") -> void:
+	if ok:
+		print("PASS  ", what)
+	else:
+		_fails += 1
+		print("FAIL  ", what, "  --  ", detail)
+
+
+func _main() -> void:
+	AUDIO.headless_play = true   # start the players for real (dummy driver): everything else stays silent headless
+	_check_files()
+	await _check_game()
+	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
+			"%d errors, first: %s" % [_log.count, _log.first])
+	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
+	await create_timer(0.3).timeout   # the audio thread lets go of the stopped sounds
+	quit(1 if _fails > 0 else 0)
+
+
+func _check_files() -> void:
+	var dir := AUDIO.SFX_DIR
+	var missing := []
+	for n in AUDIO.SOUNDS:
+		if not FileAccess.file_exists(dir + n + ".wav"):
+			missing.append(n)
+	_report("every sound has its file (%d sounds)" % AUDIO.SOUNDS.size(), missing.is_empty(), "missing: %s" % str(missing))
+	var extra := []
+	for f in DirAccess.get_files_at(dir):
+		if f.ends_with(".wav") and not AUDIO.SOUNDS.has(f.get_basename()):
+			extra.append(f)
+	_report("every file in %s is a sound the game plays" % dir, extra.is_empty(), "not in Audio.SOUNDS: %s" % str(extra))
+	var used := {}
+	var unknown := []
+	for h in AUDIO.HOOKS:
+		for n in AUDIO.HOOKS[h]:
+			used[n] = true
+			if not AUDIO.SOUNDS.has(n):
+				unknown.append("%s -> %s" % [h, n])
+	_report("every hook names a sound that exists (%d hooks)" % AUDIO.HOOKS.size(), unknown.is_empty(), str(unknown))
+	var idle := []
+	for n in AUDIO.SOUNDS:
+		if not used.has(n):
+			idle.append(n)
+	_report("every sound is on a hook", idle.is_empty(), "never played: %s" % str(idle))
+	# the events a hook listens for are ones the sim sends
+	var src := FileAccess.get_file_as_string("res://scripts/sim/match.gd")
+	var re := RegEx.create_from_string("\"type\": \"(\\w+)\"")
+	var sent := {}
+	for r in re.search_all(src):
+		sent[r.get_string(1)] = true
+	for n in DYNAMIC_EVENTS:
+		sent[n] = true
+	var deaf := []
+	for h in AUDIO.HOOKS:
+		if not String(h).begins_with("@") and not sent.has(h):
+			deaf.append(h)
+	_report("every hooked event is one Match sends (%d event types found)" % sent.size(), deaf.is_empty(),
+			"no such event: %s" % str(deaf))
+
+
+func _check_game() -> void:
+	root.size = Vector2i(1600, 900)
+	await process_frame
+	var game = GAME.new()
+	root.add_child(game)
+	game.set_process(false)
+	game.set_physics_process(false)
+	await process_frame
+	var au = game.audio
+	# --- the files load
+	var bad := []
+	var how := {}
+	for n in AUDIO.SOUNDS:
+		var s: AudioStream = au._streams.get(n)
+		how[au.loaded.get(n, "?")] = int(how.get(au.loaded.get(n, "?"), 0)) + 1
+		if s == null or s.get_length() < 0.06 or s.get_length() > 3.0:
+			bad.append("%s %.2f s" % [n, s.get_length() if s != null else -1.0])
+	_report("every sound loads, 0.06 to 3 s long (loaded: %s)" % str(how), bad.is_empty(), str(bad))
+	var hum := au._streams.get("charge") as AudioStreamWAV
+	_report("the charge hum loops", hum != null and hum.loop_mode == AudioStreamWAV.LOOP_FORWARD)
+	var mus: AudioStream = au.music.stream
+	var mlen := mus.get_length() if mus != null else 0.0
+	_report("music: %s, %.2f s, loops, playing on the Music bus (%s)" % [AUDIO.MUSIC_FILE, mlen, au.loaded.get("music", "?")],
+			mus is AudioStreamOggVorbis and (mus as AudioStreamOggVorbis).loop and mlen >= 60.0 and mlen <= 120.0
+			and au.music.playing and au.music.bus == &"Music")
+	# --- a missing file plays nothing
+	var keep: AudioStream = au._streams["rim"]
+	au._streams["rim"] = null
+	var before := int(au.plays.get("rim", 0))
+	au.play("rim")
+	au.play("no_such_sound")
+	_report("a missing file plays nothing, without an error", int(au.plays.get("rim", 0)) == before and _log.count == 0)
+	au._streams["rim"] = keep
+	# --- the volume settings
+	var mi := AudioServer.get_bus_index("Music")
+	var si := AudioServer.get_bus_index("SFX")
+	var def_ok := mi > 0 and si > 0 and AudioServer.get_bus_send(mi) == &"Master" and AudioServer.get_bus_send(si) == &"Master"
+	game.menus.show_screen("settings")
+	var p0: int = au.plays.get("ui_move", 0)
+	game.menus._setting_step(-1, "music_vol")
+	var m_db := AudioServer.get_bus_volume_db(mi)
+	for i in 12:
+		game.menus._setting_step(-1, "sfx_vol")
+	var muted := AudioServer.is_bus_mute(si) and Settings.text_of("sfx_vol") == "Off"
+	var moved: int = int(au.plays.get("ui_move", 0)) - p0
+	_report("volume settings: Music %s -> bus %.1f dB, Effects to %s mutes the SFX bus; Master / Music / SFX buses (%s); not saved headless (%d writes)" % [
+			Settings.text_of("music_vol"), m_db, Settings.text_of("sfx_vol"), def_ok, Settings.saves],
+			def_ok and absf(m_db - linear_to_db(0.6)) < 0.05 and muted and Settings.saves == 0 and not Settings.save())
+	game.menus.press("settings_reset")
+	_report("Defaults puts the volumes back (Music %s, Effects %s, SFX bus %.1f dB)" % [Settings.text_of("music_vol"),
+			Settings.text_of("sfx_vol"), AudioServer.get_bus_volume_db(si)], not AudioServer.is_bus_mute(si)
+			and absf(AudioServer.get_bus_volume_db(si) - linear_to_db(0.9)) < 0.05)
+	# --- the menus click
+	var a0: int = au.plays.get("ui_accept", 0)
+	var b0: int = au.plays.get("ui_back", 0)
+	await process_frame
+	game.menus.back()
+	await process_frame
+	game.menus.press("howto")
+	_report("the menus click: a setting stepped (%d moves), Back (%d), a button (%d)" % [moved,
+			int(au.plays.get("ui_back", 0)) - b0, int(au.plays.get("ui_accept", 0)) - a0],
+			moved >= 13 and int(au.plays.get("ui_back", 0)) > b0 and int(au.plays.get("ui_accept", 0)) > a0)
+	game.enter_menu()
+	# --- a whole bot match
+	au.plays.clear()
+	game.watch_bots()
+	_report("bots only: the listener is the ball (%d listener)" % au.listeners().size(),
+			au.listeners().size() == 1 and (au.listeners()[0] as Vector3) == game.m.ball.pos)
+	var ticks := 0
+	while game.mode == game.Mode.MATCH and ticks < 60 * 400:
+		game.step_tick(1.0 / 60.0)
+		ticks += 1
+		if ticks % 900 == 0:
+			await process_frame
+	var over: bool = game.mode == game.Mode.OVER
+	var counts: Dictionary = au.plays.duplicate()
+	var lines := []
+	for n in AUDIO.SOUNDS:
+		lines.append("%s %d" % [n, int(counts.get(n, 0))])
+	print("      plays in a %.0f s bot match (score %s): %s" % [ticks / 60.0, str(game.m.score), ", ".join(lines)])
+	var silent := []
+	for n in BOT_MATCH:
+		if int(counts.get(n, 0)) == 0:
+			silent.append(n)
+	var goals: int = int(counts.get("goal", 0)) + int(counts.get("dunk", 0))
+	var scored: int = 0
+	for e in game.m.stats.keys():
+		if String(e).begins_with("goals_"):
+			scored += int(game.m.stats[e])
+	_report("a bot match makes every sound it must (%s)" % ", ".join(BOT_MATCH), over and silent.is_empty(),
+			"over %s, never played: %s" % [over, str(silent)])
+	_report("one horn per score (%d horns, %d scores) and one swish each (%d)" % [goals, scored, int(counts.get("swish", 0))],
+			goals == scored and int(counts.get("swish", 0)) == scored)
+	var skids: int = counts.get("skrrt", 0)
+	_report("skids are rate-limited: %d in %.0f s for 6 robots (under one a second each)" % [skids, ticks / 60.0],
+			skids > 0 and skids < 6 * ticks / 60.0)
+	_report("no charge hum in a bots-only match (nobody has a camera)", int(counts.get("charge", 0)) == 0)
+	# --- the ball: dropped on the floor, a ramp and the rim, thrown at the side glass; held, it makes no bounce
+	var m: Match = game.m
+	if m.ball.holder != null:
+		m.ball.holder.has_ball = false
+		m.ball.holder = null
+	var c := Arena.hole_center(1)
+	var drops := [["ball_floor", Vector3(0, 5, 0), Vector3.ZERO],
+			["ball_ramp", Vector3(0, Arena.ground_y(0, Arena.HALF_LEN + 4.0) + 3.0, Arena.HALF_LEN + 4.0), Vector3.ZERO],
+			["rim", c + Vector3(Arena.HOLE_R, 2.5, 0), Vector3.ZERO],
+			["ball_glass", Vector3(17, 3, 0), Vector3(22, 3, 0)]]
+	var heard := []
+	var ok_ball := true
+	for d in drops:
+		var n0: int = au.plays.get(d[0], 0)
+		var others := 0
+		for k in ["ball_floor", "ball_ramp", "ball_glass", "rim"]:
+			others += int(au.plays.get(k, 0))
+		m.ball.pos = d[1]
+		m.ball.prev_pos = d[1]
+		m.ball.vel = d[2]
+		m.ball.kind = ""
+		au.tick(1.0 / 60.0)
+		var first := ""
+		for i in 50:
+			var was := {}
+			for k in ["ball_floor", "ball_ramp", "ball_glass", "rim"]:
+				was[k] = int(au.plays.get(k, 0))
+			m.ball.fly(1.0 / 60.0)
+			au.tick(1.0 / 60.0)
+			for k in was:
+				if first == "" and int(au.plays.get(k, 0)) > was[k]:
+					first = k
+		heard.append("%s -> %s" % [d[0], first if first != "" else "nothing"])
+		ok_ball = ok_ball and first == d[0]
+	var held0 := 0
+	for k in ["ball_floor", "ball_ramp", "ball_glass", "rim"]:
+		held0 += int(au.plays.get(k, 0))
+	m.ball.holder = m.athletes[0]
+	for i in 30:
+		au.tick(1.0 / 60.0)
+	var held1 := 0
+	for k in ["ball_floor", "ball_ramp", "ball_glass", "rim"]:
+		held1 += int(au.plays.get(k, 0))
+	m.ball.holder = null
+	_report("the ball's first hit is heard as what it hit: %s; nothing while held" % ", ".join(heard), ok_ball and held0 == held1)
+	# --- the distance rule
+	var lp: Vector3 = au.listeners()[0]
+	var near: float = au.distance_db(lp + Vector3(3, 0, 0))
+	var mid: float = au.distance_db(lp + Vector3(0, 0, 27.5))
+	var far: float = au.distance_db(lp + Vector3(0, 0, 80))
+	_report("distance: 3 m %.1f dB, 27.5 m %.1f dB, 80 m %.1f dB" % [near, mid, far], near == 0.0
+			and absf(mid + AUDIO.FAR_DB * 0.5) < 0.01 and far == -AUDIO.FAR_DB)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	# --- two people's views (bots with cameras): the charge hum
+	var g2 = GAME.new()
+	g2.fake_humans = 2
+	root.add_child(g2)
+	g2.set_process(false)
+	g2.set_physics_process(false)
+	await process_frame
+	var au2 = g2.audio
+	var ls: Array = au2.listeners()
+	_report("two views: two listeners, each player's robot (%d)" % ls.size(), ls.size() == 2
+			and ls[0] == g2.m.athletes[int(g2.players[0].id)].pos)
+	var held := 0
+	var stopped := true
+	for i in 60 * 90:
+		g2.step_tick(1.0 / 60.0)
+		for p in g2.players:
+			var a: Athlete = g2.m.athletes[int(p.id)]
+			var h: AudioStreamPlayer = au2._hums.get(a.id)
+			var on: bool = au2.hum_on(a.id) and h != null and h.playing
+			if a.has_ball and a.charge >= 0.0:
+				held += 1
+			elif on:
+				stopped = false
+		if i % 900 == 0:
+			await process_frame
+	_report("the charge hum runs while a person-view robot holds a throw (%d ticks held, %d hums started) and stops when it lets go" % [
+			held, int(au2.plays.get("charge", 0))], held > 0 and int(au2.plays.get("charge", 0)) > 0 and stopped)
+	g2.queue_free()
+	await process_frame
+	# --- an ordinary headless run (smoke runs, tests, the other tools): counts, starts nothing
+	AUDIO.headless_play = false
+	var g3 = GAME.new()
+	root.add_child(g3)
+	g3.set_process(false)
+	g3.set_physics_process(false)
+	await process_frame
+	g3.watch_bots()
+	for i in 60 * 20:
+		g3.step_tick(1.0 / 60.0)
+	var au3 = g3.audio
+	var started := 0
+	var counted := 0
+	for n in au3.plays:
+		counted += int(au3.plays[n])
+	for ch in au3.get_children():
+		if ch is AudioStreamPlayer and (ch as AudioStreamPlayer).playing:
+			started += 1
+	_report("an ordinary headless run is silent: %d sounds counted in 20 s of bots, %d players running" % [counted, started],
+			counted > 0 and started == 0)
+	g3.queue_free()
+	await process_frame

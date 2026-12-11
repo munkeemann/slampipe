@@ -13,7 +13,7 @@ extends Node
 ##   session  once, when the first match is recorded: date, git {commit, branch}, Godot version, window, args,
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
-##            bot_skill, skill_i, length, pads [{dev, name}], robots [{id, team,
+##            bot_skill, skill_i, length, music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role, ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
 ##            camera), person (a real person plays it; cam without person = a --humans bot)}]
 ##   ev       one sim event (Match.take_events): every field as the sim wrote it ("type", ids, Vector3s as arrays,
@@ -152,7 +152,8 @@ func match_start(g: Node) -> void:
 		pads.append({"dev": "pad%d" % p, "name": Input.get_joy_name(p)})
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
-			"skill_i": g.skill_i, "length": Match.LENGTH, "pads": pads, "robots": robots})
+			"skill_i": g.skill_i, "length": Match.LENGTH, "music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
+			"pads": pads, "robots": robots})
 	flush()
 
 

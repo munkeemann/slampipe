@@ -26,6 +26,7 @@ enum Mode { LOBBY, MATCH, PAUSE, OVER, MENU }   # PlayLog.MODES names them, in t
 
 const SKILLS := [["Easy", 0.3], ["Normal", 0.6], ["Hard", 0.85]]
 const ROLES := ["crusher", "dasher", "hopper"]
+const AUDIO := preload("res://scripts/audio.gd")   # by path: works before the editor has seen its class_name
 
 var mode := Mode.MENU
 var arena_view: ArenaView
@@ -50,6 +51,7 @@ var _t := 0.0
 var _quit_after := -1.0
 var _mouse_hold := false   # the window lost focus: leave the mouse alone until a click in the window
 var play_log := PlayLog.new()   # records matches people play (scripts/play_log.gd; --log-dir=PATH for tests)
+var audio: Node = AUDIO.new()   # music and sound effects (scripts/audio.gd): hears every event and tick
 var sandbox: Sandbox = null     # practice alone (scripts/sandbox.gd), while one runs
 var _swallow := false          # a menu button was just used: drop the next tick's presses (the same Enter / Space / A)
 var _practice_setup := {"foes": 0, "spot": 0}   # what the next practice starts with (start_practice)
@@ -79,6 +81,8 @@ func _ready() -> void:
 		controls["pad%d" % p] = Controls.new("pad%d" % p)
 	Input.joy_connection_changed.connect(_on_joy)
 	add_child(play_log)
+	audio.game = self
+	add_child(audio)
 	apply_settings()
 	Settings.apply_display()
 	var args := OS.get_cmdline_user_args()
@@ -136,6 +140,7 @@ func apply_settings() -> void:
 	split.refit()
 	hud.set_hints(bool(Settings.val("hints")))
 	skill_i = int(Settings.val("bot_skill"))
+	AUDIO.apply_settings()
 
 
 ## Menus: a person changed this setting (it's saved already).
@@ -646,10 +651,12 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 	m.step(dt)
 	for e in m.take_events():
 		play_log.event(e)
+		audio.event(e)
 		_on_event(e)
 		if sandbox != null:
 			sandbox.on_event(e)
 	play_log.after_step(self)
+	audio.tick(dt)
 	if sandbox != null:
 		sandbox.after_step(dt)
 	if m.phase == Match.Phase.OVER:
