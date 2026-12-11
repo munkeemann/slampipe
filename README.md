@@ -13,6 +13,24 @@ Windows, nothing else to install). Windows may warn that it's unsigned: More inf
 `python tools/build_win.py` makes that zip (the Windows preset in `export_presets.cfg`; the commit goes in, so a play
 log from the build says which version it was).
 
+## Steam Deck
+
+The game runs on the Steam Deck as a native Linux program (x86_64, no Proton). Players download
+`Slampipe-steamdeck-<date>.tar.gz` from the same Releases page; its README (`tools/build_readme_deck.txt`) walks
+through it: Desktop Mode, download and extract, add `Slampipe.x86_64` to Steam as a non-Steam game, pick Steam
+Input's **Gamepad** template so the Deck's controls reach the game as an Xbox-style pad (L2 throws, R2 sprints, the
+Menu button pauses, View is Back), then play from Gaming Mode. Everything, menus included, works on the pad alone.
+
+`python tools/build_deck.py` makes it: the "Linux (Steam Deck)" preset in `export_presets.cfg` (the Windows preset's
+files, less `native/`: the locale fix is Windows-only) to `../builds/slampipe-deck/Slampipe.x86_64`, packed with the
+README as `../builds/Slampipe-steamdeck-<date>.tar.gz` (a tar keeps the file runnable; a zip from Windows doesn't).
+The import, the commit stamp and the export are `build_win.py`'s. Needs Godot's Linux export templates for 4.7.1.
+
+On a Deck (Steam sets `SteamDeck=1`), or a Linux screen smaller than the 1600x900 window, the first start is
+Borderless full screen, not a window (`Settings.start_display`); the saved Display setting wins after that. At
+1280x800 the canvas is 1600x1000 (`stretch/aspect="expand"`), and `tools/ui_shot.gd` lays every screen out at that
+size too. On Linux, settings and play logs are in `~/.local/share/godot/app_userdata/Slampipe`.
+
 ## The arena
 
 A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound, 4 m up, with only a
@@ -231,9 +249,17 @@ and hands, range; attacking the rim is a prayer). Any robot can be picked, so a 
 
 | Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
 |---------|--------|----------------|-----------|-------|---------------------|---------|
-| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Dasher  | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 27 m standing, the heavy from 16 m, the light from 15 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
-| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, but easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 that puts the ball in the other hand at once and swings your run up to 70 degrees | BOOST (7 s): 1.6 s of rocket speed |
+| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Dasher  | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 27 m standing, the light from 19 m, the heavy from 16 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
+| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the pace); shoots in from about 19 m; easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 that puts the ball in the other hand at once and swings your run up to 70 degrees | BOOST (7 s): 1.6 s of rocket speed |
+
+**The paint.** Round each hole, out to 10 m from its centre (the mound and a step round its foot), the heavy is the
+centre: in either paint no hit knocks him down (he leans into it and keeps the ball and his wind-up), nobody strips or
+steals from him, his hits flatten a carrier or a dunker however soft they are (the ball pops up toward him and the
+carrier's team is a beat late to it), he contests shots from 3.5 m (everyone else 2.5), his long arms reach an
+opponent's shot or pass 1.5x as far, and a dunk at his rim is swatted if the dunker comes within 3 m of his chest
+(3.8 in the air): a light's whenever it's in reach, a medium's or a heavy's only if he's off the ground for it (a
+timed block). Standing about 4 m out from the hole on the dunker's side of the mound reaches; the far side doesn't.
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
@@ -255,8 +281,8 @@ them all off):
 - while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
   it first lands), green when it would drop in. It carries your run-up and your jump, and shortens again as the power
   falls;
-- a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, heavy 16 m, light
-  15 m): the farthest you can stand still and drop a full-power throw in. It's a standing reach: a run-up at the hole
+- a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, light 19 m, heavy
+  16 m): the farthest you can stand still and drop a full-power throw in. It's a standing reach: a run-up at the hole
   reaches further (the arc shows how far). It follows the floor up the mound, where you reach a little further;
 - after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
   BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
@@ -354,6 +380,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
   and camera, the slow motion). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
   devices, `scripts/settings.gd` keeps the settings.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
+  `tools/dunk_reach.gd`: how far out each robot can take off and still dunk (and when the medium's jet works).
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
   `tools/replay_check.gd`: the replay after a score: the tape, the timing and slow motion, that it starts after a
   goal, draws everything where and as it was recorded, full screen on its own camera, puts the sim and every live

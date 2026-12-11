@@ -182,7 +182,7 @@ func _sandbox_pose(m: Match, who: int, back: float, views: Array[RobotView], bal
 			views[j].sync(m.athletes[j], 1.0, DT)
 		ballv.sync(m.ball, 1.0, DT)
 	m.take_events()
-	me.charge = Athlete.POWER_TIME
+	me.charge = me.power_time
 	pc.reset_behind(me)
 	var ins: Array[float] = []
 	var far_p := PlayerCam.PITCH_START

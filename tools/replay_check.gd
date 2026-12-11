@@ -150,6 +150,9 @@ func _run_to_replay(game, secs: float, track: Dictionary) -> Dictionary:
 	var goal_tick := -1
 	var score0: Array = game.m.score.duplicate()
 	while ticks < int(secs / DT):
+		if game.m.phase == Match.Phase.OVER:   # the clock ran out first: on into a rematch (same people, fresh match)
+			game.rematch()
+			score0 = game.m.score.duplicate()
 		game.step_tick(DT)
 		ticks += 1
 		if game.in_replay():
@@ -205,7 +208,7 @@ func _check_match(n: int) -> void:
 	var game = await _new_game(n, Vector2i(1920, 1080) if n > 1 else Vector2i(1600, 900))
 	var tag := "match (%s)" % ("bots" if n == 0 else "%d people, split" % n)
 	var track := {}
-	var r := _run_to_replay(game, 120.0, track)
+	var r := _run_to_replay(game, 240.0, track)   # (scoring can take a while: up to 4 min of play)
 	if not r.ok:
 		_report("%s: a goal and its replay within 120 s" % tag, false, "no replay; score %s" % str(game.m.score))
 		await _free_game(game)
@@ -364,9 +367,10 @@ func _check_match(n: int) -> void:
 ## play to the end and puts it back the way the next tick would, and compares.
 func _check_restore(game, tag: String) -> void:
 	var track := {}
-	var r := _run_to_replay(game, 120.0, track)
+	var r := _run_to_replay(game, 240.0, track)   # (scoring can take a while: up to 4 min of play)
 	if not r.ok:
-		_report("%s: a second replay to check the restore" % tag, false, "no replay")
+		_report("%s: a second replay to check the restore" % tag, false, "no replay (score %s, phase %s, clock %.0f)" % [
+				str(game.m.score), Match.Phase.keys()[game.m.phase], game.m.clock])
 		return
 	# _run_to_replay stopped on the tick that started it (before any replay frame): undo nothing, just read both.
 	var sim0 := _sim_state(game.m)
