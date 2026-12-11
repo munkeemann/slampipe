@@ -79,6 +79,36 @@ func _init() -> void:
 		var sg := signf(focus.z) if absf(focus.z) > 1.0 else 1.0
 		cam_pos = focus + Vector3(-11.0, 5.5, -sg * 7.0)
 		cam_look = focus + Vector3(0, 1.5, 0)
+	# glTF export writes a MultiMesh as one copy of its mesh at the origin (a stray box on the centre spot): bake the
+	# crowd's instances into one real mesh, with their colours, so the stands are full in the render.
+	for n in world.find_children("*", "MultiMeshInstance3D", true, false):
+		var mmi := n as MultiMeshInstance3D
+		var mm := mmi.multimesh
+		var src := mm.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = src[Mesh.ARRAY_VERTEX]
+		var norms: PackedVector3Array = src[Mesh.ARRAY_NORMAL]
+		var idxs: PackedInt32Array = src[Mesh.ARRAY_INDEX]
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# Headless the renderer is a dummy that hands back blank instances, so read the layout the arena kept.
+		var xforms: Array = mmi.get_meta("xforms", [])
+		var cols: Array = mmi.get_meta("colors", [])
+		for i in xforms.size():
+			var t: Transform3D = xforms[i]
+			var c: Color = cols[i] if i < cols.size() else Color.WHITE
+			for j in idxs:
+				st.set_color(c)
+				st.set_normal((t.basis * norms[j]).normalized())
+				st.add_vertex(t * verts[j])
+		if mmi.material_override:
+			st.set_material(mmi.material_override)
+		var baked := MeshInstance3D.new()
+		baked.name = mmi.name + "_baked"
+		baked.mesh = st.commit()
+		baked.transform = mmi.transform
+		mmi.get_parent().add_child(baked)
+		mmi.get_parent().remove_child(mmi)
+		mmi.free()
 	# What glTF can't carry: drop decals, labels and particles from the export.
 	for n in world.find_children("*", "", true, false):
 		if n is Decal or n is Label3D or n is CPUParticles3D or n is GPUParticles3D:

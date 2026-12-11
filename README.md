@@ -50,6 +50,8 @@ F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
   `scripts/controls.gd` reads devices.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats.
   `tools/scene_shot.gd` + `tools/render_shot.py`: export a game moment and render it in Blender (no window).
+  `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
+  `tools/robot_render.py` renders its line-up (`docs/renders/`).
 - `docs/concepts/`: concept art (Gemini). `v1_humans/` is the first, pre-robot set.
 
 ## Headless commands
@@ -58,4 +60,7 @@ F1 shows or hides the controls, F2 watches six bots, F3 changes bot skill.
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
 Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6
 Godot_console --headless --path . -- --bots --quit-after=10
+Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
+Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
+blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
