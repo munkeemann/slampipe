@@ -6,12 +6,17 @@ extends Node
 ## event, so tick() reads it off the robots and the ball.
 ##
 ## Files: assets/audio/music/arena.ogg (tools/make_music.py, then tools/loop_music.py cuts it on bar lines) and
-## assets/audio/sfx/<name>.wav for every name in SOUNDS (tools/make_sfx.py). A file that is missing plays nothing.
-## Each file loads through Godot's import when there is one, else straight from the file (a fresh checkout run
-## from play.bat has no import cache), so nothing has to be imported first.
+## assets/audio/sfx/<name>.wav for every name in SOUNDS (tools/make_sfx.py), plus <name>-2.wav and <name>-3.wav for
+## the sounds that repeat a lot: play() rotates through them (never the same one twice running) with a small random
+## pitch and volume spread (SOUNDS "pv", "dv"), so a run of bounces or catches isn't one sample machine-gunned.
+## A file that is missing plays nothing. Each file loads through Godot's import when there is one, else straight
+## from the file (a fresh checkout run from play.bat has no import cache), so nothing has to be imported first.
 ##
-## Buses: Master, Music and SFX (default_bus_layout.tres; made here if the layout is missing). The two volume
-## settings (Settings "music_vol" / "sfx_vol") set the Music and SFX buses (apply_settings).
+## Buses (default_bus_layout.tres; made here if the layout is missing): Master (a gentle limiter), Music, SFX (a
+## small arena reverb) and World, which sends into SFX. Robot and ball sounds play on World; the game-wide ones
+## (GLOBAL: horns, whistle, buzzer, banners, clicks) on SFX. A score ducks World for a moment (DUCK_DB, DUCK_SECS)
+## so the horn and the crowd have room. The two volume settings (Settings "music_vol" / "sfx_vol") set the Music
+## and SFX buses (apply_settings).
 ##
 ## Distance: a sound made by a robot (or the ball) is quieter the further it is from the nearest robot that has a
 ## camera (each person's own robot; with --humans also the bots' that have one): full within NEAR metres, falling
@@ -26,23 +31,32 @@ extends Node
 const SFX_DIR := "res://assets/audio/sfx/"
 const MUSIC_FILE := "res://assets/audio/music/arena.ogg"
 
-## name -> db: the mix (on top of the file's own level, set by make_sfx.py), max: how many may play at once
+## name -> db: the mix (on top of the file's own level, set by make_sfx.py), max: how many may play at once,
+## pv / dv: the random spread on every play (pitch, as a share either way; volume, dB either way). Sounds with
+## variants (<name>-2.wav ...) get the wider spread; game-wide sounds none.
 const SOUNDS := {
-	"ball_floor": {"db": 0.0, "max": 2}, "ball_ramp": {"db": 0.0, "max": 2}, "ball_glass": {"db": 0.0, "max": 2},
-	"rim": {"db": 0.0, "max": 2}, "swish": {"db": -1.0, "max": 1}, "catch": {"db": -3.0, "max": 2},
-	"pickup": {"db": -4.0, "max": 2},
-	"skrrt": {"db": -3.0, "max": 3}, "dash": {"db": -2.0, "max": 2}, "boost": {"db": -3.0, "max": 2},
-	"jet": {"db": -2.0, "max": 2}, "truck": {"db": -1.0, "max": 2}, "spin": {"db": -2.0, "max": 2},
-	"launch": {"db": -2.0, "max": 2}, "land": {"db": -3.0, "max": 3}, "jump": {"db": -6.0, "max": 3},
-	"step": {"db": -10.0, "max": 4}, "reassemble": {"db": -5.0, "max": 3},
-	"bump": {"db": -2.0, "max": 3}, "swipe": {"db": -3.0, "max": 3}, "tackle": {"db": 0.0, "max": 3},
-	"blowup": {"db": 0.0, "max": 3}, "slam": {"db": 0.0, "max": 2}, "shockwave": {"db": -1.0, "max": 2},
-	"throw": {"db": -3.0, "max": 2}, "shot": {"db": -2.0, "max": 2}, "charge": {"db": -6.0, "max": 6},
-	"fake": {"db": -3.0, "max": 2}, "call": {"db": -4.0, "max": 2},
+	"ball_floor": {"db": 0.0, "max": 2, "pv": 0.05, "dv": 1.5}, "ball_ramp": {"db": 0.0, "max": 2, "pv": 0.05, "dv": 1.5},
+	"ball_glass": {"db": 0.0, "max": 2, "pv": 0.04, "dv": 1.5}, "rim": {"db": 0.0, "max": 2, "pv": 0.03, "dv": 1.0},
+	"swish": {"db": -1.0, "max": 1}, "catch": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.5},
+	"pickup": {"db": -4.0, "max": 2, "pv": 0.05, "dv": 1.5},
+	"skrrt": {"db": -4.0, "max": 2, "pv": 0.06, "dv": 2.0}, "dash": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"boost": {"db": -3.0, "max": 2, "pv": 0.03, "dv": 1.0}, "jet": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"truck": {"db": -1.0, "max": 2, "pv": 0.03, "dv": 1.0}, "spin": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"launch": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0}, "land": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.5},
+	"jump": {"db": -7.0, "max": 2, "pv": 0.06, "dv": 1.5}, "step": {"db": -15.0, "max": 2, "pv": 0.08, "dv": 2.0},
+	"reassemble": {"db": -5.0, "max": 3, "pv": 0.04, "dv": 1.0},
+	"bump": {"db": -2.0, "max": 3, "pv": 0.05, "dv": 1.5}, "swipe": {"db": -3.0, "max": 3, "pv": 0.05, "dv": 1.5},
+	"tackle": {"db": 0.0, "max": 3, "pv": 0.04, "dv": 1.0}, "blowup": {"db": 0.0, "max": 3, "pv": 0.04, "dv": 1.0},
+	"slam": {"db": 0.0, "max": 2, "pv": 0.03, "dv": 0.5}, "shockwave": {"db": -1.0, "max": 2, "pv": 0.03, "dv": 0.5},
+	"throw": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.5}, "shot": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"charge": {"db": -6.0, "max": 6}, "fake": {"db": -3.0, "max": 2}, "call": {"db": -4.0, "max": 2, "pv": 0.03},
 	"whistle": {"db": -3.0, "max": 1}, "goal": {"db": -2.0, "max": 1}, "dunk": {"db": -1.0, "max": 1},
 	"buzzer": {"db": -2.0, "max": 1}, "banner": {"db": -5.0, "max": 1},
 	"ui_move": {"db": -4.0, "max": 2}, "ui_accept": {"db": -3.0, "max": 2}, "ui_back": {"db": -3.0, "max": 2},
 }
+## Game-wide sounds: on the SFX bus, never ducked (everything else plays on World, which a score ducks).
+const GLOBAL := ["swish", "goal", "dunk", "whistle", "buzzer", "banner", "ui_move", "ui_accept", "ui_back"]
+const VARIANTS := 3            # <name>.wav, <name>-2.wav, <name>-3.wav
 
 ## What plays when: sim event type -> the sounds it can start (event()); "@..." are read off the sim each tick
 ## (tick()) or come from the menus (ui()). tools/sound_check.gd checks every sound here has a file, every file is
@@ -72,16 +86,29 @@ const NEAR := 7.0              # metres: full volume this close to the listener
 const FAR := 48.0              # and FAR_DB down from here on
 const FAR_DB := 18.0
 const MUSIC_DB := {"menu": -5.0, "lobby": -5.0, "match": -9.0, "pause": -13.0, "over": -6.0}
+const DUCK_DB := -9.0          # a score: the World bus dips this far ...
+const DUCK_SECS := 1.6         # ... for this long, then comes back up
+const DUCK_IN := 90.0          # dB a second down
+const DUCK_OUT := 14.0         # and back up
 
-# skids: a hard cut at speed. Over the last SKID_WIN ticks the run swung by at least SKID_ANGLE while going at least
-# SKID_FAST before and still moving after; or a stop from a sprint. At most one per robot every SKID_GAP seconds.
+# skids: a truly sharp cut at speed. Over the last SKID_WIN ticks the run swung by at least SKID_ANGLE while going at
+# least SKID_FAST before and still moving after; or a stop from a full sprint. At most one per robot every SKID_GAP
+# seconds, one from anyone every SKID_ALL seconds, and only within SKID_NEAR dB of a listener (about 26 m).
 const SKID_WIN := 12
-const SKID_ANGLE := 0.96       # 55 degrees
-const SKID_FAST := 6.5
-const SKID_GAP := 0.7
+const SKID_ANGLE := 1.3        # 75 degrees
+const SKID_FAST := 8.0
+const SKID_GAP := 1.6
+const SKID_ALL := 0.4
+const SKID_NEAR := -8.0
 const BOUNCE_DV := 2.5         # m/s the ball's velocity jumps by (beyond gravity) in a tick: it hit something
-const CADENCE := {"crusher": 2.4, "dasher": 2.8, "hopper": 3.2}   # footsteps a second at a jog, + 0.08 per m/s
-const STEP_NEAR := -4.0        # footsteps only from robots this close to a listener (dB down: about 16 m)
+# landings: only after a real drop: falling faster than the robot's own plain jump lands (DROP_JUMP times its take-off
+# speed, and at least DROP_V m/s), or off the ground at least DROP_AIR s
+const DROP_V := 10.5
+const DROP_JUMP := 1.2
+const DROP_AIR := 1.1
+# footsteps: only your own robot's (each person's), only while it sprints, one per stride
+const CADENCE := {"crusher": 1.5, "dasher": 1.7, "hopper": 1.9}   # strides a second, + 0.05 per m/s
+const STEP_SPRINT := 7.5       # m/s: faster than this (and sprinting) to be heard
 const PITCH := {"crusher": 0.82, "dasher": 1.0, "hopper": 1.18}
 
 static var current: Node = null    # the one playing (Menus calls Audio.ui through it)
@@ -91,7 +118,8 @@ var game: Node                     # scripts/game.gd
 var plays := {}                    # name -> how many times it started (tools/sound_check.gd counts these)
 var loaded := {}                   # name -> how it loaded: "import", "file" or "missing"
 var music: AudioStreamPlayer
-var _streams := {}                 # name -> AudioStream (null: missing)
+var _streams := {}                 # name -> Array of AudioStream, its variants (empty: missing)
+var _last_var := {}                # name -> the variant it played last (the next one is another)
 var _voices: Array[AudioStreamPlayer] = []
 var _voice_name: Array[String] = []
 var _voice_t: Array[float] = []    # when each voice started (to steal the oldest)
@@ -107,8 +135,12 @@ var _hist := []                    # athlete id -> Array of flat velocities, the
 var _skid_t := []                  # athlete id -> _sim_t of its last skid
 var _was_ground := []
 var _air := []                     # athlete id -> seconds off the ground
+var _fall := []                    # athlete id -> the fastest it fell (m/s) this time off the ground
+var _skid_all := -10.0             # _sim_t of anyone's last skid
+var _duck_until := -1.0            # _clock until which the World bus stays ducked
 var _was_state := []
 var _stride := []                  # athlete id -> how far into the current step (0..1)
+var _own := {}                    # athlete id -> true: a person's own robot (its footsteps are heard)
 var _jumped := {}                  # athlete id -> true: a jump event this tick (so leaving the ground isn't a launch)
 var _ball_v := Vector3.ZERO
 var _ball_p := Vector3.ZERO
@@ -121,8 +153,18 @@ func _ready() -> void:
 	_silent = DisplayServer.get_name() == "headless" and not headless_play
 	_make_buses()
 	for n in SOUNDS:
-		_streams[n] = _load(SFX_DIR + n + ".wav", n)
-	var hum := _streams.get("charge") as AudioStreamWAV
+		var set: Array[AudioStream] = []
+		var s := _load(SFX_DIR + n + ".wav", n)
+		if s != null:
+			set.append(s)
+			for v in range(2, VARIANTS + 1):
+				var sv := _load(SFX_DIR + "%s-%d.wav" % [n, v], "%s-%d" % [n, v])
+				if sv == null:
+					loaded.erase("%s-%d" % [n, v])
+					break
+				set.append(sv)
+		_streams[n] = set
+	var hum := _first("charge") as AudioStreamWAV
 	if hum != null:
 		hum.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		hum.loop_begin = 0
@@ -158,6 +200,20 @@ func _exit_tree() -> void:
 			(p as AudioStreamPlayer).stop()
 			(p as AudioStreamPlayer).stream = null
 	_streams.clear()
+	var wi := AudioServer.get_bus_index("World")
+	if wi >= 0:
+		AudioServer.set_bus_volume_db(wi, 0.0)
+
+
+## A sound's first (main) take, or null.
+func _first(name: String) -> AudioStream:
+	var set: Array = _streams.get(name, [])
+	return null if set.is_empty() else set[0]
+
+
+## How many variants a sound has loaded (0: missing).
+func variants(name: String) -> int:
+	return (_streams.get(name, []) as Array).size()
 
 
 ## The imported resource if Godot has imported the file, else the raw file read directly; null if there's none.
@@ -177,14 +233,41 @@ func _load(path: String, key: String) -> AudioStream:
 	return s
 
 
-## Master, Music and SFX (default_bus_layout.tres has them; this covers a missing layout).
+## Master, Music, SFX and World, and their effects (default_bus_layout.tres has them all; this covers a missing
+## layout): a gentle limiter on Master, a small arena reverb on SFX.
 static func _make_buses() -> void:
-	for bus in ["Music", "SFX"]:
-		if AudioServer.get_bus_index(bus) < 0:
+	for pair in [["Music", &"Master"], ["SFX", &"Master"], ["World", &"SFX"]]:
+		if AudioServer.get_bus_index(pair[0]) < 0:
 			AudioServer.add_bus()
 			var i := AudioServer.bus_count - 1
-			AudioServer.set_bus_name(i, bus)
-			AudioServer.set_bus_send(i, &"Master")
+			AudioServer.set_bus_name(i, pair[0])
+			AudioServer.set_bus_send(i, pair[1])
+	if _effect(0, "AudioEffectHardLimiter") == null:
+		var lim := AudioEffectHardLimiter.new()
+		lim.ceiling_db = -0.5
+		lim.release = 0.12
+		AudioServer.add_bus_effect(0, lim)
+	var si := AudioServer.get_bus_index("SFX")
+	if _effect(si, "AudioEffectReverb") == null:
+		var rv := AudioEffectReverb.new()
+		rv.room_size = 0.45
+		rv.damping = 0.6
+		rv.spread = 0.6
+		rv.hipass = 0.3
+		rv.predelay_msec = 28.0
+		rv.predelay_feedback = 0.2
+		rv.dry = 1.0
+		rv.wet = 0.1
+		AudioServer.add_bus_effect(si, rv)
+
+
+## The bus's first effect of that class, or null.
+static func _effect(bus: int, cls: String) -> AudioEffect:
+	for j in AudioServer.get_bus_effect_count(bus):
+		var e := AudioServer.get_bus_effect(bus, j)
+		if e != null and e.is_class(cls):
+			return e
+	return null
 
 
 ## The volume settings (0..1) onto the buses. Called by Game.apply_settings.
@@ -204,10 +287,18 @@ static func ui(kind: String) -> void:
 
 
 ## Starts a sound: db on top of its mix, pitch, and whether it's game-wide (else the caller already attenuated it).
+## Picks one of its variants (not the one it played last) and spreads the pitch and volume a little (SOUNDS pv, dv).
 func play(name: String, db: float = 0.0, pitch: float = 1.0, _global: bool = true) -> void:
-	var s: AudioStream = _streams.get(name)
-	if s == null:
+	var set: Array = _streams.get(name, [])
+	if set.is_empty():
 		return
+	var vi := 0
+	if set.size() > 1:
+		vi = randi() % set.size()
+		if vi == int(_last_var.get(name, -1)):
+			vi = (vi + 1 + randi() % (set.size() - 1)) % set.size()
+	_last_var[name] = vi
+	var s: AudioStream = set[vi]
 	var spec: Dictionary = SOUNDS[name]
 	if name == "ui_move":
 		for i in VOICES:   # a button press moves the focus too: that move is part of the press's click
@@ -235,8 +326,11 @@ func play(name: String, db: float = 0.0, pitch: float = 1.0, _global: bool = tru
 	var p := _voices[slot]
 	p.stop()
 	p.stream = s
-	p.volume_db = float(spec.db) + db
-	p.pitch_scale = clampf(pitch, 0.5, 2.0)
+	p.bus = &"SFX" if name in GLOBAL else &"World"
+	var dv := float(spec.get("dv", 0.0))
+	var pv := float(spec.get("pv", 0.0))
+	p.volume_db = float(spec.db) + db + randf_range(-dv, dv)
+	p.pitch_scale = clampf(pitch * (1.0 + randf_range(-pv, pv)), 0.5, 2.0)
 	if not _silent:
 		p.play()
 	_voice_name[slot] = name
@@ -279,12 +373,27 @@ func _process(dt: float) -> void:
 		play(it[1])
 	if _tick_at >= 0.0 and _clock - _tick_at > 0.15:
 		_stop_hums()   # paused, or the match is over or gone
+	var wi := AudioServer.get_bus_index("World")
+	if wi >= 0:
+		var to := DUCK_DB if _clock < _duck_until else 0.0
+		var now := AudioServer.get_bus_volume_db(wi)
+		AudioServer.set_bus_volume_db(wi, move_toward(now, to, (DUCK_IN if to < now else DUCK_OUT) * dt))
 	if game != null and music != null:
 		var mode := "menu"
 		var i := int(game.mode)
 		if i >= 0 and i < PlayLog.MODES.size():
 			mode = PlayLog.MODES[i]
 		music.volume_db = move_toward(music.volume_db, float(MUSIC_DB.get(mode, -6.0)), 12.0 * dt)
+
+
+## Dips the World bus (robots, ball) for DUCK_SECS: a score's horn and crowd get the room.
+func duck() -> void:
+	_duck_until = _clock + DUCK_SECS
+
+
+## Whether a duck is on right now.
+func ducking() -> bool:
+	return _clock < _duck_until
 
 
 func _after(secs: float, name: String) -> void:
@@ -311,6 +420,7 @@ func event(e: Dictionary) -> void:
 		"tipoff_drop":
 			play("whistle")
 		"goal":
+			duck()
 			play("swish")
 			play("dunk" if e.get("kind", "") == "dunk" else "goal")
 		"over":
@@ -394,6 +504,9 @@ func tick(dt: float) -> void:
 	_sim_t += dt
 	if m != _m:
 		_new_match(m)
+	_own.clear()
+	for p in game.players:
+		_own[int(p.id)] = true
 	for a in m.athletes:
 		_robot(a, dt)
 	_jumped.clear()
@@ -408,6 +521,7 @@ func _new_match(m: Match) -> void:
 	_skid_t = []
 	_was_ground = []
 	_air = []
+	_fall = []
 	_was_state = []
 	_stride = []
 	for i in n:
@@ -415,6 +529,7 @@ func _new_match(m: Match) -> void:
 		_skid_t.append(_sim_t - 10.0)
 		_was_ground.append(true)
 		_air.append(0.0)
+		_fall.append(0.0)
 		_was_state.append(Athlete.State.RUN)
 		_stride.append(0.0)
 	_ball_free = false
@@ -431,17 +546,18 @@ func _robot(a: Athlete, dt: float) -> void:
 		hist.append(flat)
 		if hist.size() > SKID_WIN:
 			hist.pop_front()
-		if hist.size() == SKID_WIN and _sim_t - float(_skid_t[i]) > SKID_GAP:
+		if hist.size() == SKID_WIN and _sim_t - float(_skid_t[i]) > SKID_GAP and _sim_t - _skid_all > SKID_ALL:
 			var old: Vector3 = hist[0]
 			var top := 0.0
 			for v in hist:
 				top = maxf(top, (v as Vector3).length())
 			var cut := old.length() >= SKID_FAST and flat.length() > 2.5 and old.angle_to(flat) >= SKID_ANGLE
-			var stop := old.length() >= SKID_FAST + 2.0 and flat.length() < 2.0
-			if cut or stop:
+			var stop := old.length() >= SKID_FAST + 2.0 and flat.length() < 1.5
+			if (cut or stop) and distance_db(a.pos) > SKID_NEAR:
 				_skid_t[i] = _sim_t
-				var f := clampf((top - SKID_FAST) / 7.0, 0.0, 1.0)
-				play_at("skrrt", a.pos, lerpf(-5.0, 0.0, f), _pitch(a) * randf_range(0.95, 1.05))
+				_skid_all = _sim_t
+				var f := clampf((top - SKID_FAST) / 5.0, 0.0, 1.0)
+				play_at("skrrt", a.pos, lerpf(-5.0, 0.0, f), _pitch(a))
 				hist.clear()
 	else:
 		hist.clear()
@@ -451,24 +567,29 @@ func _robot(a: Athlete, dt: float) -> void:
 		play_at("launch", a.pos, 0.0, _pitch(a))
 	if not a.grounded:
 		_air[i] = float(_air[i]) + dt
+		_fall[i] = maxf(float(_fall[i]), -a.vel.y)
 	elif not _was_ground[i]:
-		if float(_air[i]) > 0.3 and not a.is_down():
-			play_at("land", a.pos, lerpf(-6.0, 0.0, clampf(float(_air[i]) / 1.2, 0.0, 1.0)), _pitch(a))
+		var fall := float(_fall[i])
+		var drop := maxf(DROP_V, Athlete.JUMP_V * a.jump_mult * DROP_JUMP)
+		if (fall >= drop or float(_air[i]) >= DROP_AIR) and not a.is_down():
+			play_at("land", a.pos, lerpf(-5.0, 0.0, clampf((fall - drop) / 6.0, 0.0, 1.0)), _pitch(a))
 		_air[i] = 0.0
+		_fall[i] = 0.0
 		_stride[i] = 0.0
 	_was_ground[i] = a.grounded
 	# flying back together after being blown apart
 	if a.state == Athlete.State.GETUP and _was_state[i] != Athlete.State.GETUP:
 		play_at("reassemble", a.pos, 0.0, randf_range(0.95, 1.05))
 	_was_state[i] = a.state
-	# footsteps: quiet, a few a second, and only near a listener
-	if a.grounded and (a.state == Athlete.State.RUN or a.state == Athlete.State.TRUCK) and flat.length() > 2.0:
-		_stride[i] = float(_stride[i]) + (float(CADENCE.get(a.role, 2.8)) + 0.08 * flat.length()) * dt
+	# footsteps: only a person's own robot, only while it sprints, one per stride, quiet
+	if _own.has(i) and a.grounded and (a.state == Athlete.State.RUN or a.state == Athlete.State.TRUCK) \
+			and a.intent.sprint and flat.length() > STEP_SPRINT:
+		_stride[i] = float(_stride[i]) + (float(CADENCE.get(a.role, 1.7)) + 0.05 * flat.length()) * dt
 		if float(_stride[i]) >= 1.0:
 			_stride[i] = 0.0
-			var d := distance_db(a.pos)
-			if d > STEP_NEAR:
-				play("step", d - (0.0 if a.role == "crusher" else 3.0), _pitch(a) * randf_range(0.9, 1.1), false)
+			play("step", 0.0 if a.role == "crusher" else -2.0, _pitch(a), false)
+	else:
+		_stride[i] = 0.6   # the first stride of a sprint comes quickly
 
 
 func _ball(m: Match, dt: float) -> void:
@@ -497,7 +618,7 @@ func _ball(m: Match, dt: float) -> void:
 
 ## A person's throw being held: a hum that rises with the power meter and falls back with it.
 func _charge(m: Match) -> void:
-	var s: AudioStream = _streams.get("charge")
+	var s: AudioStream = _first("charge")
 	for p in game.players:
 		var a: Athlete = m.athletes[int(p.id)]
 		var on := s != null and a.has_ball and a.charge >= 0.0 and m.aiming(a)
@@ -509,7 +630,7 @@ func _charge(m: Match) -> void:
 			continue
 		if h == null:
 			h = AudioStreamPlayer.new()
-			h.bus = &"SFX"
+			h.bus = &"World"
 			h.stream = s
 			add_child(h)
 			_hums[a.id] = h
