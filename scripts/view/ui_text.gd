@@ -12,21 +12,21 @@ const ROBOTS := {
 		"line": "Slow and hard to knock down; hits everyone near him.",
 		"good": ["Hits hardest", "Hard to knock down", "Slow to start and stop"],
 		"ability": "SLAM", "ability_text": "Ground pound: blows apart robots close by.",
-		"melee": "Tackle that hits everyone near him.", "melee_ball": "Juke.",
+		"melee": "Tackle everyone round him.", "melee_ball": "Truck.",
 	},
 	"dasher": {
 		"name": "DASHER", "weight": "Medium",
 		"line": "The strongest arm; shoots from far out.",
 		"good": ["Longest throw", "Shoots from 27 m", "All-rounder"],
 		"ability": "BOOST", "ability_text": "A burst of rocket speed.",
-		"melee": "Tackle.", "melee_ball": "Juke.",
+		"melee": "Shoulder: knocks the ball loose.", "melee_ball": "Dash.",
 	},
 	"hopper": {
 		"name": "HOPPER", "weight": "Light",
 		"line": "Fastest, jumps highest; easy to knock down.",
 		"good": ["Fastest", "Sprints longest, jumps highest", "Easy to knock down"],
 		"ability": "JET", "ability_text": "Thrust in mid-air, once per jump.",
-		"melee": "Tackle.", "melee_ball": "Juke.",
+		"melee": "Steal the ball.", "melee_ball": "Spin to the other hand.",
 	},
 }
 const ROLE_ORDER := ["crusher", "dasher", "hopper"]
@@ -44,11 +44,11 @@ const CONTROLS := [
 		["Throw", "Q", "RT", "Hold for power, let go."],
 		["Pass", "", "", "aim at a teammate"],
 		["Shot", "", "", "aim at the hole: 2"],
-		["Dunk", "", "", "in the air over the hole: 3"],
+		["Dunk", "", "", "in the air by the hole: 3"],
 		["Call", "", "", "throw without the ball"],
 	]},
 	{"title": "MELEE", "rows": [
-		["Melee", "E", "X|RB", "Sprint into their side to hit hard."],
+		["Melee", "E", "X|RB", "Your robot's own move."],
 	]},
 	{"title": "ABILITY", "rows": [
 		["Ability", "F", "LB|Y", "Your robot's special move."],
@@ -90,9 +90,9 @@ const HOW_TO := [
 		"A run-up throws further. A jump adds lift.",
 	]],
 	["Hit", [
-		"Sprint into someone's side to blow them apart.",
-		"Slow or glancing hits only bump them.",
-		"A ball dropping into the hole can't be touched.",
+		"Heavy: sprint a tackle into their side to blow them apart.",
+		"Medium and light: come at the ball's side, aim at the ball.",
+		"The ball rides on the side you run toward: shield it.",
 	]],
 	["Team", [
 		"Carrying slows you down: pass to move the ball fast.",

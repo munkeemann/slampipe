@@ -3,7 +3,11 @@ extends RefCounted
 ## One 3v3 game: the rules on top of Athlete and Ball. Pure logic, no nodes, so bots can play it headless.
 ##
 ## Orange (team 0) attacks the +z hole, teal (team 1) the -z hole. A throw that drops into the hole is worth 2,
-## a dunk 3. Tackles that land hard blow the robot apart for a second (it reassembles) and knock the ball loose.
+## a dunk 3. The melee button is a class's move: without the ball the heavy's area tackle (lands hard: the robot blows
+## apart for a second and the ball comes loose), the medium's shoulder (a hard bump that knocks the ball loose when it
+## lands on the ball's side, aimed at it) and the light's swipe (steals a ball in reach on the near side); with the
+## ball the heavy's truck, the medium's dash and the light's spin (Athlete). A carrier's ball sits in one hand: the
+## hand on the side of the court it runs toward, after a second (_hands).
 ## Read what happened from `events` (Game drains it each frame; tools drain it each tick).
 
 enum Phase { KICKOFF, PLAY, GOAL, OVER }
@@ -27,6 +31,23 @@ const SLAM_HARD_R := 1.6       # and blows apart those this close
 const SLAM_IMPACT := 9.0
 const DUNK_TIME := 0.42
 const PRESSURE_R := 2.5
+# Melee: the medium's shoulder and the light's swipe go for the ball. Either gets it only when the ball is on the side
+# of the carrier that faces them and the move is aimed within MELEE_CONE of the line to it (ball_exposed).
+const MELEE_CONE := 35.0       # degrees
+const SWIPE_REACH := 1.2       # a swipe takes the ball if it's this close to the light's chest
+const SWIPE_BODY := 0.3        # a swipe that gets this close to the carrier (on top of both radii) without the ball whiffs
+const STRIP_SPEED := 6.0       # a stripped ball flies off along the shoulder's lunge this fast (and up STRIP_UP)
+const STRIP_UP := 3.5
+const BUMP_IMPACT := 8.0       # a shoulder's bump shoves at least this hard
+const BUMP_STAGGER := 0.6
+const TRUCK_REACH := 0.3       # the truck runs into defenders this close in front of him (on top of both radii)
+# The ball hand: a carrier moving toward one side of the court (as seen looking at the hole it attacks) wants the ball
+# in that hand; once it has wanted the other hand for HAND_SWITCH s in a row, the ball crosses over.
+const STRIP_GRAB := 0.3         # s: a stripped ball gets away from the shoulder first (a loose ball, not a steal)
+const LOST_CD := 0.8            # s: after losing the ball to a steal or a strip, no melee (no snatching it straight back)
+const HAND_SWITCH := 1.0
+const HAND_STRAIGHT := 15.0    # degrees: running this close to straight at or away from the hole wants neither hand
+const HAND_MOVING := 1.0       # m/s: slower than this wants neither
 const CATCH_GRACE := 0.18       # a fresh throw can't be picked off by the other team this soon (a defender standing
 							   # beside the thrower doesn't get it for free; one out in front still does)
 # People have one throw (shoot) and no help: no snapping to teammates, no leading, no forgiveness, no random spread.
@@ -118,6 +139,7 @@ func kickoff() -> void:
 				o.has_ball = false
 			ball.holder = restarter
 			restarter.has_ball = true
+			_new_hand(restarter)
 			ball.pos = restarter.hand()
 			ball.prev_pos = ball.pos
 	phase = Phase.KICKOFF
@@ -172,6 +194,7 @@ func step(dt: float) -> void:
 			a.tick(dt)
 			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(Arena.hole_dist(a.pos) - Arena.DECK_R) < 0.05:
 				_count("lip_launches")
+	_hands(dt)
 	_contacts()
 	_ball_step(dt)
 
@@ -216,17 +239,7 @@ func _actions(dt: float) -> void:
 			_event({"type": "jump", "who": a.id})
 		if it.ability and a.ability_cd <= 0.0:
 			use_ability(a)
-		if it.tackle and a.tackle_cd <= 0.0:
-			var dir := _aim_dir(a)
-			if a.has_ball:
-				dir = _move_dir(a)
-				a.start_juke(dir)
-				_count("jukes")
-				_event({"type": "juke", "who": a.id})
-			else:
-				a.start_tackle(dir)
-				_count("tackles")
-				_event({"type": "tackle", "who": a.id})
+		if it.tackle and a.tackle_cd <= 0.0 and (_offence(a) if a.has_ball else _defence(a)):
 			continue
 		if not a.has_ball or not ball_live:
 			a.charge = -1.0
@@ -359,7 +372,7 @@ static func _ray_capsule(o: Vector3, d: Vector3, p0: Vector3, p1: Vector3, r: fl
 	return maxf(s - sqrt(r * r - dist * dist), 0.0)
 
 
-## Flat direction for a move-type action (juke, boost, jet): the stick if it's pushed, else where the person is
+## Flat direction for a move-type action (spin, dash, truck, boost, jet): the stick if it's pushed, else where the person is
 ## aiming, else the way the robot faces.
 func _move_dir(a: Athlete) -> Vector3:
 	var d := Vector3(a.intent.move.x, 0, a.intent.move.z)
@@ -386,6 +399,120 @@ func _aim(a: Athlete, move: Vector3) -> Vector3:
 	if d.length_squared() < 0.04:
 		d = Vector3(a.facing.x, 0, a.facing.z)
 	return d.normalized()
+
+
+# --- melee: the tackle button ---
+
+## Without the ball: the class's defensive move, where the person aims (bots: the way they push). The heavy's area
+## tackle and the medium's shoulder are the same lunge (state TACKLE); the light's is a swipe at the ball.
+func _defence(a: Athlete) -> bool:
+	var dir := _aim_dir(a)
+	if a.defence == "swipe":
+		a.start_swipe(dir)
+		_count("swipes")
+	else:
+		a.start_tackle(dir)
+		if a.defence == "shoulder":
+			_count("shoulders")
+	_count("tackles")
+	_event({"type": "tackle", "who": a.id, "move": a.defence, "dir": dir})
+	return true
+
+
+## With the ball: the class's offensive move, along the stick (else the aim, else facing). The truck needs the ground.
+func _offence(a: Athlete) -> bool:
+	var dir := _move_dir(a)
+	match a.offence:
+		"spin":
+			a.start_spin(dir)
+			_switch_hand(a, "spin")
+			_count("spins")
+			_event({"type": "spin", "who": a.id, "dir": a.move_goal, "side": _side_name(a.ball_side)})
+		"dash":
+			a.start_dash(dir)
+			_count("dashes")
+			_event({"type": "dash", "who": a.id, "dir": dir})
+		"truck":
+			if not a.grounded:
+				return false
+			a.start_truck(dir)
+			_count("trucks")
+			_event({"type": "truck", "who": a.id, "dir": dir})
+		_:
+			return false
+	return true
+
+
+## Where b's ball is now: in its hand (or winding up), or overhead in a dunk.
+func held_ball(b: Athlete) -> Vector3:
+	return dunk_hand(b) if b.state == Athlete.State.DUNK else b.ball_point()
+
+
+## Whether a move by a going `aim` gets at b's ball: the ball is on the side of b that faces a, and the move is aimed
+## within MELEE_CONE of the line from a to the ball (all flat).
+func ball_exposed(a: Athlete, b: Athlete, aim: Vector3) -> bool:
+	var bp := held_ball(b)
+	var off := Vector3(bp.x - b.pos.x, 0, bp.z - b.pos.z)
+	var to_a := Vector3(a.pos.x - b.pos.x, 0, a.pos.z - b.pos.z)
+	if off.dot(to_a) <= 0.0:
+		return false
+	var line := Vector3(bp.x - a.pos.x, 0, bp.z - a.pos.z)
+	var flat := Vector3(aim.x, 0, aim.z)
+	if line.length() < 0.05 or flat.length_squared() < 1e-6:
+		return true
+	return rad_to_deg(flat.angle_to(line)) <= MELEE_CONE
+
+
+# --- the ball hand ---
+
+static func _side_name(s: float) -> String:
+	return "right" if s > 0.0 else "left"
+
+
+## The hand a's run asks for: +1 right, -1 left, 0 neither (standing, or running within HAND_STRAIGHT of straight at
+## or away from the hole it attacks). Judged as seen looking at that hole: right = attack direction x up.
+static func wanted_hand(a: Athlete) -> float:
+	var v := Vector3(a.vel.x, 0, a.vel.z)
+	if v.length() < HAND_MOVING:
+		return 0.0
+	var right := Vector3(0, 0, attack_side(a.team)).cross(Vector3.UP)
+	var lat := v.normalized().dot(right)
+	if absf(lat) < sin(deg_to_rad(HAND_STRAIGHT)):
+		return 0.0
+	return signf(lat)
+
+
+## A carrier's ball moves to the hand its run asks for once it has asked for HAND_SWITCH s in a row (not while
+## winding up a throw, dunking or down).
+func _hands(dt: float) -> void:
+	for a in athletes:
+		if not a.has_ball or a.charge >= 0.0 or a.is_down() or a.state == Athlete.State.DUNK:
+			a.hand_t = 0.0
+			continue
+		var want := wanted_hand(a)
+		if want == 0.0 or want == a.ball_side:
+			a.hand_t = 0.0
+			continue
+		a.hand_t += dt
+		if a.hand_t >= HAND_SWITCH - 0.0001:
+			_switch_hand(a, "run")
+
+
+## The ball crosses over to the other hand (a "hand" event: log only).
+func _switch_hand(a: Athlete, why: String) -> void:
+	a.ball_side = -a.ball_side
+	a.swap_t = Athlete.SWAP_TIME
+	a.hand_t = 0.0
+	_count("hand_switches")
+	_event({"type": "hand", "who": a.id, "side": _side_name(a.ball_side), "why": why})
+
+
+## A new ball (catch, pickup, steal, restart) starts in the hand on the side a runs toward, else the right.
+func _new_hand(a: Athlete) -> void:
+	var want := wanted_hand(a)
+	a.ball_side = want if want != 0.0 else 1.0
+	a.hand_t = 0.0
+	a.swap_t = 0.0
 
 
 # --- passing, throwing, dunking ---
@@ -426,10 +553,10 @@ func open_space(t: Athlete) -> float:
 
 func pass_ball(a: Athlete) -> void:
 	if aiming(a):
-		_throw_person(a, a.hand())
+		_throw_person(a, a.throw_point())
 		return
 	var r := pick_receiver(a)
-	var from := a.hand()
+	var from := a.throw_point()
 	var w := inherited(a)
 	var target: Vector3
 	if r == null:
@@ -672,7 +799,7 @@ func pressured(a: Athlete) -> bool:
 ## How spread a throw from here would be (metres, one standard deviation at the ring), for the HUD and bots.
 func shot_spread(a: Athlete, quality: float) -> float:
 	var c := Arena.hole_center(attack_side(a.team))
-	var from := a.hand()
+	var from := a.throw_point()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
 	var sigma := (0.2 + 0.035 * hd) * (1.9 - 1.3 * quality)
 	if pressured(a):
@@ -685,7 +812,7 @@ func shot_spread(a: Athlete, quality: float) -> float:
 func shoot(a: Athlete) -> void:
 	var side := attack_side(a.team)
 	var c := Arena.hole_center(side)
-	var from := a.hand()
+	var from := a.throw_point()
 	var q := shot_quality(a.charge)
 	var sigma := shot_spread(a, q) * shot_error_scale
 	var tgt := c + Vector3(rng.randfn(0.0, sigma), 0.0, rng.randfn(0.0, sigma))
@@ -890,9 +1017,6 @@ func _contacts() -> void:
 			elif d.length() > a.radius() + b.radius() + TACKLE_REACH:
 				continue
 			if not b.can_be_hit():
-				if b.state == Athlete.State.JUKE and not b.intent.jump:
-					_count("juked")
-					_event({"type": "juked", "who": b.id, "by": a.id})
 				continue
 			hits.append([a, b, d.normalized() if d.length() > 0.01 else a.facing])
 			if not a.aoe_tackle:
@@ -951,6 +1075,12 @@ func _contacts() -> void:
 	for id in by:
 		var a := athletes[id]
 		var group: Array = by[id]
+		if a.defence == "shoulder" and not a.aoe_tackle:
+			var stripped := false
+			for h in group:
+				stripped = _shoulder(a, h[1], h[2], impact[_pair(a, h[1])]) or stripped
+			a.after_bump(stripped)
+			continue
 		if a.aoe_tackle:
 			_count("shockwaves")
 			_event({"type": "shockwave", "who": a.id, "pos": Arena.ground_point(a.pos.x, a.pos.z),
@@ -963,6 +1093,8 @@ func _contacts() -> void:
 				dir = fd.normalized() if fd.length() > 0.01 else dir
 			any_hard = _land(a, h[1], dir, impact[_pair(a, h[1])], a.aoe_tackle) or any_hard
 		a.after_hit(any_hard)
+	_swipes()
+	_trucks()
 	# Bodies push each other apart (lying bodies and dunkers don't).
 	for i in athletes.size():
 		var a := athletes[i]
@@ -1007,8 +1139,8 @@ static func _pair(a: Athlete, b: Athlete) -> int:
 	return a.id * 100 + b.id
 
 
-## The target's side of a hit: blown apart (and the ball loose) if hard enough, else bumped.
-func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool) -> bool:
+## The target's side of a hit: blown apart (and the ball loose) if hard enough, else bumped. extra goes into the event.
+func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra: Dictionary = {}) -> bool:
 	var hard := impact >= HARD_HIT
 	var had_ball := b.has_ball
 	var was_dunking := b.state == Athlete.State.DUNK
@@ -1034,15 +1166,124 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool) -> bo
 		b.charge = -1.0
 		_count("soft_hits")
 		_count("soft_by_" + a.role + ("_aoe" if aoe else ""))
-	_event({"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
+	var e := {"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
 			"stuffed": was_dunking and hard, "aoe": aoe, "speed": av.length(), "angle": angle,
 			"sprint": a.intent.sprint, "by_role": a.role, "on_role": b.role, "charge_lost": winding,
-			"from_angle": from_angle})
+			"from_angle": from_angle}
+	e.merge(extra)
+	_event(e)
 	return hard
 
 
+## A medium's shoulder landing on b: a hard bump (shoved, staggered, any wind-up broken), never blown apart. On a
+## carrier it knocks the ball loose along the lunge if it lands on the ball's side, aimed at the ball (ball_exposed;
+## never from a trucking heavy): a "strip", else a "bump". Returns whether it stripped.
+func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
+	var had := b.has_ball
+	var dunking := b.state == Athlete.State.DUNK
+	var winding := b.charge >= 0.0
+	var strip := had and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir)
+	var bp := held_ball(b) if had else b.center()
+	b.shove(dir, maxf(impact, BUMP_IMPACT))
+	b.stagger = maxf(b.stagger, BUMP_STAGGER)
+	b.charge = -1.0
+	if strip:
+		var kick := Vector3(a.tackle_dir.x, 0, a.tackle_dir.z).normalized() * STRIP_SPEED
+		_release(b, bp, kick + Vector3.UP * STRIP_UP + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)), "fumble")
+		b.grab_cd = 0.8
+		b.tackle_cd = maxf(b.tackle_cd, LOST_CD)
+		a.grab_cd = maxf(a.grab_cd, STRIP_GRAB)
+		_count("strips")
+		_count("fumbles")
+		if dunking:
+			_count("dunks_stuffed")
+	else:
+		_count("bumps")
+	var av := Vector3(a.vel.x, 0, a.vel.z)
+	_event({"type": "strip" if strip else "bump", "by": a.id, "on": b.id, "impact": impact, "move": "shoulder",
+			"ball": had, "dir": a.tackle_dir, "at": bp, "stuffed": strip and dunking, "charge_lost": winding,
+			"speed": av.length(), "by_role": a.role, "on_role": b.role})
+	return strip
+
+
+## Lights' swipes this tick: the ball in reach on the near side, the swipe aimed at it: a steal. Reaching the
+## carrier's body without that (the ball on the far side, or not aimed at), or running out: a whiff.
+func _swipes() -> void:
+	for a in athletes:
+		if a.whiffed:
+			a.whiffed = false
+			_count("whiffs")
+			_event({"type": "whiff", "who": a.id, "on": -1})
+		if a.state != Athlete.State.SWIPE:
+			continue
+		for b in athletes:
+			if b.team == a.team or not b.has_ball or b.is_down():
+				continue
+			var near := held_ball(b).distance_to(a.center()) <= SWIPE_REACH
+			if near and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir):
+				_steal(a, b)
+				break
+			if (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
+				a.state = Athlete.State.RUN
+				a.timer = 0.0
+				a.stagger = Athlete.SWIPE_MISS
+				a.vel *= 0.5
+				_count("whiffs")
+				_event({"type": "whiff", "who": a.id, "on": b.id})
+				break
+
+
+func _steal(a: Athlete, b: Athlete) -> void:
+	var dunking := b.state == Athlete.State.DUNK
+	b.has_ball = false
+	b.charge = -1.0
+	b.grab_cd = maxf(b.grab_cd, 0.8)
+	b.tackle_cd = maxf(b.tackle_cd, LOST_CD)
+	ball.holder = a
+	a.has_ball = true
+	a.charge = -1.0
+	a.state = Athlete.State.RUN
+	a.timer = 0.0
+	a.hit_someone = true
+	ball.kind = ""
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.at_hole = false
+	_new_hand(a)
+	_count("steals")
+	if dunking:
+		_count("dunks_stuffed")
+	_event({"type": "steal", "who": a.id, "on": b.id, "stuffed": dunking, "air": not b.grounded, "by_role": a.role,
+			"on_role": b.role})
+
+
+## Trucking heavies run into the defenders in front of them: each is bumped aside once a truck (shoved, or knocked
+## down if the hit is hard enough: the usual impact rules), and the heavy keeps the ball and most of his speed.
+func _trucks() -> void:
+	for a in athletes:
+		if a.state != Athlete.State.TRUCK:
+			continue
+		var fwd := a.move_dir
+		for b in athletes:
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or a.truck_hits.has(b.id):
+				continue
+			var d := b.center() - a.center()
+			var flat := Vector3(d.x, 0, d.z)
+			if d.length() > a.radius() + b.radius() + TRUCK_REACH or flat.length() < 0.01 \
+					or flat.normalized().dot(fwd) < 0.2:
+				continue
+			var n := flat.normalized()
+			var aside := n - fwd * n.dot(fwd)
+			if aside.length() < 0.15:
+				aside = fwd.cross(Vector3.UP) * (1.0 if b.id % 2 == 0 else -1.0)
+			a.truck_hits.append(b.id)
+			_count("truck_hits")
+			_land(a, b, (fwd * 0.6 + aside.normalized()).normalized(), hit_impact(a, b, n), false, {"truck": true})
+			a.move_speed *= Athlete.TRUCK_SLOW
+
+
 func _fumble(b: Athlete, dir: Vector3) -> void:
-	var from := b.hand()
+	var from := held_ball(b)
 	_release(b, from, dir * 5.0 + Vector3.UP * 6.0 + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2)), "fumble")
 	b.grab_cd = 0.8
 
@@ -1052,7 +1293,7 @@ func _fumble(b: Athlete, dir: Vector3) -> void:
 func _ball_step(dt: float) -> void:
 	if ball.holder != null:
 		var h := ball.holder
-		ball.pos = dunk_hand(h) if h.state == Athlete.State.DUNK else h.hand()
+		ball.pos = held_ball(h)
 		ball.vel = h.vel
 		return
 	var side := ball.fly(dt)
@@ -1109,6 +1350,7 @@ func _try_grab() -> void:
 	ball.holder = best
 	best.has_ball = true
 	best.charge = -1.0
+	_new_hand(best)
 	ball.kind = ""
 	ball.pass_target = null
 	ball.shot_team = -1
@@ -1141,6 +1383,7 @@ func give_ball(a: Athlete) -> void:
 	ball.holder = a
 	a.has_ball = true
 	a.charge = -1.0
+	_new_hand(a)
 	ball.pos = a.hand()
 	ball.prev_pos = ball.pos
 	ball.vel = Vector3.ZERO

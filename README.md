@@ -51,8 +51,8 @@ Tackles and abilities go where you look.
 | aim (turn camera)  | mouse                         | right stick                     |
 | throw (pass/shot)  | Q (hold for power; to the bottom: fake) | RT                    |
 | call for the ball  | Q without the ball            | RT without the ball             |
-| dunk               | Q in the air over the hole    | RT in the air over the hole     |
-| tackle (with the ball: juke) | E                   | X or RB                         |
+| dunk               | Q in the air by the hole      | RT in the air by the hole       |
+| melee (each robot's own move, below) | E           | X or RB                         |
 | ability            | F                             | LB or Y                         |
 | jump               | Space                         | A                               |
 | sprint             | Shift                         | LT or L3                        |
@@ -109,11 +109,11 @@ file: they always play with the defaults.
 
 ## Robots
 
-| Robot   | Class  | Speed (sprint) | Signature | Ability |
-|---------|--------|----------------|-----------|---------|
-| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 27 m standing, the heavy from 16 m, the light from 15 m (a run-up reaches further) | BOOST (7 s): 1.6 s of rocket speed |
-| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
+| Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
+|---------|--------|----------------|-----------|-------|---------------------|---------|
+| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 27 m standing, the heavy from 16 m, the light from 15 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight | BOOST (7 s): 1.6 s of rocket speed |
+| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, jumps highest, but easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 that puts the ball in the other hand at once and swings your run up to 70 degrees | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
@@ -170,15 +170,26 @@ lines record each setting and every throw's result, and `tools/session_report.py
 
 ## Rules worth knowing
 
-- How hard a tackle lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
+- How hard a tackle (the heavy's, or a trucking heavy running into you) lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
   a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
   counts: square into the side or head on is full force, a shallow angle or a chase from behind is little.
   Weight helps (crushers hit harder, hoppers go down easier) and anyone in the air is easier to flatten.
   - Hard enough: the target blows apart and the ball comes loose.
   - Not hard enough: a bump. Both robots are knocked aside and the target staggers and has to start any throw
     again, but stays on its feet with the ball.
-- Carrying, the tackle button jukes instead: a quick sidestep that tackles pass straight through.
-- A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker.
+- The melee button is each robot's own move: without the ball the heavy tackles, the medium lowers a shoulder and the
+  light swipes at the ball; with it the heavy trucks, the medium dashes and the light spins (the table above).
+- The ball rides in one hand, out to the side and a little in front. It goes to the hand on the side of the court
+  you're running toward (as you look at the hole you attack): angle right and after a second it crosses over to the
+  right hand; run straight at the hole or away from it, or stand, and it stays where it is. A catch or pickup lands
+  in the hand on the side you're moving to (the right if you're not). Winding up a throw brings it in to the throwing
+  spot in front of you, so every throw leaves from the same place. Keep your body between the ball and a defender.
+- The medium's shoulder and the light's swipe only get the ball from its side: the hit has to land on the half of the
+  carrier the ball is on, and be aimed at the ball (within 35 degrees). Anything else is a bump (the shoulder: shoved
+  and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
+  is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
+- A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
+  (the heavy's tackle) or by getting at the ball (the shoulder or swipe, from its side).
 - People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own
   way: their charge meter's green band is best, and distance, defenders within 2.5 m and throwing in the air all
   add spread. A person's meter has no green band: it only fills and empties.
@@ -248,6 +259,11 @@ over the hole blocks robots: `beam_top.png` (the top now, `arena_shot.gd --cams=
 from beside the beam, `--shot=dunk --seed=4 --cam=close`). `aim_lookup.png`: the practice view looking up at 68
 degrees 10 m out (`--shot=sandbox --cam=player --who=1 --back=10 --pitch=68`): the camera low behind the robot, which
 sits in the bottom corner, the arc and the beam clear (at full power this one sails long).
+The melee moves are staged shots (`--shot=hand|spin|strip|truck|steal|dash --cam=close`, `hand` with `--cam=player`
+too): `melee_hand_player.png` and `melee_hand_left.png` the medium carrying, the ball crossed over to its left hand
+as it angles left; `melee_spin.png` the light mid-spin past a defender; `melee_strip.png` a medium's shoulder just
+after it knocked the ball out of a carrier's hand; `melee_truck.png` the heavy, head down, about to run through a
+light; `melee_dash.png` the medium mid-dash.
 
 ## Play logs
 
@@ -255,7 +271,8 @@ Matches people play in a window are recorded, so they can be read afterwards: on
 `%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
 every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
-release with power, whether it was falling, and what the crosshair was on, tackle, ability, jump, sprint), pauses, menu picks and settings changes,
+release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint), pauses,
+menu picks and settings changes,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
 
@@ -267,6 +284,7 @@ Godot_console --headless --fixed-fps 60 --path . -- --humans=2 --log-dir=<dir> -
 ```
 
 The report gives, per match: each person next to the bots (time on the ball, carries, passes and where they went,
-throws at the hole and what the run-up added, fakes, dunks, hits, tackles, sprinting, speed, inputs), the three robot types side by side, every score
+throws at the hole and what the run-up added, fakes, dunks, hits, the melee moves and what came of them, ball-hand
+switches, sprinting, speed, inputs), the three robot types side by side, every score
 with the possession that led to it, how often passing paid off, and how the field was used (thirds along the length,
 five lanes across, x-spread, which way passes and runs go).
