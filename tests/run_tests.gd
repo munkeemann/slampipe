@@ -923,12 +923,16 @@ func _paint() -> void:
 		else:
 			ok(not find(evs, "steal").is_empty(), "out on the court the same swipe steals it")
 	# A dunk at his rim: a light's is swatted with him standing; a medium's only if he jumps for it.
-	for spec in [[2, false, true, "a light's dunk, him standing: swatted"],
-			[1, false, false, "a medium's dunk, him standing: it goes down"],
-			[1, true, true, "a medium's dunk, him jumping for it: swatted"]]:
+	for spec in [[2, false, true, "a light's dunk, him standing: swatted", 3],
+			[1, false, false, "a medium's dunk, him standing: it goes down", 3],
+			[1, true, true, "a medium's dunk, him jumping for it: swatted", 3],
+			[2, true, true, "a light's dunk, a medium jumping for it: swatted (too big for the guards)", 4],
+			[2, false, false, "a light's dunk, a medium standing: it goes down", 4],
+			[1, true, false, "a medium's dunk, a medium jumping for it: it goes down (only the heavy swats his own size)", 4],
+			[2, true, false, "a light's dunk, a light jumping for it: it goes down", 5]]:
 		var m := fresh()
 		var d := m.athletes[spec[0]]
-		var h := m.athletes[3]
+		var h := m.athletes[spec[4]]
 		var c := Arena.hole_center(1)
 		h.spawn(0.0, c.z - 3.8, Vector3(0, 0, -1))
 		d.pos = c + Vector3(0, 0.3, -2.8)
@@ -954,6 +958,21 @@ func _paint() -> void:
 	m5.athletes[3].spawn(-12.0, -15.0, Vector3(1, 0, 0))
 	m5.athletes[4].spawn(7.0, zout + 3.0, Vector3(0, 0, -1))
 	ok(by_heavy and not m5.pressured(sh), "a heavy 3 m off pressures a shot; a medium 3 m off doesn't")
+	# Rim protection: a heavy in his paint contests a shot harder than anyone else's pressure.
+	var sp := {}
+	for who in ["none", "medium", "heavy"]:
+		var m6 := fresh()
+		var s6 := m6.athletes[2]
+		s6.spawn(7.0, zin - 2.0, Vector3(0, 0, 1))
+		give(m6, s6)
+		if who == "medium":
+			m6.athletes[4].spawn(7.0, zin, Vector3(0, 0, -1))
+		elif who == "heavy":
+			m6.athletes[3].spawn(7.0, zin + 1.0, Vector3(0, 0, -1))
+		sp[who] = m6.shot_spread(s6, 1.0)
+	ok(sp.heavy > sp.medium * 1.4 and sp.medium > sp.none * 1.4,
+			"a shot under a heavy in his paint goes wider (spread %.2f) than under a medium (%.2f) or open (%.2f)" % [
+			sp.heavy, sp.medium, sp.none])
 
 
 ## The light is the point guard (quick release, quick passes); the medium is too big for guards (no steals from him
