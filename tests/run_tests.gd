@@ -54,6 +54,7 @@ func _init() -> void:
 	_momentum_throws()
 	_tipoff()
 	_tipoff_bots()
+	_bot_positions()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -1856,3 +1857,107 @@ func _tipoff_bots() -> void:
 			"mostly caught in the air, sometimes knocked loose or bounced (%s, %d in the air)" % [str(kinds), air])
 	ok(back.size() >= 2 and piled == 0, "one bot a team hangs back, and not always the same class (%s); never more than four under it (%d times)"
 			% [str(back), piled])
+
+
+## Bots play positions (Bot.team_positions): the biggest robot is the centre, then the wing, then the guard, by line-up.
+## The centre stays home on defence (up the mound between its hole and the ball) and meets a carrier who comes close,
+## posts up in their paint on offence; a light won't take an anchored heavy on at the rim (a medium goes); a heavy
+## trucks when a chaser comes at its ball.
+func _bot_positions() -> void:
+	var p0 := Bot.team_positions(Match.new(3), 0)
+	ok(p0[0] == "centre" and p0[1] == "wing" and p0[2] == "guard", "positions: heavy centre, medium wing, light guard (%s)" % str(p0))
+	var p3 := Bot.team_positions(Match.new(3, ["hopper", "hopper", "hopper"]), 1)
+	ok(p3[3] == "centre" and p3[4] == "wing" and p3[5] == "guard", "three of a kind: one plays each position, by slot (%s)" % str(p3))
+	var pm := Bot.team_positions(Match.new(3, ["hopper", "crusher", "dasher"]), 0)
+	ok(pm[1] == "centre" and pm[2] == "wing" and pm[0] == "guard", "positions go by size, whatever the slot (%s)" % str(pm))
+
+	# Defence: teal's light has it 25 m out from orange's hole; orange's centre comes home from midcourt.
+	var m := fresh()
+	var own := Arena.hole_center(-1)
+	var car: Athlete = m.athletes[5]
+	car.spawn(6.0, own.z + 25.0, Vector3(0, 0, -1))
+	give(m, car)
+	var c: Athlete = m.athletes[0]
+	c.spawn(-4.0, 0.0, Vector3(0, 0, -1))
+	var bc := Bot.new(c, m, 1.0, 11)
+	for i in int(8.0 / DT):
+		bc.update(DT)
+		m.step(DT)
+		m.take_events()
+	var hd := Bot._hole_d(c.pos, -1)
+	var off_line := Bot._seg_dist(c.pos, own, car.pos)
+	ok(bc.doing == "home" and hd > 2.5 and hd < 5.5 and off_line < 1.5,
+			"the centre waits at home, up the mound between the hole and the ball (%s, %.1f m from the hole, %.1f m off the line)"
+			% [bc.doing, hd, off_line])
+	# ...and steps out to whoever brings it into the paint.
+	car.spawn(-3.0, own.z + 8.0, Vector3(0, 0, -1))
+	var d0 := Vector2(car.pos.x - c.pos.x, car.pos.z - c.pos.z).length()
+	for i in int(0.4 / DT):
+		bc.update(DT)
+		car.intent.clear()
+		m.step(DT)
+		m.take_events()
+	var d1 := Vector2(car.pos.x - c.pos.x, car.pos.z - c.pos.z).length()
+	ok(bc.doing == "contest" or c.lunging() or d1 < d0 - 0.5, "the centre meets a carrier in its paint (%s, %.1f -> %.1f m)" % [bc.doing, d0, d1])
+
+	# Offence: orange's guard has it over halfway; orange's centre goes up and posts in teal's paint.
+	m = fresh()
+	var g: Athlete = m.athletes[2]
+	g.spawn(4.0, 8.0, Vector3(0, 0, 1))
+	give(m, g)
+	c = m.athletes[0]
+	c.spawn(-3.0, -6.0, Vector3(0, 0, 1))
+	bc = Bot.new(c, m, 1.0, 12)
+	for i in int(9.0 / DT):
+		bc.update(DT)
+		m.step(DT)
+		m.take_events()
+	hd = Bot._hole_d(c.pos, 1)
+	ok(bc.doing == "post" and hd < Bot.PAINT_R and hd > 5.0, "the centre posts up in their paint (%s, %.1f m from the hole)" % [bc.doing, hd])
+
+	# At the rim with teal's heavy home (five tries each): orange's light pulls up or kicks out, never goes up with it;
+	# orange's medium mostly goes at the rim, round the heavy.
+	var drives := {1: 0, 2: 0}
+	var ups := {1: 0, 2: 0}
+	for who in [2, 1]:
+		for k in 5:
+			m = fresh()
+			var heavy: Athlete = m.athletes[3]
+			var at := Arena.hole_center(1)
+			heavy.spawn(0.5, at.z - 4.0, Vector3(0, 0, -1))
+			var a: Athlete = m.athletes[who]
+			a.spawn(1.0 - k, at.z - 13.0 - k, Vector3(0, 0, 1))
+			give(m, a)
+			var b := Bot.new(a, m, 1.0, 13 + k)
+			var drove := false
+			var launched := false
+			for i in int(3.0 / DT):
+				b.update(DT)
+				m.step(DT)
+				m.take_events()
+				drove = drove or b.going_for_dunk
+				launched = launched or (a.has_ball and not a.grounded and Arena.hole_dist(a.pos) < Match.DUNK_REACH)
+				if m.phase != Match.Phase.PLAY:
+					break
+			drives[who] += 1 if drove else 0
+			ups[who] += 1 if launched else 0
+	ok(drives[2] == 0 and ups[2] == 0, "a light doesn't drive at an anchored heavy (drove %d of 5, got up %d)" % [drives[2], ups[2]])
+	ok(drives[1] >= 3 and ups[1] >= 2, "a medium goes at the rim round a heavy (drove %d of 5, got up %d)" % [drives[1], ups[1]])
+
+	# A heavy carrying in the open court trucks when a chaser comes at its ball side.
+	m = fresh()
+	var hv: Athlete = m.athletes[0]
+	hv.spawn(0.0, -5.0, Vector3(0, 0, 1))
+	give(m, hv)
+	var ch: Athlete = m.athletes[4]
+	var side_dir := hv.right() * hv.ball_side
+	var bh := Bot.new(hv, m, 1.0, 14)
+	var trucked := false
+	for i in 60:
+		ch.spawn(hv.pos.x + side_dir.x * 3.0, hv.pos.z + side_dir.z * 3.0, -side_dir)
+		ch.vel = -side_dir * 8.0
+		bh.update(DT)
+		if hv.intent.tackle:
+			trucked = true
+			break
+	ok(trucked, "a heavy trucks away from a chaser at its ball")
