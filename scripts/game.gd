@@ -1,11 +1,19 @@
 extends Node3D
-## Slampipe: the join screen, then a match. The keyboard + mouse, and each gamepad, that joins controls one robot in
-## third person (its own camera; the screen splits for several people); bots play the rest. The simulation (Match)
-## steps at 60 Hz in _physics_process; views follow it in _process.
+## Slampipe: the front menu, the join screen, then a match. The keyboard + mouse, and each gamepad, that joins
+## controls one robot in third person (its own camera; the screen splits for several people); bots play the rest. The
+## simulation (Match) steps at 60 Hz in _physics_process; views follow it in _process.
 ##
-## Command line (after --):  --bots      skip the join screen and watch six bots
-##                           --quick     skip the join screen: keyboard + mouse plays orange's dasher
-##                           --sandbox   skip the join screen into practice alone (scripts/sandbox.gd): keyboard +
+## Screens: Mode says which. MENU is the front menu and what hangs off it (practice setup, settings, how to play,
+## the controls card); LOBBY the join screen; PAUSE and OVER have their own menus. Menus (scripts/view/menus.gd)
+## draws them all and calls back in here (enter_lobby, start_practice, resume, ...). Settings (scripts/settings.gd)
+## are read into the devices, cameras and HUD by apply_settings.
+##
+## Keys that work anywhere: F1 the controls card, F11 / Alt+Enter full screen. On the join screen F2 watches six
+## bots and F3 changes bot skill. Backspace leaves a paused or finished match to the front menu.
+##
+## Command line (after --):  --bots      skip the menus and watch six bots
+##                           --quick     skip the menus: keyboard + mouse plays orange's dasher
+##                           --sandbox   skip the menus into practice alone (scripts/sandbox.gd): keyboard +
 ##                                       mouse plays (a gamepad's A takes over); with --humans=1 a bot plays it
 ##                           --humans=N  N people's views without N devices: bots play those robots but each
 ##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
@@ -14,16 +22,17 @@ extends Node3D
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ## Tools can set fake_humans before adding the node, turn off its processing and call step_tick / step_frame.
 
-enum Mode { LOBBY, MATCH, PAUSE, OVER }
+enum Mode { LOBBY, MATCH, PAUSE, OVER, MENU }   # PlayLog.MODES names them, in this order
 
 const SKILLS := [["Easy", 0.3], ["Normal", 0.6], ["Hard", 0.85]]
 const ROLES := ["crusher", "dasher", "hopper"]
 
-var mode := Mode.LOBBY
+var mode := Mode.MENU
 var arena_view: ArenaView
 var cam: CameraRig
 var split: SplitScreen
 var hud: Hud
+var menus: Menus
 var ball_view: BallView
 var robot_views: Array[RobotView] = []
 var m: Match
@@ -42,10 +51,15 @@ var _quit_after := -1.0
 var _mouse_hold := false   # the window lost focus: leave the mouse alone until a click in the window
 var play_log := PlayLog.new()   # records matches people play (scripts/play_log.gd; --log-dir=PATH for tests)
 var sandbox: Sandbox = null     # practice alone (scripts/sandbox.gd), while one runs
+var _swallow := false          # a menu button was just used: drop the next tick's presses (the same Enter / Space / A)
+var _practice_setup := {"foes": 0, "spot": 0}   # what the next practice starts with (start_practice)
+var _card_shown := false       # the controls card was shown at a kickoff already (once per launch)
 
 
 func _ready() -> void:
 	Steady.begin()
+	Settings.begin()
+	_menu_keys()
 	arena_view = ArenaView.new()
 	add_child(arena_view)
 	cam = CameraRig.new()
@@ -57,16 +71,22 @@ func _ready() -> void:
 	add_child(split)
 	hud = Hud.new()
 	add_child(hud)
+	menus = Menus.new()
+	menus.game = self
+	add_child(menus)
 	controls["kb1"] = Controls.new("kb1")
 	for p in Input.get_connected_joypads():
 		controls["pad%d" % p] = Controls.new("pad%d" % p)
 	Input.joy_connection_changed.connect(_on_joy)
 	add_child(play_log)
+	apply_settings()
+	Settings.apply_display()
 	var args := OS.get_cmdline_user_args()
 	for a in args:
 		if a.begins_with("--skill="):
 			var want := float(a.substr(8))
-			skill_i = 0 if want < 0.45 else (2 if want > 0.75 else 1)
+			Settings.put("bot_skill", 0 if want < 0.45 else (2 if want > 0.75 else 1))   # for this run: not saved
+			skill_i = int(Settings.val("bot_skill"))
 		elif a.begins_with("--quit-after="):
 			_quit_after = float(a.substr(13))
 		elif a.begins_with("--humans="):
@@ -84,7 +104,59 @@ func _ready() -> void:
 	elif "--bots" in args:
 		_start_match()
 	else:
-		_enter_lobby()
+		enter_menu()
+
+
+## WASD moves the focus in the menus like the arrows do (once: the InputMap outlives this node).
+func _menu_keys() -> void:
+	for pair in [["ui_up", KEY_W], ["ui_down", KEY_S], ["ui_left", KEY_A], ["ui_right", KEY_D]]:
+		var e := InputEventKey.new()
+		e.physical_keycode = pair[1]
+		if not InputMap.action_has_event(pair[0], e):
+			InputMap.action_add_event(pair[0], e)
+
+
+# --- settings ---
+
+## Reads the settings into everything they steer (at the start, and after any change).
+func apply_settings() -> void:
+	for k in controls:
+		var c := controls[k] as Controls
+		c.mouse_sens = Controls.MOUSE_SENS * float(Settings.val("mouse_sens"))
+		c.pad_sens = float(Settings.val("pad_sens"))
+		c.invert_y = bool(Settings.val("invert_y"))
+	PlayerCam.fov_scale = float(Settings.val("fov")) / PlayerCam.HFOV
+	split.refit()
+	hud.set_hints(bool(Settings.val("hints")))
+	skill_i = int(Settings.val("bot_skill"))
+
+
+## Menus: a person changed this setting (it's saved already).
+func setting_changed(key: String) -> void:
+	apply_settings()
+	if key == "display":
+		Settings.apply_display()
+	play_log.ui({"do": "setting", "key": key, "value": Settings.val(key)})
+	if mode == Mode.LOBBY:
+		_refresh_lobby()
+
+
+func set_skill(i: int) -> void:
+	if Settings.change("bot_skill", clampi(i, 0, SKILLS.size() - 1)):
+		setting_changed("bot_skill")
+
+
+## F11 / Alt+Enter.
+func toggle_fullscreen() -> void:
+	Settings.toggle_fullscreen()
+	play_log.ui({"do": "setting", "key": "display", "value": Settings.val("display")})
+	if menus.screen == "settings":
+		menus.show_screen("settings")
+
+
+## A menu button was used: the press that did it must not also count as this tick's Start / Join / Back.
+func swallow() -> void:
+	_swallow = true
 
 
 func _on_joy(device: int, connected: bool) -> void:
@@ -92,6 +164,7 @@ func _on_joy(device: int, connected: bool) -> void:
 	if connected:
 		controls[key] = Controls.new(key)
 		(controls[key] as Controls).sandbox = sandbox != null
+		apply_settings()
 	else:
 		controls.erase(key)
 		for j in joined.duplicate():
@@ -101,11 +174,81 @@ func _on_joy(device: int, connected: bool) -> void:
 			_refresh_lobby()
 
 
+# --- front menu ---
+
+## The front menu (or another of its screens: "practice", "settings", ...).
+func enter_menu(screen: String = "front") -> void:
+	_leave_match()
+	mode = Mode.MENU
+	hud.show_mode("menu")
+	menus.show_screen(screen)
+	_update_mouse()
+
+
+func watch_bots() -> void:
+	joined.clear()
+	_start_match()
+
+
+func quit_game() -> void:
+	get_tree().quit()
+
+
+## Practice with this robot ("crusher" / "dasher" / "hopper"), opponents (Sandbox.Foes) and practice spot.
+func start_practice(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0) -> void:
+	_start_sandbox(dev, role, foes, spot)
+
+
+func pause() -> void:
+	if mode != Mode.MATCH:
+		return
+	mode = Mode.PAUSE
+	hud.show_mode("pause")
+	menus.show_screen("pause")
+	_update_mouse()
+
+
+func resume() -> void:
+	if mode != Mode.PAUSE:
+		return
+	mode = Mode.MATCH
+	hud.show_mode("match")
+	menus.show_screen("")
+	_mouse_hold = false
+	_update_mouse()
+
+
+func rematch() -> void:
+	_start_match(sandbox != null)
+
+
 # --- join screen ---
 
+func enter_lobby() -> void:
+	_enter_lobby()
+
+
+## The join screen's Start: whoever pressed it joins first if nobody has.
+func lobby_start(dev: String) -> void:
+	if joined.is_empty():
+		_join(dev if controls.has(dev) else "kb1")
+	_start_match()
+
+
 func _enter_lobby() -> void:
-	_end_sandbox()
+	_leave_match()
 	mode = Mode.LOBBY
+	hud.show_mode("lobby")
+	menus.show_screen("lobby")
+	_refresh_lobby()
+	_update_mouse()
+
+
+## Takes the match off the screen (the views, the robots, practice).
+func _leave_match() -> void:
+	if sandbox != null:
+		joined.clear()   # the practice player isn't waiting on the join screen
+	_end_sandbox()
 	m = null
 	for rv in robot_views:
 		rv.queue_free()
@@ -115,9 +258,6 @@ func _enter_lobby() -> void:
 	players.clear()
 	humans.clear()
 	fake.clear()
-	hud.show_mode("lobby")
-	_refresh_lobby()
-	_update_mouse()
 
 
 func _taken(team: int, slot: int) -> bool:
@@ -163,14 +303,21 @@ func _join(device: String) -> void:
 func _lobby_input(presses: Dictionary) -> void:
 	for dev in presses:
 		var p: Array = presses[dev]
-		if "practice" in p and (dev == "kb1" or String(dev).begins_with("pad")):
-			_start_sandbox(dev)
+		var real: bool = dev == "kb1" or String(dev).begins_with("pad")
+		if "practice" in p and real:
+			menus.last_dev = dev
+			enter_menu("practice")
 			return
+		if "tackle" in p and String(dev).begins_with("pad"):
+			set_skill((skill_i + 1) % SKILLS.size())
 		var me: Dictionary = {}
 		for j in joined:
 			if j.device == dev:
 				me = j
 		if me.is_empty():
+			if ("back" in p or "cancel" in p) and real:
+				enter_menu()
+				return
 			if "join" in p:
 				_join(dev)
 			elif "start" in p and joined.is_empty():
@@ -190,7 +337,7 @@ func _lobby_input(presses: Dictionary) -> void:
 			var s := _free_slot(me.team, me.slot + step, step)
 			if s >= 0:
 				me.slot = s
-		if "back" in p:
+		if "back" in p or "cancel" in p:
 			joined.erase(me)
 		if "start" in p:
 			_start_match()
@@ -212,10 +359,7 @@ func _refresh_lobby() -> void:
 	for k in controls:
 		if k.begins_with("pad"):
 			pads += 1
-	var info := "Join: A on a gamepad, or Space for keyboard + mouse.   Left / Right: team.   Up / Down: robot.   Back / Esc: leave.\n"
-	info += "Start / Enter: play (bots fill empty spots).   F2: watch six bots.   F3: bot skill: %s.   Gamepads connected: %d\n" % [SKILLS[skill_i][0], pads]
-	info += "P / Y: SANDBOX - practise alone, no clock (that keyboard or gamepad plays)"
-	hud.update_lobby(rows, info)
+	menus.update_lobby(rows, skill_i, pads)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -223,18 +367,29 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	match (event as InputEventKey).physical_keycode:
 		KEY_F1:
-			hud.toggle_help()
+			toggle_controls()
 		KEY_F2:
 			if mode == Mode.LOBBY:
-				joined.clear()
-				_start_match()
+				watch_bots()
 		KEY_F3:
 			if mode == Mode.LOBBY:
-				skill_i = (skill_i + 1) % SKILLS.size()
-				_refresh_lobby()
+				set_skill((skill_i + 1) % SKILLS.size())
 		KEY_BACKSPACE:
 			if mode == Mode.PAUSE or mode == Mode.OVER:
-				_enter_lobby()
+				play_log.ui({"do": "menu", "screen": menus.screen, "pick": "leave", "dev": "kb1"})
+				enter_menu()
+
+
+## F1: the controls card. Over play it's a card on the HUD; in a menu (pause too) it's the controls screen.
+func toggle_controls() -> void:
+	if mode == Mode.MATCH:
+		hud.toggle_card()
+	elif mode == Mode.LOBBY:
+		pass   # everyone is picking robots there: the prompts along the bottom are the help
+	elif menus.screen == "controls":
+		menus.back()
+	else:
+		menus.show_screen("controls")
 
 
 # --- mouse ---
@@ -256,6 +411,13 @@ func _update_mouse() -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var k := (event as InputEventKey).physical_keycode
+		if k == KEY_F11 or ((k == KEY_ENTER or k == KEY_KP_ENTER) and (event as InputEventKey).alt_pressed):
+			toggle_fullscreen()
+			swallow()   # Alt+Enter is not Start
+			get_viewport().set_input_as_handled()
+			return
 	if event is InputEventMouseMotion:
 		if mode == Mode.MATCH and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 			(controls["kb1"] as Controls).add_mouse((event as InputEventMouseMotion).screen_relative)
@@ -274,9 +436,12 @@ func _notification(what: int) -> void:
 
 # --- match ---
 
-## Practice alone (scripts/sandbox.gd): this device plays orange's dasher with no clock; the others stand aside.
-func _start_sandbox(dev: String) -> void:
-	joined = [{"device": dev, "team": 0, "slot": 1, "tag": "P1"}]
+## Practice alone (scripts/sandbox.gd): this device plays one of orange's robots with no clock; the others stand
+## aside (or are dummies or bots: Sandbox.Foes).
+func _start_sandbox(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0) -> void:
+	var slot := ROLES.find(role)
+	joined = [{"device": dev, "team": 0, "slot": slot if slot >= 0 else 1, "tag": "P1"}]
+	_practice_setup = {"foes": clampi(foes, 0, Sandbox.FOE_NAMES.size() - 1), "spot": clampi(spot, 0, Sandbox.spots().size())}
 	_start_match(true)
 
 
@@ -326,13 +491,19 @@ func _start_match(practice: bool = false) -> void:
 	_mouse_hold = false
 	mode = Mode.MATCH
 	hud.show_mode("match")
-	hud.setup_cards(m, tags)
-	hud.set_help(not humans.is_empty() or practice)
+	menus.show_screen("")
+	# The controls card, once, at the first kickoff someone plays (F1 brings it back any time).
+	hud.hide_card()
+	if (not humans.is_empty() or practice) and not _card_shown and bool(Settings.val("hints")):
+		_card_shown = true
+		hud.show_card(Hud.CARD_SECS)
 	if practice:
 		sandbox = Sandbox.new()
 		sandbox.name = "Sandbox"
+		sandbox.foes = _practice_setup.foes as Sandbox.Foes
+		sandbox.spot = _practice_setup.spot
 		add_child(sandbox)
-		hud.banner("SANDBOX  -  practise alone", Color(1.0, 0.85, 0.35), 1.6)
+		hud.banner("PRACTICE", Color(1.0, 0.85, 0.35), 1.6)
 	else:
 		hud.banner("3v3  -  GO!", Color(1.0, 0.85, 0.35), 1.4)
 	_update_mouse()
@@ -393,8 +564,18 @@ func step_tick(dt: float) -> void:
 	var presses := {}
 	for dev in controls:
 		presses[dev] = (controls[dev] as Controls).presses()
+	if _swallow:
+		# A menu button was just used (by the same Enter, Space or A): those presses are spent.
+		_swallow = false
+		for dev in presses:
+			presses[dev] = [] as Array[String]
 	play_log.tick(self, presses)
 	match mode:
+		Mode.MENU:
+			for dev in presses:
+				if "back" in presses[dev] or "cancel" in presses[dev]:
+					menus.back()
+					return
 		Mode.LOBBY:
 			_lobby_input(presses)
 		Mode.MATCH:
@@ -402,24 +583,29 @@ func step_tick(dt: float) -> void:
 				# In the sandbox a gamepad's Back hands the ball back instead (Start still pauses).
 				if "start" in presses[dev] or ("back" in presses[dev] and (sandbox == null or dev == "kb1")):
 					if dev == "kb1" or dev.begins_with("pad"):
-						mode = Mode.PAUSE
-						hud.show_mode("pause")
-						_update_mouse()
+						pause()
 						return
 			_play_tick(dt, presses)
 		Mode.PAUSE:
 			for dev in presses:
-				if "start" in presses[dev] or ("back" in presses[dev] and dev == "kb1"):
-					mode = Mode.MATCH
-					hud.show_mode("match")
-					_mouse_hold = false
-					_update_mouse()
-				elif "back" in presses[dev]:
-					_enter_lobby()
+				var p: Array = presses[dev]
+				if menus.screen != "pause":
+					# Settings or the controls card, opened from pause: back goes to the pause menu.
+					if "back" in p or "cancel" in p:
+						menus.back()
+						return
+					if "start" in p and dev != "kb1":
+						resume()
+						return
+				elif "start" in p or "cancel" in p or ("back" in p and dev == "kb1"):
+					resume()
+					return
+				elif "back" in p:
+					enter_menu()
 					return
 		Mode.OVER:
 			for dev in presses:
-				if "start" in presses[dev] or "join" in presses[dev]:
+				if "start" in presses[dev]:
 					_start_match()
 					return
 				if "back" in presses[dev]:
@@ -462,14 +648,14 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 	if m.phase == Match.Phase.OVER:
 		mode = Mode.OVER
 		hud.show_mode("over")
-		_update_mouse()
+		hud.hide_card()
 		var w := -1
 		if m.score[0] != m.score[1]:
 			w = 0 if m.score[0] > m.score[1] else 1
-		var text := "DRAW" if w < 0 else "%s WINS" % Match.team_name(w)
-		hud.show_end("%s\n%d  -  %d\n\nStart / Enter: rematch      Back / Esc: join screen" % [text, m.score[0], m.score[1]],
+		menus.show_end("DRAW" if w < 0 else "%s WINS" % Match.team_name(w), "%d  -  %d" % [m.score[0], m.score[1]],
 				Color.WHITE if w < 0 else Hud.team_color(w))
-
+		menus.show_screen("over")
+		_update_mouse()
 
 func _who(id: int) -> String:
 	if id < 0:

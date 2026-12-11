@@ -35,6 +35,7 @@ const VFOV_MAX := 70.0
 const AUTO_YAW_RATE := 3.0     # bot-driven cameras (--humans, scene_shot): how fast they turn
 const AUTO_PITCH_RATE := 2.0
 
+static var fov_scale := 1.0    # the field of view setting (Game.apply_settings): 1.0 is HFOV
 var athlete_id := -1
 var yaw := 0.0                 # 0 looks down +z; turning right lowers it
 var pitch := PITCH_START       # up is positive
@@ -57,7 +58,7 @@ func _ready() -> void:
 func fit_aspect(aspect: float) -> void:
 	keep_aspect = Camera3D.KEEP_HEIGHT
 	var v := rad_to_deg(2.0 * atan(tan(deg_to_rad(HFOV) * 0.5) / maxf(aspect, 0.1)))
-	fov = clampf(v, VFOV_MIN, VFOV_MAX)
+	fov = clampf(clampf(v, VFOV_MIN, VFOV_MAX) * fov_scale, 30.0, 100.0)
 
 
 static func yaw_for_team(team: int) -> float:

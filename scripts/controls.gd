@@ -14,7 +14,8 @@ extends RefCounted
 ##   join      Space                   A
 ##   start     Enter                   Start
 ##   back      Esc                     Back
-##   practice  P                       Y                  (join screen: the sandbox, alone)
+##   cancel    -                       B                  (menus and pause: back / resume)
+##   practice  P                       Y                  (join screen: to practice setup)
 ## On the join screen WASD / the left stick pick team (left/right) and robot (up/down).
 ## Sandbox keys (scripts/sandbox.gd reads them; they mean nothing elsewhere):
 ##   sb_reset  R                       Back               the ball back to you
@@ -41,7 +42,8 @@ const TRIGGER_ON := 0.35
 var device := "kb1"
 var pad := -1
 var invert_y := false
-var mouse_sens := MOUSE_SENS
+var mouse_sens := MOUSE_SENS    # radians per pixel (Game sets these three from Settings)
+var pad_sens := 1.0            # times the right stick's turn rates
 var sandbox := false           # practice mode: the d-pad is sandbox keys, not movement
 var _was := {}               # button name -> held last tick, for presses
 var _mouse := Vector2.ZERO     # mouse motion since the last look()
@@ -120,6 +122,7 @@ func held() -> Dictionary:
 		h.sb_spot = _btn(JOY_BUTTON_DPAD_UP)
 		h.sb_foes = _btn(JOY_BUTTON_DPAD_DOWN)
 		h.sb_trail = _btn(JOY_BUTTON_B)
+		h.cancel = _btn(JOY_BUTTON_B)
 	return h
 
 
@@ -169,7 +172,7 @@ func look(dt: float) -> Vector2:
 		var l := v.length()
 		if l > 0.0:
 			v = v / l * pow(l, AIM_CURVE)
-		d = Vector2(v.x * AIM_YAW_RATE, -v.y * AIM_PITCH_RATE) * dt
+		d = Vector2(v.x * AIM_YAW_RATE, -v.y * AIM_PITCH_RATE) * dt * pad_sens
 	else:
 		d = Vector2(_mouse.x, -_mouse.y) * mouse_sens
 		_mouse = Vector2.ZERO

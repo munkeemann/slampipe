@@ -6,6 +6,8 @@ extends Control
 ## Under it, two plain bars: the throw's power while a throw is held (it fills to full, then empties again in another
 ## colour: let go, or hold to the bottom for a fake), and below that the sprint's stamina while it isn't full. The stamina bar's length is the role's tank (Athlete.ROLES[role].stamina: the light's is longer);
 ## it goes grey while the robot is winded.
+## Their ability's name with a thin cooldown bar sits in a corner: under the tag (top left) when the screen is split,
+## bottom left on a full screen. Ready is gold; cooling down is grey with the seconds left.
 
 const WHITE := Color(0.95, 0.97, 1.0)
 const SHADOW := Color(0, 0, 0, 0.7)
@@ -15,6 +17,8 @@ const STAMINA_Y := 47.0        # below the power bar (34..40)
 const STAMINA_FILL := Color(0.95, 0.97, 1.0, 0.75)
 const STAMINA_WINDED := Color(0.48, 0.5, 0.53, 0.6)
 const STAMINA_BACK := Color(0, 0, 0, 0.45)
+const ABIL_READY := Color(1.0, 0.85, 0.35)
+const ABIL_WAIT := Color(0.62, 0.66, 0.72)
 const POWER_DOWN := Color(1.0, 0.5, 0.32)   # the power bar on its way back down (RobotView.POWER_DOWN over the head)
 
 var cam: Camera3D
@@ -28,6 +32,12 @@ var stamina := 1.0             # 0..1 of the robot's sprint tank
 var tank := 1.0                # the role's tank (Athlete.ROLES[role].stamina): sets the bar's length
 var winded := false
 var _tag: Label
+var _abil: Label               # the ability's name (and seconds left while it cools down)
+var _abil_cd := 0.0
+var _abil_total := 1.0
+var _role := ""
+var _tag_name := ""
+var _top_inset := 0.0          # the tag starts this far down (SplitScreen: the score panel is over this cell's corner)
 
 
 func _init() -> void:
@@ -38,6 +48,11 @@ func _init() -> void:
 	_tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_tag.position = Vector2(14, 8)
 	add_child(_tag)
+	_abil = Label.new()
+	_abil.add_theme_constant_override("outline_size", 6)
+	_abil.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_abil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_abil)
 
 
 func setup(p_cam: Camera3D, a: Athlete, tag: String, p_split: bool) -> void:
@@ -45,6 +60,8 @@ func setup(p_cam: Camera3D, a: Athlete, tag: String, p_split: bool) -> void:
 	athlete_id = a.id
 	team = a.team
 	split = p_split
+	_tag_name = tag
+	_role = a.role
 	_tag.text = "%s  %s" % [tag, a.role.to_upper()]
 	_tag.add_theme_color_override("font_color", Hud.team_color(team))
 	_tag.visible = split
@@ -58,7 +75,54 @@ func _notification(what: int) -> void:
 
 
 func _resize_tag() -> void:
-	_tag.add_theme_font_size_override("font_size", int(26 * _scale()))
+	var k := _scale()
+	_tag.add_theme_font_size_override("font_size", int(26 * k))
+	_tag.position = Vector2(14, 8 + _top_inset)
+	_abil.add_theme_font_size_override("font_size", int(_abil_font()))
+	_abil.position = _abil_at()
+
+
+## Where the ability's name goes: under the tag when split, bottom left on a full screen.
+func _abil_at() -> Vector2:
+	var k := _scale()
+	if split:
+		return Vector2(14, 8 + _top_inset + 34.0 * k)
+	return Vector2(22, size.y - 62.0 * k)
+
+
+func _abil_bar() -> Rect2:
+	var k := _scale()
+	return Rect2(_abil_at() + Vector2(0, _abil_font() * 1.5 + 2.0), Vector2(84.0 * k, 4.0 * k))
+
+
+## The ability name's font size: with the cell, but never too small to read.
+func _abil_font() -> float:
+	return maxf(20.0 * _scale(), 16.0)
+
+
+## SplitScreen: push the tag down by this much (0: the cell's own corner).
+func set_top_inset(px: float) -> void:
+	if not is_equal_approx(px, _top_inset):
+		_top_inset = px
+		_resize_tag()
+		queue_redraw()
+
+
+## Called every frame with the person's athlete: its role (the sandbox can change it), its ability, the cooldown
+## left and the whole cooldown.
+func set_ability(role: String, ability: String, cd: float, total: float) -> void:
+	if role != _role:
+		_role = role
+		_tag.text = "%s  %s" % [_tag_name, role.to_upper()]
+	var secs := ceili(maxf(cd, 0.0))
+	var text := ability.to_upper() if cd <= 0.0 else "%s  %d" % [ability.to_upper(), secs]
+	if text != _abil.text:
+		_abil.text = text
+		_abil.add_theme_color_override("font_color", ABIL_READY if cd <= 0.0 else ABIL_WAIT)
+	if absf(cd - _abil_cd) > 0.02 or not is_equal_approx(total, _abil_total):
+		_abil_cd = maxf(cd, 0.0)
+		_abil_total = maxf(total, 0.01)
+		queue_redraw()
 
 
 func _scale() -> float:
@@ -91,6 +155,13 @@ func _draw() -> void:
 		var r := _stamina_rect()
 		draw_rect(r.grow(1.5 * k), STAMINA_BACK)
 		draw_rect(Rect2(r.position, Vector2(r.size.x * stamina, r.size.y)), STAMINA_WINDED if winded else STAMINA_FILL)
+	# The ability: a thin bar under its name, filling as it comes back.
+	if _abil.text != "":
+		var r := _abil_bar()
+		var ready := _abil_cd <= 0.0
+		draw_rect(r.grow(1.5 * k), STAMINA_BACK)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * (1.0 - clampf(_abil_cd / _abil_total, 0.0, 1.0)), r.size.y)),
+				ABIL_READY if ready else ABIL_WAIT)
 
 
 ## Called every frame with the person's athlete: shows the throw's power while it's held, and whether it's falling.
@@ -142,4 +213,34 @@ func stamina_state() -> Dictionary:
 
 ## For tools: what is drawn now.
 func debug_state() -> Dictionary:
-	return {"color": color, "tag": _tag.text, "tag_visible": _tag.visible}
+	return {"color": color, "tag": _tag.text, "tag_visible": _tag.visible, "tag_rect": Rect2(_tag.position, _tag.size),
+			"ability": _abil.text, "ability_ready": _abil_cd <= 0.0, "ability_rect": Rect2(_abil.position, _abil.size),
+			"ability_bar": _abil_bar(), "top_inset": _top_inset}
+
+
+## For tools/ui_shot.gd: everything _draw paints, as plain shapes in this overlay's own coordinates.
+func mock_shapes() -> Array:
+	var k := _scale()
+	var c := size * 0.5
+	var out := []
+	if split:
+		out.append({"rect": Rect2(Vector2.ZERO, size), "color": Color(0, 0, 0, 0.9), "outline": 3.0})
+	var gap := 7.0 * k
+	var tick := 11.0 * k
+	for dir in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
+		out.append({"line": [c + dir * gap, c + dir * (gap + tick)], "color": color, "width": 2.4 * k})
+	if power >= 0.0:
+		var w := 90.0 * k
+		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, 6.0 * k))
+		out.append({"rect": r.grow(2.0 * k), "color": SHADOW})
+		out.append({"rect": Rect2(r.position, Vector2(w * power, r.size.y)), "color": POWER_DOWN if falling else color})
+	if _stamina_shown():
+		var r := _stamina_rect()
+		out.append({"rect": r.grow(1.5 * k), "color": STAMINA_BACK})
+		out.append({"rect": Rect2(r.position, Vector2(r.size.x * stamina, r.size.y)), "color": STAMINA_WINDED if winded else STAMINA_FILL})
+	if _abil.text != "":
+		var r := _abil_bar()
+		out.append({"rect": r.grow(1.5 * k), "color": STAMINA_BACK})
+		out.append({"rect": Rect2(r.position, Vector2(r.size.x * (1.0 - clampf(_abil_cd / _abil_total, 0.0, 1.0)), r.size.y)),
+				"color": ABIL_READY if _abil_cd <= 0.0 else ABIL_WAIT})
+	return out
