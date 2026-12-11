@@ -1,0 +1,8 @@
+[configuration]
+
+entry_symbol = "steady_locale"
+compatibility_minimum = "4.1"
+
+[libraries]
+
+windows.x86_64 = "steady_locale.dll"

@@ -1,0 +1,557 @@
+class_name Match
+extends RefCounted
+## One 3v3 game: the rules on top of Athlete and Ball. Pure logic, no nodes, so bots can play it headless.
+##
+## Orange (team 0) attacks the +z ring, teal (team 1) the -z ring. A throw that drops through the ring is worth 2,
+## a dunk 3. Tackles that land hard knock the target down for a second and knock the ball loose.
+## Read what happened from `events` (Game drains it each frame; tools drain it each tick).
+
+enum Phase { KICKOFF, PLAY, GOAL, OVER }
+
+const LENGTH := 180.0
+const KICKOFF_TIME := 1.2
+const GOAL_TIME := 2.6
+const POINTS_THROW := 2
+const POINTS_DUNK := 3
+const PASS_SPEED := 19.0
+const HARD_HIT := 7.0          # closing speed x power ratio a tackle needs to flatten someone
+const TACKLE_REACH := 0.35     # on top of both bodies' radii
+const GRAB_REACH := 0.95       # from the body's axis
+const DUNK_REACH := 3.2        # horizontal distance to the ring centre a dunk can start from
+const DUNK_TIME := 0.42
+const PRESSURE_R := 2.5
+
+var athletes: Array[Athlete] = []
+var ball := Ball.new()
+var score := [0, 0]
+var clock := LENGTH
+var overtime := false
+var phase := Phase.KICKOFF
+var phase_t := KICKOFF_TIME
+var time := 0.0
+var rng := RandomNumberGenerator.new()
+var events: Array[Dictionary] = []
+var stats := {}
+var shot_error_scale := 1.0    # tests set 0 for perfect throws
+var possession := [0.0, 0.0]
+
+
+static func attack_side(team: int) -> int:
+	return 1 if team == 0 else -1
+
+
+static func team_name(team: int) -> String:
+	return "ORANGE" if team == 0 else "TEAL"
+
+
+func _init(seed_value: int = 1, roles: Array = ["crusher", "dasher", "hopper"]) -> void:
+	rng.seed = seed_value
+	for team in 2:
+		for i in roles.size():
+			var a := Athlete.new()
+			a.id = athletes.size()
+			a.team = team
+			a.set_role(roles[i])
+			a.label = "%s %d" % [team_name(team).substr(0, 1), i + 1]
+			athletes.append(a)
+	kickoff()
+
+
+# --- flow ---
+
+func kickoff() -> void:
+	var spots := [Vector2(0, -6), Vector2(-6, -11), Vector2(6, -11)]
+	var count := [0, 0]
+	for a in athletes:
+		var sp: Vector2 = spots[count[a.team] % spots.size()]
+		count[a.team] += 1
+		var dir := attack_side(a.team)
+		a.spawn(sp.x, sp.y * dir, Vector3(0, 0, dir))
+	ball.holder = null
+	ball.pos = Vector3(0, 6.0, 0)
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	phase = Phase.KICKOFF
+	phase_t = KICKOFF_TIME
+	_event({"type": "kickoff"})
+
+
+func step(dt: float) -> void:
+	time += dt
+	for a in athletes:
+		a.prev_pos = a.pos
+	ball.prev_pos = ball.pos
+	match phase:
+		Phase.OVER:
+			return
+		Phase.KICKOFF:
+			phase_t -= dt
+			for a in athletes:
+				a.tick(0.0)
+			if phase_t > 0.0:
+				return
+			phase = Phase.PLAY
+			ball.vel = Vector3(rng.randf_range(-1.0, 1.0), 2.0, 0.0)
+			_event({"type": "play"})
+		Phase.GOAL:
+			phase_t -= dt
+			if phase_t <= 0.0:
+				if overtime or (clock <= 0.0 and score[0] != score[1]):
+					_end()
+				else:
+					kickoff()
+				return
+		Phase.PLAY:
+			if not overtime:
+				clock = maxf(clock - dt, 0.0)
+				if clock <= 0.0:
+					if score[0] == score[1]:
+						overtime = true
+						_event({"type": "overtime"})
+					else:
+						_end()
+						return
+			if ball.holder != null:
+				possession[ball.holder.team] += dt
+	_actions(dt)
+	for a in athletes:
+		if a.state == Athlete.State.DUNK:
+			_dunk_step(a, dt)
+		else:
+			var was_grounded := a.grounded
+			a.tick(dt)
+			if was_grounded and not a.grounded and a.vel.y > 3.0 and absf(a.pos.z) > Arena.HALF_LEN + Arena.RAMP_R - 0.01:
+				_count("lip_launches")
+	_contacts()
+	_ball_step(dt)
+
+
+func _end() -> void:
+	phase = Phase.OVER
+	var w := -1
+	if score[0] != score[1]:
+		w = 0 if score[0] > score[1] else 1
+	_event({"type": "over", "winner": w})
+
+
+func _event(e: Dictionary) -> void:
+	e["t"] = time
+	events.append(e)
+
+
+func take_events() -> Array[Dictionary]:
+	var out := events
+	events = []
+	return out
+
+
+func _count(key: String, n: float = 1.0) -> void:
+	stats[key] = stats.get(key, 0.0) + n
+
+
+# --- actions from intents ---
+
+func _actions(dt: float) -> void:
+	var ball_live := phase == Phase.PLAY
+	for a in athletes:
+		var it := a.intent
+		if a.state != Athlete.State.RUN:
+			if a.charge >= 0.0 and not a.has_ball:
+				a.charge = -1.0
+			continue
+		if it.jump and a.grounded:
+			a.jump()
+			_event({"type": "jump", "who": a.id})
+		if it.tackle and a.tackle_cd <= 0.0:
+			var dir := _aim(a, it.move)
+			if a.has_ball:
+				a.start_juke(dir)
+				_count("jukes")
+				_event({"type": "juke", "who": a.id})
+			else:
+				a.start_tackle(dir)
+				_count("tackles")
+				_event({"type": "tackle", "who": a.id})
+			continue
+		if not a.has_ball or not ball_live:
+			a.charge = -1.0
+			continue
+		if it.pass_ball:
+			pass_ball(a)
+		elif it.shoot:
+			if not a.grounded and can_dunk(a):
+				start_dunk(a)
+			elif a.charge < 0.0:
+				a.charge = 0.0
+			else:
+				a.charge += dt
+				if a.charge >= Athlete.CHARGE_MAX:
+					shoot(a)
+		elif a.charge >= 0.0:
+			shoot(a)
+
+
+func _aim(a: Athlete, move: Vector3) -> Vector3:
+	var d := Vector3(move.x, 0, move.z)
+	if d.length_squared() < 0.04:
+		d = Vector3(a.facing.x, 0, a.facing.z)
+	return d.normalized()
+
+
+# --- passing, throwing, dunking ---
+
+## The teammate a pass goes to: the one best lined up with the stick (or pass_dir), else the most open one ahead.
+func pick_receiver(a: Athlete) -> Athlete:
+	var aim := a.intent.pass_dir
+	if aim.length_squared() < 0.04:
+		aim = a.intent.move
+	aim = Vector3(aim.x, 0, aim.z)
+	var side := attack_side(a.team)
+	var best: Athlete = null
+	var best_score := -INF
+	for t in athletes:
+		if t == a or t.team != a.team or t.is_down():
+			continue
+		var to := Vector3(t.pos.x - a.pos.x, 0, t.pos.z - a.pos.z)
+		var dist := to.length()
+		var sc := 0.0
+		if aim.length_squared() >= 0.04:
+			sc = aim.normalized().dot(to / maxf(dist, 0.01)) * 10.0 - dist * 0.05
+		else:
+			sc = (t.pos.z - a.pos.z) * side * 0.2 + open_space(t) - dist * 0.08
+		if sc > best_score:
+			best_score = sc
+			best = t
+	return best
+
+
+## Distance from an athlete to the nearest standing opponent.
+func open_space(t: Athlete) -> float:
+	var near := 99.0
+	for o in athletes:
+		if o.team != t.team and not o.is_down():
+			near = minf(near, o.pos.distance_to(t.pos))
+	return near
+
+
+func pass_ball(a: Athlete) -> void:
+	var r := pick_receiver(a)
+	var from := a.hand()
+	var target: Vector3
+	if r == null:
+		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
+	else:
+		var c := r.center()
+		var rv := Vector3(r.vel.x, 0, r.vel.z)
+		target = c
+		for i in 4:   # lead the receiver: where they'll be when the ball arrives
+			var est := clampf(Vector2(target.x - from.x, target.z - from.z).length() / PASS_SPEED, 0.25, 1.6)
+			target = c + rv * est
+		target.y = maxf(target.y, Arena.ground_y(target.z) + 1.1)
+	var d := target - from
+	var t := clampf(Vector2(d.x, d.z).length() / PASS_SPEED, 0.25, 1.6)
+	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+	_release(a, from, v, "pass")
+	ball.pass_target = r
+	_count("passes")
+	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1})
+
+
+## How well-timed a throw's release was, 0..1: best when let go in the sweet spot of the charge meter.
+static func shot_quality(charge: float) -> float:
+	if charge < 0.72:
+		return lerpf(0.35, 1.0, clampf(charge / 0.72, 0.0, 1.0))
+	if charge <= 0.92:
+		return 1.0
+	return maxf(0.2, 1.0 - (charge - 0.92) * 2.5)
+
+
+func pressured(a: Athlete) -> bool:
+	for o in athletes:
+		if o.team != a.team and not o.is_down() and o.center().distance_to(a.center()) < PRESSURE_R:
+			return true
+	return false
+
+
+## How spread a throw from here would be (metres, one standard deviation at the ring), for the HUD and bots.
+func shot_spread(a: Athlete, quality: float) -> float:
+	var c := Arena.hoop_center(attack_side(a.team))
+	var from := a.hand()
+	var hd := Vector2(c.x - from.x, c.z - from.z).length()
+	var sigma := (0.2 + 0.045 * hd) * (1.9 - 1.3 * quality)
+	if pressured(a):
+		sigma *= 1.5
+	if not a.grounded:
+		sigma *= 1.15
+	return sigma
+
+
+func shoot(a: Athlete) -> void:
+	var side := attack_side(a.team)
+	var c := Arena.hoop_center(side)
+	var from := a.hand()
+	var q := shot_quality(a.charge)
+	var sigma := shot_spread(a, q) * shot_error_scale
+	var tgt := c + Vector3(rng.randfn(0.0, sigma), 0.0, rng.randfn(0.0, sigma))
+	var hd := Vector2(c.x - from.x, c.z - from.z).length()
+	var apex := maxf(from.y, Arena.HOOP_Y) + 2.2 + 0.16 * hd
+	var vy := sqrt(2.0 * Ball.GRAVITY * (apex - from.y))
+	var total := vy / Ball.GRAVITY + sqrt(2.0 * (apex - Arena.HOOP_Y) / Ball.GRAVITY)
+	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
+	_release(a, from, v, "shot")
+	ball.shot_team = a.team
+	a.charge = -1.0
+	_count("shots")
+	_count("shot_dist", hd)
+	_event({"type": "shot", "who": a.id, "quality": q, "dist": hd})
+
+
+func can_dunk(a: Athlete) -> bool:
+	if a.grounded or not a.has_ball:
+		return false
+	var c := Arena.hoop_center(attack_side(a.team))
+	var hd := Vector2(a.pos.x - c.x, a.pos.z - c.z).length()
+	return hd < DUNK_REACH and a.center().y > Arena.HOOP_Y - 0.6
+
+
+func start_dunk(a: Athlete) -> void:
+	a.state = Athlete.State.DUNK
+	a.dunk_t = 0.0
+	a.dunk_from = a.pos
+	a.dunk_side = attack_side(a.team)
+	a.charge = -1.0
+	a.facing = Vector3(0, 0, -a.dunk_side)
+	_count("dunk_tries")
+	_event({"type": "dunk_start", "who": a.id})
+
+
+## Feet position for a dunk's hand to be at `hand_at`: reaching out over the ring from the field side of it.
+func _dunk_feet(a: Athlete, hand_at: Vector3) -> Vector3:
+	var toward_field := Vector3(0, 0, -a.dunk_side)
+	return hand_at - Vector3.UP * (2.0 * a.size) + toward_field * 1.45
+
+
+func dunk_hand(a: Athlete) -> Vector3:
+	var toward_field := Vector3(0, 0, -a.dunk_side)
+	return a.pos + Vector3.UP * (2.0 * a.size) - toward_field * 1.45
+
+
+func _dunk_step(a: Athlete, dt: float) -> void:
+	a.dunk_t += dt / DUNK_TIME
+	var c := Arena.hoop_center(a.dunk_side)
+	var top := _dunk_feet(a, c + Vector3(0, 1.0, 0))
+	var low := _dunk_feet(a, c + Vector3(0, 0.3, 0))
+	var t := a.dunk_t
+	if t < 0.65:
+		var k := t / 0.65
+		k = 1.0 - (1.0 - k) * (1.0 - k)
+		a.pos = a.dunk_from.lerp(top, k)
+	else:
+		a.pos = top.lerp(low, minf((t - 0.65) / 0.35, 1.0))
+	a.vel = (a.pos - a.prev_pos) / maxf(dt, 0.0001)
+	a.up = a.up.slerp(Vector3.UP, clampf(10.0 * dt, 0.0, 1.0)).normalized()
+	if t >= 1.0:
+		# Slam: the ball goes down through the ring and the dunker drops off towards the field.
+		if a.has_ball:
+			_release(a, c + Vector3(0, 0.35, 0), Vector3(0, -7.0, 0), "dunk")
+			a.grab_cd = 0.8
+		a.state = Athlete.State.RUN
+		a.vel = Vector3(0, -3.0, -a.dunk_side * 2.0)
+		a.grounded = false
+
+
+func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
+	ball.holder = null
+	a.has_ball = false
+	a.charge = -1.0
+	ball.pos = from
+	ball.vel = v
+	ball.thrower = a
+	ball.kind = kind
+	ball.flight = 0.0
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.rimmed = false
+	a.grab_cd = maxf(a.grab_cd, 0.35)
+
+
+# --- contact ---
+
+func _contacts() -> void:
+	# Find every tackle that connects first, then apply them, so neither team wins ties by going first.
+	var hits := []
+	for a in athletes:
+		if a.state != Athlete.State.TACKLE:
+			continue
+		for b in athletes:
+			if b.team == a.team:
+				continue
+			var d := b.center() - a.center()
+			if d.length() > a.radius() + b.radius() + TACKLE_REACH:
+				continue
+			if not b.can_be_hit():
+				if b.state == Athlete.State.JUKE and not b.intent.jump:
+					_count("juked")
+					_event({"type": "juked", "who": b.id, "by": a.id})
+				continue
+			hits.append([a, b, d.normalized()])
+			break
+	var done := {}
+	for h in hits:
+		var a: Athlete = h[0]
+		var b: Athlete = h[1]
+		if done.has(a.id) or done.has(b.id):
+			continue
+		# Two tacklers meeting head on: the one bringing more speed and weight wins; close to even, both bounce.
+		var mutual := false
+		for h2 in hits:
+			if h2[0] == b and h2[1] == a:
+				mutual = true
+		if mutual:
+			var pa := a.vel.length() * a.power
+			var pb := b.vel.length() * b.power
+			done[a.id] = true
+			done[b.id] = true
+			if absf(pa - pb) < 0.15 * maxf(pa, pb):
+				a.after_hit(false)
+				b.after_hit(false)
+				_count("clashes")
+				_event({"type": "clash", "a": a.id, "b": b.id})
+			elif pa > pb:
+				_hit(a, b, h[2])
+			else:
+				_hit(b, a, -h[2])
+			continue
+		done[a.id] = true
+		_hit(a, b, h[2])
+	# Bodies push each other apart (lying bodies and dunkers don't).
+	for i in athletes.size():
+		var a := athletes[i]
+		if a.is_down() or a.state == Athlete.State.DUNK:
+			continue
+		for j in range(i + 1, athletes.size()):
+			var b := athletes[j]
+			if b.is_down() or b.state == Athlete.State.DUNK:
+				continue
+			var d := b.center() - a.center()
+			var need := a.radius() + b.radius()
+			var dist := d.length()
+			if dist >= need or dist < 0.0001:
+				continue
+			var n := d / dist
+			var overlap := need - dist
+			var wa := b.power / (a.power + b.power)
+			_nudge(a, -n * overlap * wa)
+			_nudge(b, n * overlap * (1.0 - wa))
+
+
+func _nudge(a: Athlete, push: Vector3) -> void:
+	if a.grounded:
+		a.x += push.x
+		a.s += push.z
+		a.pos = Arena.surface_point(a.x, a.s)
+	else:
+		a.pos += push
+
+
+func _hit(a: Athlete, b: Athlete, dir: Vector3) -> void:
+	var closing := (a.vel - b.vel).dot(dir)
+	var impact := maxf(closing, 0.0) * a.power / b.power
+	var hard := impact >= HARD_HIT or not b.grounded
+	var had_ball := b.has_ball
+	var was_dunking := b.state == Athlete.State.DUNK
+	if hard:
+		b.knock_down(dir, impact)
+		if had_ball:
+			_fumble(b, dir)
+		a.after_hit(true)
+		_count("hard_hits")
+		if had_ball:
+			_count("fumbles")
+		if was_dunking:
+			_count("dunks_stuffed")
+	else:
+		b.shove(dir, impact)
+		a.after_hit(false)
+		_count("soft_hits")
+	_event({"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
+			"stuffed": was_dunking and hard})
+
+
+func _fumble(b: Athlete, dir: Vector3) -> void:
+	var from := b.hand()
+	_release(b, from, dir * 5.0 + Vector3.UP * 6.0 + Vector3(rng.randf_range(-2, 2), 0, rng.randf_range(-2, 2)), "fumble")
+	b.grab_cd = 0.8
+
+
+# --- the ball ---
+
+func _ball_step(dt: float) -> void:
+	if ball.holder != null:
+		var h := ball.holder
+		ball.pos = dunk_hand(h) if h.state == Athlete.State.DUNK else h.hand()
+		ball.vel = h.vel
+		return
+	var side := ball.fly(dt)
+	if side != 0 and phase == Phase.PLAY:
+		_score(side)
+	if phase == Phase.PLAY:
+		_try_grab()
+
+
+func _score(side: int) -> void:
+	var team := 0 if side == 1 else 1
+	var dunk := ball.kind == "dunk"
+	var pts := POINTS_DUNK if dunk else POINTS_THROW
+	score[team] += pts
+	var by := ball.thrower
+	var own := by != null and by.team != team
+	var kind := "dunk" if dunk else ("own" if own else "throw")
+	_count("goals_" + kind)
+	_event({"type": "goal", "team": team, "points": pts, "kind": kind, "by": by.id if by != null else -1,
+			"rimmed": ball.rimmed})
+	phase = Phase.GOAL
+	phase_t = GOAL_TIME
+
+
+func _try_grab() -> void:
+	if ball.kind == "dunk":
+		return
+	var best: Athlete = null
+	var best_d := GRAB_REACH
+	for a in athletes:
+		if not a.can_grab():
+			continue
+		if ball.kind == "shot" and a.team == ball.shot_team:
+			continue
+		var d := _dist_to_body(a, ball.pos)
+		if d < best_d:
+			best_d = d
+			best = a
+	if best == null:
+		return
+	var how := "pickup"
+	if ball.kind == "pass" and ball.thrower != null:
+		how = "catch" if ball.thrower.team == best.team else "intercept"
+	elif ball.kind == "shot":
+		how = "block"
+	ball.holder = best
+	best.has_ball = true
+	best.charge = -1.0
+	ball.kind = ""
+	ball.pass_target = null
+	ball.shot_team = -1
+	_count(how + "s")
+	_event({"type": how, "who": best.id})
+
+
+func _dist_to_body(a: Athlete, p: Vector3) -> float:
+	var lo := a.pos + a.up * 0.3
+	var hi := a.pos + a.up * (a.height() + 0.3)
+	var seg := hi - lo
+	var t := clampf((p - lo).dot(seg) / seg.length_squared(), 0.0, 1.0)
+	return p.distance_to(lo + seg * t)
