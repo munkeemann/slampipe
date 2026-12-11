@@ -12,9 +12,9 @@ const ROLE_TEXT := {
 	"hopper": "HOPPER  light, jumps highest  -  JET: thrust in mid-air, once per jump",
 }
 const HELP := """MOVE  WASD / left stick      AIM  mouse / right stick      JUMP  Space / A      SPRINT  Shift / LT or L3
-SHOOT  Q / RT  (in the air over the hole: dunk)      PASS  E / RB      TACKLE  R / X  (with the ball: juke)
+THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the hole: dunk)      TACKLE  E / X or RB  (with the ball: juke)
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
-Shots and passes go exactly where the crosshair points.   Throw in = 2, dunk = 3.   Hard hits blow robots apart."""
+Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3."""
 
 var _match_ui: Control
 var _orange: Label

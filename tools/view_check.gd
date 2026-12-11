@@ -361,15 +361,12 @@ func _check_keyboard() -> void:
 	game.step_tick(DT)
 	_key(KEY_E, true)
 	game.step_tick(DT)
+	var tackle_on := a.intent.tackle
 	var pass_on := a.intent.pass_ball
 	_key(KEY_E, false)
-	_key(KEY_R, true)
-	game.step_tick(DT)
-	var tackle_on := a.intent.tackle
-	_key(KEY_R, false)
 	game.step_tick(DT)
 	var aim_ok := a.intent.aim.is_equal_approx(pc.aim_dir()) and a.intent.aim_from.is_equal_approx(pc.aim_from())
-	_report("keyboard + mouse: Q holds shoot, E passes, R tackles, the aim is the camera's ray", shoot and pass_on and tackle_on \
-			and aim_ok and not a.intent.shoot, "shoot %s pass %s tackle %s aim %s" % [shoot, pass_on, tackle_on, aim_ok])
+	_report("keyboard + mouse: Q holds the throw, E tackles, no pass key, the aim is the camera's ray", shoot and tackle_on \
+			and not pass_on and aim_ok and not a.intent.shoot, "shoot %s tackle %s pass %s aim %s" % [shoot, tackle_on, pass_on, aim_ok])
 	game.queue_free()
 	await process_frame

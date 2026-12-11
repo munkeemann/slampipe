@@ -12,6 +12,7 @@ var athlete_id := -1
 var team := 0
 var color := WHITE
 var split := false             # one of several cells: draw the border and the tag
+var power := -1.0              # 0..1 while the person holds a throw, else -1
 var _tag: Label
 
 
@@ -64,6 +65,20 @@ func _draw() -> void:
 	for dir in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
 		draw_line(c + dir * gap, c + dir * (gap + tick), color, 2.4 * k)
 	draw_circle(c, 2.0 * k, color)
+	# The throw's power while it's held: a plain bar under the crosshair (how hard, not whether it's right).
+	if power >= 0.0:
+		var w := 90.0 * k
+		var h := 6.0 * k
+		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, h))
+		draw_rect(r.grow(2.0 * k), SHADOW)
+		draw_rect(Rect2(r.position, Vector2(w * power, h)), color)
+
+
+## Called every frame with the person's athlete: shows the throw's power while it's held.
+func set_power(p: float) -> void:
+	if not is_equal_approx(p, power):
+		power = p
+		queue_redraw()
 
 
 ## For tools: what is drawn now.
