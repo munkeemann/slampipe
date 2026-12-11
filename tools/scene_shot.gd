@@ -143,6 +143,16 @@ func _init() -> void:
 		if n is Decal or n is Label3D or n is CPUParticles3D or n is GPUParticles3D:
 			n.get_parent().remove_child(n)
 			n.free()
+	# Nodes placed in world space (top_level: a blown-apart robot's pieces, effect rings) would get their parent's
+	# transform a second time in glTF, which has no such flag: hang them straight off the world root where they are.
+	for n in world.find_children("*", "Node3D", true, false):
+		var n3 := n as Node3D
+		if n3.top_level and n3.get_parent() != world and n3.is_visible_in_tree():
+			var g := n3.global_transform
+			n3.get_parent().remove_child(n3)
+			world.add_child(n3)
+			n3.top_level = false
+			n3.global_transform = g
 	var lights := []
 	for n in world.find_children("*", "Light3D", true, false):
 		var l := n as Light3D

@@ -201,7 +201,8 @@ static func safe(p: Vector3, extra: float = 0.02) -> Vector3:
 
 
 ## No person on this camera (bot-driven --humans players, shot renders): look where a player would. Carrying the ball
-## near enough to shoot, at the hole; otherwise the way the robot runs, a little down.
+## in the attacking half (about the centre line or nearer the hole), at the hole; otherwise the way the robot runs, a
+## little down.
 func auto_look(a: Athlete, dt: float) -> void:
 	var want_yaw := yaw
 	var want_pitch := PITCH_START
@@ -209,7 +210,7 @@ func auto_look(a: Athlete, dt: float) -> void:
 	if a.has_ball:
 		var hole := Arena.hole_center(Match.attack_side(a.team))
 		var to := hole - global_position
-		if Vector2(to.x, to.z).length() < 34.0:
+		if Vector2(to.x, to.z).length() < Arena.LIP_Z + Arena.HOLE_IN - 2.0:
 			f = Vector3(to.x, 0, to.z)
 			want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
 	if f.length_squared() > 0.0001:
