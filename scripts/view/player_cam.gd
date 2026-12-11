@@ -1,0 +1,219 @@
+class_name PlayerCam
+extends Camera3D
+## One person's third-person camera: over the right shoulder of their robot, turned by their mouse or right stick.
+## The crosshair is the middle of the screen, so the camera's own ray (-basis.z from its position) is the person's
+## aim (Game copies it into Intent.aim / aim_from every tick).
+##
+## Yaw and pitch go straight onto the camera (no smoothing: aim must feel direct). The point it orbits (the robot's
+## head) follows the robot with a little smoothing. The boom pulls in when the glass, the floor, a ramp or a deck is in
+## the way and eases back out, and the camera never leaves the box inside the glass, above the surfaces.
+
+const DIST := 6.0              # boom length, metres
+const SHOULDER := 1.0          # boom starts this far right of the head...
+const RISE := 0.6              # ...and this far above it (the robot sits low left, the aim point stays clear)
+const HEAD := 1.6              # head height at size 1 (Athlete.height() is 1.9)
+const PITCH_MIN := -0.87       # about -50 degrees: looking down
+const PITCH_MAX := 0.61        # about +35 degrees: looking up
+const PITCH_START := -0.14
+const GLASS_GAP := 0.4         # keep this far inside the side and back glass (more than FLOOR_GAP: Arena.clearance
+const FLOOR_GAP := 0.35        # counts the back glass too) and this far off the floor, ramps and decks
+const ROOF_GAP := 0.5
+const FOLLOW := 14.0           # 1/s: how fast the head point catches the robot across the ground
+const FOLLOW_Y := 9.0          # ... and up and down
+const FOLLOW_DOWN := 4.0       # ... while the robot is in bits
+const MAX_LAG := 0.7           # never further behind the head than this (falling off a launch, sprinting)...
+const MAX_LAG_DOWN := 1.5      # ... or this while the robot is in bits
+const BOOM_OUT := 3.0          # 1/s: easing back out after a pull-in
+const BOOM_STEP := 0.1
+const SNAP := 8.0              # further than this from the robot (kickoff teleport): jump there
+const HFOV := 95.0             # horizontal field of view to aim for; vertical is kept within VFOV_MIN..VFOV_MAX
+const VFOV_MIN := 42.0
+const VFOV_MAX := 70.0
+const AUTO_YAW_RATE := 3.0     # bot-driven cameras (--humans, scene_shot): how fast they turn
+const AUTO_PITCH_RATE := 2.0
+
+var athlete_id := -1
+var yaw := 0.0                 # 0 looks down +z; turning right lowers it
+var pitch := PITCH_START       # up is positive
+var pivot := Vector3.ZERO      # smoothed head point
+var reach := 99.0              # how far out along the boom the camera is (pulled in when blocked)
+var auto := false              # turned by auto_look (no person on it)
+var _shake := 0.0
+var _rng := RandomNumberGenerator.new()
+var _first := true
+
+
+func _ready() -> void:
+	_rng.seed = 7919 + athlete_id   # shake is part of the aim ray: keep runs repeatable
+	near = 0.1
+	far = 400.0
+	fit_aspect(16.0 / 9.0)
+
+
+## Picks the vertical field of view for a screen (or split cell) of this width / height.
+func fit_aspect(aspect: float) -> void:
+	keep_aspect = Camera3D.KEEP_HEIGHT
+	var v := rad_to_deg(2.0 * atan(tan(deg_to_rad(HFOV) * 0.5) / maxf(aspect, 0.1)))
+	fov = clampf(v, VFOV_MIN, VFOV_MAX)
+
+
+static func yaw_for_team(team: int) -> float:
+	return 0.0 if Match.attack_side(team) > 0 else PI
+
+
+func forward() -> Vector3:
+	return Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+
+
+## The camera's right and forward directions on the ground, for turning stick / WASD input into movement.
+func ground_axes() -> Array[Vector3]:
+	return [Vector3(-cos(yaw), 0.0, sin(yaw)), Vector3(sin(yaw), 0.0, cos(yaw))]
+
+
+## The aim ray: where the crosshair (screen centre) points, and where it starts.
+func aim_dir() -> Vector3:
+	return -global_basis.z
+
+
+func aim_from() -> Vector3:
+	return global_position
+
+
+## Turn by d radians: x to the right, y up.
+func turn(d: Vector2) -> void:
+	yaw = wrapf(yaw - d.x, -PI, PI)
+	pitch = clampf(pitch + d.y, PITCH_MIN, PITCH_MAX)
+
+
+func set_look(p_yaw: float, p_pitch: float) -> void:
+	yaw = wrapf(p_yaw, -PI, PI)
+	pitch = clampf(p_pitch, PITCH_MIN, PITCH_MAX)
+
+
+## Kickoff: behind the robot, looking down the pitch the way its team attacks.
+func reset_behind(a: Athlete) -> void:
+	set_look(yaw_for_team(a.team), PITCH_START)
+	_first = true
+	reach = 99.0
+
+
+func kick(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
+func head_point(a: Athlete, alpha: float = 1.0) -> Vector3:
+	var p := a.prev_pos.lerp(a.pos, clampf(alpha, 0.0, 1.0))
+	return p + Vector3.UP * (HEAD * a.size)
+
+
+## Move the camera with its robot (call every rendered frame after turning it).
+func follow(a: Athlete, alpha: float, dt: float) -> void:
+	var target := safe(head_point(a, alpha), 0.05)
+	if _first or pivot.distance_to(target) > SNAP:
+		pivot = target
+		_first = false
+	else:
+		var kx := 1.0 - exp(-(FOLLOW_DOWN if a.is_down() else FOLLOW) * dt)
+		var ky := 1.0 - exp(-(FOLLOW_DOWN if a.is_down() else FOLLOW_Y) * dt)
+		pivot = Vector3(lerpf(pivot.x, target.x, kx), lerpf(pivot.y, target.y, ky), lerpf(pivot.z, target.z, kx))
+		var lag := MAX_LAG_DOWN if a.is_down() else MAX_LAG
+		if pivot.distance_to(target) > lag:
+			pivot = target + (pivot - target).normalized() * lag
+	place(dt)
+
+
+## Puts the camera on its boom, looking along yaw / pitch. The boom runs from the head point out to the shoulder
+## anchor, then DIST back from there; where something is in the way the camera comes in along it toward the head.
+func place(dt: float) -> void:
+	var f := forward()
+	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
+	var anchor := safe(pivot + right * SHOULDER + Vector3.UP * RISE)
+	var total := pivot.distance_to(anchor) + DIST
+	var free := total
+	var t := BOOM_STEP
+	while t <= total + 0.001:
+		if not is_clear(_boom(anchor, f, t)):
+			# Narrow it down between the last clear step and this one, so a camera sliding along a ramp moves
+			# smoothly instead of in BOOM_STEP jumps.
+			var lo := maxf(t - BOOM_STEP, 0.0)
+			var hi := t
+			for i in 6:
+				var mid := (lo + hi) * 0.5
+				if is_clear(_boom(anchor, f, mid)):
+					lo = mid
+				else:
+					hi = mid
+			free = lo
+			break
+		t += BOOM_STEP
+	if free < reach or dt <= 0.0:
+		reach = free
+	else:
+		reach = minf(lerpf(reach, free, 1.0 - exp(-BOOM_OUT * dt)), free)
+	var p := _boom(anchor, f, reach)
+	if _shake > 0.0:
+		p += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.18
+		_shake = maxf(_shake - dt * 3.0, 0.0)
+	global_transform = Transform3D(Basis.looking_at(f, Vector3.UP), safe(p))
+
+
+## The point t metres along the boom: pivot -> anchor, then back from the anchor along -f.
+func _boom(anchor: Vector3, f: Vector3, t: float) -> Vector3:
+	var arm := anchor - pivot
+	var s0 := arm.length()
+	if t <= s0:
+		return pivot + (arm / s0 * t if s0 > 0.0001 else Vector3.ZERO)
+	return anchor - f * (t - s0)
+
+
+## How far the boom is out now, and how far it would be with nothing in the way.
+func boom_out() -> float:
+	return reach
+
+
+func boom_full() -> float:
+	return Vector2(SHOULDER, RISE).length() + DIST
+
+
+## Inside the glass with room to spare, under the roof, and clear of the floor, ramps and decks.
+static func is_clear(p: Vector3, gap: float = 0.0) -> bool:
+	if absf(p.x) > Arena.HALF_WID - GLASS_GAP - gap or absf(p.z) > Arena.BACK_Z - GLASS_GAP - gap:
+		return false
+	if p.y > Arena.CEILING - ROOF_GAP or p.y < Arena.ground_y(p.z) + FLOOR_GAP + gap:
+		return false
+	return Arena.clearance(p, 0.0).gap > FLOOR_GAP + gap
+
+
+## p moved into the clear space (the nearest fix along x, z, then up off the surface).
+static func safe(p: Vector3, extra: float = 0.02) -> Vector3:
+	var lim_x := Arena.HALF_WID - GLASS_GAP - extra
+	var lim_z := Arena.BACK_Z - GLASS_GAP - extra
+	var q := Vector3(clampf(p.x, -lim_x, lim_x), p.y, clampf(p.z, -lim_z, lim_z))
+	q.y = minf(q.y, Arena.CEILING - ROOF_GAP - extra)
+	q.y = maxf(q.y, Arena.ground_y(q.z) + FLOOR_GAP + extra)
+	# On a ramp the vertical gap is not the distance to the slope: lift until the real clearance is there too.
+	for i in 12:
+		var c := Arena.clearance(q, 0.0)
+		if c.gap > FLOOR_GAP + extra:
+			break
+		q.y += maxf(FLOOR_GAP + extra - c.gap, 0.02) * 1.2
+	return q
+
+
+## No person on this camera (bot-driven --humans players, shot renders): look where a player would. Carrying the ball
+## near enough to shoot, at the hole; otherwise the way the robot runs, a little down.
+func auto_look(a: Athlete, dt: float) -> void:
+	var want_yaw := yaw
+	var want_pitch := PITCH_START
+	var f := Vector3(a.facing.x, 0, a.facing.z)
+	if a.has_ball:
+		var hole := Arena.hole_center(Match.attack_side(a.team))
+		var to := hole - global_position
+		if Vector2(to.x, to.z).length() < 34.0:
+			f = Vector3(to.x, 0, to.z)
+			want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
+	if f.length_squared() > 0.0001:
+		want_yaw = atan2(f.x, f.z)
+	var dy := wrapf(want_yaw - yaw, -PI, PI)
+	yaw = wrapf(yaw + clampf(dy, -AUTO_YAW_RATE * dt, AUTO_YAW_RATE * dt), -PI, PI)
+	pitch = clampf(move_toward(pitch, want_pitch, AUTO_PITCH_RATE * dt), PITCH_MIN, PITCH_MAX)

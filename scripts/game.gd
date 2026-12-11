@@ -1,11 +1,15 @@
 extends Node3D
-## Slampipe: the join screen, then a match. Each keyboard layout or gamepad that joins controls one robot; bots
-## play the rest. The simulation (Match) steps at 60 Hz in _physics_process; views follow it in _process.
+## Slampipe: the join screen, then a match. The keyboard + mouse, and each gamepad, that joins controls one robot in
+## third person (its own camera; the screen splits for several people); bots play the rest. The simulation (Match)
+## steps at 60 Hz in _physics_process; views follow it in _process.
 ##
 ## Command line (after --):  --bots      skip the join screen and watch six bots
-##                           --quick     skip the join screen: WASD keyboard plays orange's dasher
+##                           --quick     skip the join screen: keyboard + mouse plays orange's dasher
+##                           --humans=N  N people's views without N devices: bots play those robots but each
+##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
 ##                           --skill=0.6 bot skill 0..1
 ##                           --quit-after=SECONDS   (smoke tests)
+## Tools can set fake_humans before adding the node, turn off its processing and call step_tick / step_frame.
 
 enum Mode { LOBBY, MATCH, PAUSE, OVER }
 
@@ -15,6 +19,7 @@ const ROLES := ["crusher", "dasher", "hopper"]
 var mode := Mode.LOBBY
 var arena_view: ArenaView
 var cam: CameraRig
+var split: SplitScreen
 var hud: Hud
 var ball_view: BallView
 var robot_views: Array[RobotView] = []
@@ -22,12 +27,16 @@ var m: Match
 var bots: Array[Bot] = []
 var controls := {}         # device name -> Controls
 var joined: Array = []     # [{device, team, slot, tag}]
-var humans := {}           # athlete id -> device
+var players: Array = []    # everyone with a camera, in split-screen order: [{id, tag, device}]
+var humans := {}           # athlete id -> device, for people on a real device
+var fake := {}             # athlete id -> true: a --humans player (a bot plays it; it still has a camera)
 var tags := {}             # athlete id -> "P1".. for people
+var fake_humans := 0
 var skill_i := 1
 var seed_n := 1
 var _t := 0.0
 var _quit_after := -1.0
+var _mouse_hold := false   # the window lost focus: leave the mouse alone until a click in the window
 
 
 func _ready() -> void:
@@ -39,10 +48,11 @@ func _ready() -> void:
 	ball_view = BallView.new()
 	ball_view.visible = false
 	add_child(ball_view)
+	split = SplitScreen.new()
+	add_child(split)
 	hud = Hud.new()
 	add_child(hud)
 	controls["kb1"] = Controls.new("kb1")
-	controls["kb2"] = Controls.new("kb2")
 	for p in Input.get_connected_joypads():
 		controls["pad%d" % p] = Controls.new("pad%d" % p)
 	Input.joy_connection_changed.connect(_on_joy)
@@ -53,10 +63,17 @@ func _ready() -> void:
 			skill_i = 0 if want < 0.45 else (2 if want > 0.75 else 1)
 		elif a.begins_with("--quit-after="):
 			_quit_after = float(a.substr(13))
-	if "--bots" in args:
+		elif a.begins_with("--humans="):
+			fake_humans = clampi(int(a.substr(9)), 0, 6)
+	if "--quick" in args or fake_humans > 0:
+		if "--quick" in args:
+			_join("kb1")
+		var k := 0
+		while joined.size() < fake_humans:
+			_join("fake%d" % k)
+			k += 1
 		_start_match()
-	elif "--quick" in args:
-		_join("kb1")
+	elif "--bots" in args:
 		_start_match()
 	else:
 		_enter_lobby()
@@ -84,8 +101,13 @@ func _enter_lobby() -> void:
 		rv.queue_free()
 	robot_views.clear()
 	ball_view.visible = false
+	split.clear()
+	players.clear()
+	humans.clear()
+	fake.clear()
 	hud.show_mode("lobby")
 	_refresh_lobby()
+	_update_mouse()
 
 
 func _taken(team: int, slot: int) -> bool:
@@ -177,7 +199,7 @@ func _refresh_lobby() -> void:
 	for k in controls:
 		if k.begins_with("pad"):
 			pads += 1
-	var info := "Join: A on a gamepad, Space (WASD keyboard) or Numpad 0 (arrow keys).   Left / Right: team.   Up / Down: robot.\n"
+	var info := "Join: A on a gamepad, or Space for keyboard + mouse.   Left / Right: team.   Up / Down: robot.   Back / Esc: leave.\n"
 	info += "Start / Enter: play (bots fill empty spots).   F2: watch six bots.   F3: bot skill: %s.   Gamepads connected: %d" % [SKILLS[skill_i][0], pads]
 	hud.update_lobby(rows, info)
 
@@ -201,21 +223,63 @@ func _unhandled_input(event: InputEvent) -> void:
 				_enter_lobby()
 
 
+# --- mouse ---
+
+func _kb_playing() -> bool:
+	return "kb1" in humans.values()
+
+
+## The mouse is captured (hidden, turning the camera) only in a running match that keyboard + mouse plays in, and
+## only while the window has focus; after the window loses it, a click in the window takes it back.
+func _update_mouse() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	var want := mode == Mode.MATCH and _kb_playing() and not _mouse_hold
+	var mm := Input.MOUSE_MODE_CAPTURED if want else Input.MOUSE_MODE_VISIBLE
+	if Input.mouse_mode != mm:
+		Input.mouse_mode = mm
+		(controls["kb1"] as Controls).reset_look()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		if mode == Mode.MATCH and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			(controls["kb1"] as Controls).add_mouse((event as InputEventMouseMotion).screen_relative)
+	elif event is InputEventMouseButton and event.pressed:
+		if mode == Mode.MATCH and _kb_playing() and _mouse_hold:
+			_mouse_hold = false
+			_update_mouse()
+			get_viewport().set_input_as_handled()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_mouse_hold = true
+		_update_mouse()
+
+
 # --- match ---
 
 func _start_match() -> void:
 	m = Match.new(seed_n)
 	seed_n += 1
 	humans.clear()
+	fake.clear()
 	tags.clear()
+	players.clear()
 	for j in joined:
 		var a := m.athletes[j.team * 3 + j.slot]
-		a.human = true
-		humans[a.id] = j.device
 		tags[a.id] = j.tag
+		players.append({"id": a.id, "tag": j.tag, "device": j.device})
+		if String(j.device).begins_with("fake"):
+			fake[a.id] = true
+		else:
+			a.human = true
+			humans[a.id] = j.device
+	players.sort_custom(func(x, y): return int(x.tag.substr(1)) < int(y.tag.substr(1)))
 	bots.clear()
 	for a in m.athletes:
-		if not a.human:
+		if not humans.has(a.id):
 			bots.append(Bot.new(a, m, SKILLS[skill_i][1], seed_n))
 	for rv in robot_views:
 		rv.queue_free()
@@ -226,14 +290,30 @@ func _start_match() -> void:
 		rv.setup(a.role, a.team, tags.get(a.id, ""))
 		robot_views.append(rv)
 	ball_view.visible = true
+	split.setup(m, players, cam)
+	for id in fake:
+		(split.cams[id] as PlayerCam).auto = true
+	# Your own tag would hang just off your crosshair: each person's camera leaves out their own robot's tag.
+	for p in players:
+		var bit := 1 << (10 + int(p.id))
+		for n in robot_views[p.id].find_children("*", "Label3D", true, false):
+			(n as Label3D).layers = bit
+		(split.cams[p.id] as PlayerCam).cull_mask &= ~bit
+	_mouse_hold = false
 	mode = Mode.MATCH
 	hud.show_mode("match")
 	hud.setup_cards(m, tags)
 	hud.set_help(not humans.is_empty())
 	hud.banner("3v3  -  GO!", Color(1.0, 0.85, 0.35), 1.4)
+	_update_mouse()
 
 
 func _physics_process(dt: float) -> void:
+	step_tick(dt)
+
+
+## One simulation tick: devices, menus, intents, the match.
+func step_tick(dt: float) -> void:
 	var presses := {}
 	for dev in controls:
 		presses[dev] = (controls[dev] as Controls).presses()
@@ -246,6 +326,7 @@ func _physics_process(dt: float) -> void:
 					if dev == "kb1" or dev.begins_with("pad"):
 						mode = Mode.PAUSE
 						hud.show_mode("pause")
+						_update_mouse()
 						return
 			_play_tick(dt, presses)
 		Mode.PAUSE:
@@ -253,6 +334,8 @@ func _physics_process(dt: float) -> void:
 				if "start" in presses[dev] or ("back" in presses[dev] and dev == "kb1"):
 					mode = Mode.MATCH
 					hud.show_mode("match")
+					_mouse_hold = false
+					_update_mouse()
 				elif "back" in presses[dev]:
 					_enter_lobby()
 					return
@@ -267,7 +350,6 @@ func _physics_process(dt: float) -> void:
 
 
 func _play_tick(dt: float, presses: Dictionary) -> void:
-	var axes := cam.ground_axes()
 	for id in humans:
 		var c: Controls = controls.get(humans[id])
 		var a := m.athletes[id]
@@ -277,15 +359,22 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 		var pr: Array[String] = []
 		if presses.has(humans[id]):
 			pr = presses[humans[id]]
+		var axes := (split.cams[id] as PlayerCam).ground_axes() if split.cams.has(id) else cam.ground_axes()
 		c.fill(a.intent, pr, axes[0], axes[1])
 	for b in bots:
 		b.update(dt)
+	# Everyone with a camera aims where its crosshair (the middle of their view) points.
+	for id in split.cams:
+		var pc := split.cams[id] as PlayerCam
+		m.athletes[id].intent.aim = pc.aim_dir()
+		m.athletes[id].intent.aim_from = pc.aim_from()
 	m.step(dt)
 	for e in m.take_events():
 		_on_event(e)
 	if m.phase == Match.Phase.OVER:
 		mode = Mode.OVER
 		hud.show_mode("over")
+		_update_mouse()
 		var w := -1
 		if m.score[0] != m.score[1]:
 			w = 0 if m.score[0] > m.score[1] else 1
@@ -308,9 +397,11 @@ func _on_event(e: Dictionary) -> void:
 			var head := "DUNK!" if e.kind == "dunk" else ("OWN GOAL!" if e.kind == "own" else "IN!")
 			hud.banner("%s  +%d %s" % [head, e.points, Match.team_name(e.team)], col, 2.4)
 			cam.kick(1.2 if e.kind == "dunk" else 0.6)
+			split.kick_near(m.ball.pos, 0.9 if e.kind == "dunk" else 0.4)
 		"hit":
 			if e.hard:
 				cam.kick(0.35 if not e.get("slam", false) else 0.8)
+				split.kick_near(m.athletes[e.on].pos, 0.6 if not e.get("slam", false) else 1.0)
 				if e.get("stuffed", false):
 					hud.toast("STUFFED!", Hud.team_color(m.athletes[e.by].team))
 				elif e.get("slam", false):
@@ -327,15 +418,22 @@ func _on_event(e: Dictionary) -> void:
 		"overtime":
 			hud.banner("OVERTIME  -  next score wins", Color(1.0, 0.85, 0.35), 2.5)
 		"kickoff":
-			pass
+			split.reset_behind(m)
 
 
 func _process(dt: float) -> void:
 	_t += dt
 	if _quit_after > 0.0 and _t > _quit_after:
-		print("smoke: ran %.1f s, mode %s, score %s" % [_t, Mode.keys()[mode], str(m.score) if m != null else "-"])
+		print("smoke: ran %.1f s, mode %s, score %s, views %d" % [_t, Mode.keys()[mode], str(m.score) if m != null else "-",
+				split.cams.size()])
 		get_tree().quit()
 		return
+	step_frame(dt)
+
+
+## One rendered frame: turn the cameras by their players' mouse / right stick, then pose every view.
+func step_frame(dt: float) -> void:
+	_update_mouse()
 	if m == null:
 		cam.drift(_t)
 		return
@@ -345,6 +443,22 @@ func _process(dt: float) -> void:
 	for i in robot_views.size():
 		robot_views[i].sync(m.athletes[i], alpha, dt if mode == Mode.MATCH else 0.0)
 	ball_view.sync(m.ball, alpha, dt)
-	var focus := m.ball.pos
-	cam.follow(focus, dt)
+	cam.follow(m.ball.pos, dt)
+	if mode == Mode.MATCH:
+		_turn_cams(dt)
+	else:
+		(controls["kb1"] as Controls).reset_look()
+	split.update(m, alpha, dt)
 	hud.update_match(m)
+
+
+func _turn_cams(dt: float) -> void:
+	for p in players:
+		var pc: PlayerCam = split.cams.get(p.id)
+		if pc == null:
+			continue
+		if fake.has(p.id):
+			if pc.auto:
+				pc.auto_look(m.athletes[p.id], dt)
+		elif controls.has(p.device):
+			pc.turn((controls[p.device] as Controls).look(dt))

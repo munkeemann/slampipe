@@ -1,7 +1,9 @@
 class_name CameraRig
 extends Camera3D
 ## Broadcast camera: high up on the -x side looking across the pitch, so orange attacks to the right (+z) and
-## teal to the left. Slides along with the play and shakes on big hits.
+## teal to the left. Slides along with the play and shakes on big hits. It is the view on the join screen and in
+## bots-only matches; when people play, SplitScreen shows their PlayerCams instead (and mirrors this one into a
+## split-screen cell nobody has).
 
 const HEIGHT := 21.0
 const BACK := -31.0
@@ -46,7 +48,8 @@ func _place(dt: float) -> void:
 	look_at(focus + offset * 0.3, Vector3.UP)
 
 
-## The camera's right and forward directions flattened onto the ground, for turning stick input into movement.
+## The camera's right and forward directions flattened onto the ground (people move relative to their own PlayerCam;
+## this is the fallback).
 func ground_axes() -> Array[Vector3]:
 	var r := global_basis.x
 	var f := -global_basis.z
