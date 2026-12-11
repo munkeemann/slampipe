@@ -483,8 +483,12 @@ static func _num(x: float, step: float = 0.01) -> Variant:
 
 
 ## The commit the game runs from, read straight from .git (a folder, or in a worktree a file pointing at one).
-## {} when there's no git (an exported build).
+## An exported build has no git: tools/build_win.py packs the commit in as res://build_stamp.txt ("<commit> <date>").
+## {} when there's neither.
 static func git_head() -> Dictionary:
+	if FileAccess.file_exists("res://build_stamp.txt"):
+		var st := FileAccess.get_file_as_string("res://build_stamp.txt").strip_edges().split(" ")
+		return {"commit": st[0], "build": st[1] if st.size() > 1 else ""}
 	var root := ProjectSettings.globalize_path("res://")
 	if root == "":
 		return {}
