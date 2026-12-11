@@ -14,7 +14,16 @@ extends RefCounted
 ##   join      Space                   A
 ##   start     Enter                   Start
 ##   back      Esc                     Back
+##   practice  P                       Y                  (join screen: the sandbox, alone)
 ## On the join screen WASD / the left stick pick team (left/right) and robot (up/down).
+## Sandbox keys (scripts/sandbox.gd reads them; they mean nothing elsewhere):
+##   sb_reset  R                       Back               the ball back to you
+##   sb_heavy / sb_medium / sb_light   1 / 2 / 3          robot class
+##   sb_prev / sb_next                 d-pad left / right robot class, the one before / after
+##   sb_spot   T                       d-pad up           next practice spot
+##   sb_foes   B                       d-pad down         opponents: none, dummies, bots
+##   sb_trail  G                       B                  the last throw's trail on / off
+## While `sandbox` is on the d-pad doesn't move the robot (it's sandbox keys); the left stick still does.
 ## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; the
 ## throw goes along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's held state:
 ## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
@@ -33,7 +42,8 @@ var device := "kb1"
 var pad := -1
 var invert_y := false
 var mouse_sens := MOUSE_SENS
-var _was := {}                 # button name -> held last tick, for presses
+var sandbox := false           # practice mode: the d-pad is sandbox keys, not movement
+var _was := {}               # button name -> held last tick, for presses
 var _mouse := Vector2.ZERO     # mouse motion since the last look()
 
 
@@ -80,6 +90,14 @@ func held() -> Dictionary:
 		h.right = _key(KEY_D)
 		h.up = _key(KEY_W)
 		h.down = _key(KEY_S)
+		h.practice = _key(KEY_P)
+		h.sb_reset = _key(KEY_R)
+		h.sb_heavy = _key(KEY_1) or _key(KEY_KP_1)
+		h.sb_medium = _key(KEY_2) or _key(KEY_KP_2)
+		h.sb_light = _key(KEY_3) or _key(KEY_KP_3)
+		h.sb_spot = _key(KEY_T)
+		h.sb_foes = _key(KEY_B)
+		h.sb_trail = _key(KEY_G)
 	else:
 		var st := _stick()
 		h.jump = _btn(JOY_BUTTON_A)
@@ -95,6 +113,13 @@ func held() -> Dictionary:
 		h.right = st.x > 0.6
 		h.up = st.y < -0.6
 		h.down = st.y > 0.6
+		h.practice = _btn(JOY_BUTTON_Y)
+		h.sb_reset = _btn(JOY_BUTTON_BACK)
+		h.sb_prev = _btn(JOY_BUTTON_DPAD_LEFT)
+		h.sb_next = _btn(JOY_BUTTON_DPAD_RIGHT)
+		h.sb_spot = _btn(JOY_BUTTON_DPAD_UP)
+		h.sb_foes = _btn(JOY_BUTTON_DPAD_DOWN)
+		h.sb_trail = _btn(JOY_BUTTON_B)
 	return h
 
 
@@ -108,6 +133,8 @@ static func shape(v: Vector2, inner: float, outer: float = 1.0) -> Vector2:
 
 func _stick() -> Vector2:
 	var v := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
+	if sandbox:
+		return shape(v, DEADZONE)
 	if _btn(JOY_BUTTON_DPAD_LEFT):
 		v.x = -1.0
 	if _btn(JOY_BUTTON_DPAD_RIGHT):
