@@ -1,0 +1,73 @@
+SLAMPIPE ON THE STEAM DECK  -  3v3 robot ramp-ball (an early prototype)
+
+This is the Linux version of the game: the Steam Deck runs it as it is. It doesn't need Proton or
+anything else installed. The whole game is one file, Slampipe.x86_64.
+
+PUTTING IT ON THE DECK (once, about 10 minutes)
+  1. Switch to Desktop Mode: press the Steam button, then Power, then Switch to Desktop.
+     Steam + X brings up the on-screen keyboard whenever you need to type.
+  2. Open the web browser and go to
+         https://github.com/munkeemann/slampipe/releases
+     Under the newest release, click Slampipe-steamdeck-<date>.tar.gz. It lands in Downloads.
+  3. Open Dolphin (the folder icon on the taskbar) and go to Downloads. Right-click the file and pick
+     Extract > Extract archive here. You get a folder called Slampipe. Move it somewhere it can stay,
+     like your Home folder (drag it onto Home on the left and pick Move Here).
+  4. Open the Slampipe folder. Right-click Slampipe.x86_64 > Properties > Permissions and make sure
+     "Is executable" (or "Allow executing file as program") is ticked. It usually is already. OK.
+  5. Open Steam (the icon on the desktop). At the bottom left, click Add a Game > Add a Non-Steam
+     Game. Click Browse, go to the Slampipe folder, pick Slampipe.x86_64 and click Open. Make sure
+     its box is ticked, then click Add Selected Programs.
+     (If Browse shows no file, set the file type at the bottom to All Files.)
+     Nicer name: in the Steam library, right-click Slampipe.x86_64 > Properties and type Slampipe.
+  6. Double-click Return to Gaming Mode on the desktop.
+
+SETTING UP THE CONTROLS (once)
+  In Gaming Mode, Slampipe is in the Library under Non-Steam. Before the first game:
+  1. Open its page and press the controller icon to the right of the Play button.
+  2. Pick the current layout at the top, then Templates, then Gamepad, and apply it.
+  That makes the Deck's buttons reach the game like an Xbox controller, which is what Slampipe
+  reads. The trackpads do nothing with this layout, and nothing in the game needs them.
+  Also leave Properties > Compatibility switched off: it's a Linux game and must not run in Proton.
+
+PLAYING
+  Press Play. The game fills the screen. Everything works with the Deck's buttons alone:
+  in menus the d-pad or left stick moves, A picks, B goes back.
+  Always start it from Steam (Gaming Mode is best). Double-clicked in Desktop Mode, the Deck's
+  buttons act as a mouse and keyboard instead of a controller.
+  - Play: on the join screen press A to take a robot. Left stick left / right picks a team, up / down
+    a robot. The Menu button (three lines, right of the screen) starts. X changes how good the bots
+    are, Y goes to practice. Bots play every robot nobody took.
+  - More people: pair more controllers (Bluetooth, or USB through a dock). Each one that presses A
+    on the join screen gets a robot and the screen splits. There's no online play.
+  - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
+  - Quit: Quit on the game's front menu, or the Steam button > Exit Game.
+
+CONTROLS ON THE DECK
+  move              left stick (or the d-pad)
+  aim / camera      right stick
+  throw / shoot     L2 (hold for power, let go to throw)
+  melee             X or R1
+  ability           L1 or Y
+  jump              A
+  sprint            R2 (or click the left stick in)
+  pause             Menu button (three lines, right of the screen)
+  leave / back      View button (two squares, left of the screen); B in menus
+
+  The game's own help shows Xbox names: LT / RT / LB / RB are L2 / R2 / L1 / R1 on the Deck,
+  Start is the Menu button and Back is the View button.
+
+  Aim at a teammate to pass. Aim into the open air above the hole and hold for power to shoot.
+  Jump at the hole and throw to dunk.
+
+  If the game runs unevenly, press the ... button > Performance and set the frame rate limit to 30.
+
+HELPING OUT
+  The game keeps a log of every match on the Deck (nothing is sent anywhere). In Desktop Mode, open
+  Dolphin, click in the address bar at the top and type
+      ~/.local/share/godot/app_userdata/Slampipe/sessions
+  then Enter. Right-click the newest folder > Compress, and send the file over with what felt fun or
+  off. Those logs show exactly what happened in your games.
+
+FOR THE CURIOUS
+  Slampipe.x86_64 is a 64-bit Linux (x86_64) program. It runs on other Linux PCs too, with any
+  graphics card that does Vulkan. Settings and logs live in ~/.local/share/godot/app_userdata/Slampipe.

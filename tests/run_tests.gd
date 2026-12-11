@@ -45,6 +45,9 @@ func _init() -> void:
 	_pass_and_catch()
 	_interception()
 	_stuffed_dunk()
+	_paint()
+	_guard_and_wing()
+	_jet_dunk()
 	_own_goal()
 	_clock_and_overtime()
 	_aimed_shots()
@@ -229,8 +232,8 @@ func _dunk() -> void:
 
 
 func _throw() -> void:
-	# [who, distance, should it go in]: the light's arm reaches about 15 m, the medium's about 26 m.
-	for spec in [[2, 12.0, true], [2, 20.0, false], [1, 20.0, true], [1, 24.0, true], [0, 20.0, false]]:
+	# [who, distance, should it go in]: the light's arm reaches about 19 m, the medium's about 26 m.
+	for spec in [[2, 15.0, true], [2, 23.0, false], [1, 20.0, true], [1, 24.0, true], [0, 20.0, false]]:
 		var m := fresh()
 		m.shot_error_scale = 0.0
 		var a := m.athletes[spec[0]]
@@ -864,6 +867,184 @@ func _stuffed_dunk() -> void:
 		ok(true, "the defender couldn't reach the dunker this time (positions only)")
 
 
+## The heavy owns the paint (Match.PAINT_R round either hole): the user's "Shaq".
+func _paint() -> void:
+	var zin := 36.0      # (7, 36): flat floor inside the +z paint, just off the mound's foot
+	var zout := 20.0     # (7, 20): out on the court
+	ok(Match.in_paint(Vector3(7.0, 0.0, zin)) and not Match.in_paint(Vector3(7.0, 0.0, zout))
+			and Match.in_paint(Vector3(-7.0, 0.0, -zin)), "the paint: round both holes, not out on the court")
+	# Nothing flattens him there, and he keeps the ball.
+	for z in [zin, zout]:
+		var m := fresh()
+		var h := m.athletes[3]          # teal crusher
+		var a := m.athletes[1]          # orange dasher
+		h.spawn(7.0, z, Vector3(-1, 0, 0))
+		give(m, h)
+		a.spawn(5.0, z, Vector3(1, 0, 0))
+		var hard := m._land(a, h, Vector3(1, 0, 0), 20.0, false)
+		if z == zin:
+			ok(not hard and not h.is_down() and h.has_ball, "a heavy in the paint can't be flattened: he keeps the ball")
+		else:
+			ok(hard and h.is_down() and not h.has_ball, "out on the court the same hit flattens him")
+	# His hits there flatten a carrier however soft, and the ball pops his way, the carrier's team a beat late.
+	for z in [zin, zout]:
+		var m := fresh()
+		var h := m.athletes[3]
+		var c := m.athletes[1]
+		h.spawn(7.0, z, Vector3(-1, 0, 0))
+		c.spawn(5.6, z, Vector3(0, 0, 1))
+		give(m, c)
+		var hard := m._land(h, c, Vector3(-1, 0, 0), 3.0, false)
+		if z == zin:
+			var toward := m.ball.vel.dot(Vector3(1, 0, 0))
+			ok(hard and c.is_down() and m.ball.holder == null and toward > 0.5 and m.athletes[0].grab_cd >= 0.3
+					and m.athletes[2].grab_cd >= 0.3,
+					"a soft hit by a heavy in his paint flattens the carrier and the ball pops toward him (%.1f m/s)" % toward)
+		else:
+			ok(not hard and c.has_ball, "out on the court the same soft hit is only a bump")
+	# Nobody steals from him there.
+	for z in [zin, zout]:
+		var m := fresh()
+		var c := m.athletes[3]
+		var l := m.athletes[2]
+		c.spawn(7.0, z, Vector3(1, 0, 0))
+		m.give_ball(c)
+		c.ball_side = 1.0
+		m.step(DT)
+		m.take_events()
+		var bp := m.held_ball(c)
+		l.spawn(bp.x, z + 2.0, Vector3(0, 0, -1))
+		var dir := Vector3(bp.x - l.pos.x, 0, bp.z - l.pos.z).normalized()
+		l.vel = dir * 6.0
+		var evs := run(m, 0.5, func(i):
+			l.intent.move = dir
+			l.intent.tackle = i == 0)
+		if z == zin:
+			ok(find(evs, "steal").is_empty() and c.has_ball, "a swipe at a heavy's ball in his paint gets nothing")
+		else:
+			ok(not find(evs, "steal").is_empty(), "out on the court the same swipe steals it")
+	# A dunk at his rim: a light's is swatted with him standing; a medium's only if he jumps for it.
+	for spec in [[2, false, true, "a light's dunk, him standing: swatted"],
+			[1, false, false, "a medium's dunk, him standing: it goes down"],
+			[1, true, true, "a medium's dunk, him jumping for it: swatted"]]:
+		var m := fresh()
+		var d := m.athletes[spec[0]]
+		var h := m.athletes[3]
+		var c := Arena.hole_center(1)
+		h.spawn(0.0, c.z - 3.8, Vector3(0, 0, -1))
+		d.pos = c + Vector3(0, 0.3, -2.8)
+		d.prev_pos = d.pos
+		d.grounded = false
+		d.vel = Vector3(0, 2, 6)
+		give(m, d)
+		m.start_dunk(d)
+		var evs := run(m, 1.0, func(i): h.intent.jump = spec[1] and i == 0)
+		var hit := find(evs, "hit")
+		var goal := find(evs, "goal")
+		if spec[2]:
+			ok(hit.get("swat", false) and goal.is_empty() and d.is_down(), "%s (%s)" % [spec[3], str(hit)])
+		else:
+			ok(hit.is_empty() and goal.get("kind", "") == "dunk", "%s (%s)" % [spec[3], str(goal)])
+	# He contests a shot from further off than anyone else.
+	var m5 := fresh()
+	var sh := m5.athletes[1]
+	sh.spawn(7.0, zout, Vector3(0, 0, 1))
+	give(m5, sh)
+	m5.athletes[3].spawn(7.0, zout + 3.0, Vector3(0, 0, -1))
+	var by_heavy := m5.pressured(sh)
+	m5.athletes[3].spawn(-12.0, -15.0, Vector3(1, 0, 0))
+	m5.athletes[4].spawn(7.0, zout + 3.0, Vector3(0, 0, -1))
+	ok(by_heavy and not m5.pressured(sh), "a heavy 3 m off pressures a shot; a medium 3 m off doesn't")
+
+
+## The light is the point guard (quick release, quick passes); the medium is too big for guards (no steals from him
+## mid-dash).
+func _guard_and_wing() -> void:
+	var m := fresh()
+	var l := m.athletes[2]
+	var w := m.athletes[1]
+	ok(l.power_time < w.power_time - 0.15 and absf(Match.power_at(l.power_time, l.power_time) - 1.0) < 0.001
+			and Match.power_at(l.power_time, w.power_time) < 0.8,
+			"the light's throw reaches full power in %.2f s, the others' in %.2f" % [l.power_time, w.power_time])
+	# The same 14 m pass from each: the light's gets there sooner and flatter.
+	var flight := {}
+	for who in [1, 2]:
+		var mp := fresh()
+		var a := mp.athletes[who]
+		var mate := mp.athletes[0]
+		a.spawn(0.0, -10.0, Vector3(0, 0, 1))
+		mate.spawn(0.0, 4.0, Vector3(0, 0, -1))
+		give(mp, a)
+		var box := {"t": -1.0, "top": -INF}
+		run(mp, 2.5, func(i):
+			aim_at(a, mate.center())
+			a.intent.shoot = i == 0
+			if mp.ball.holder == null:
+				box.top = maxf(box.top, mp.ball.pos.y)
+			if box.t < 0.0 and mp.ball.holder == mate:
+				box.t = i * DT)
+		flight[who] = box
+	ok(flight[2].t > 0.0 and flight[2].t < flight[1].t - 0.1 and flight[2].top < flight[1].top,
+			"the light's pass gets there sooner and flatter (%.2f s, %.1f m up) than the medium's (%.2f s, %.1f m up)" % [
+			flight[2].t, flight[2].top, flight[1].t, flight[1].top])
+	# A swipe at a dashing medium's ball gets nothing; the same swipe at him not dashing steals it.
+	for dashing in [true, false]:
+		var md := fresh()
+		var c := md.athletes[4]           # teal dasher
+		var g := md.athletes[2]           # orange hopper
+		c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		md.give_ball(c)
+		c.ball_side = 1.0
+		md.step(DT)
+		md.take_events()
+		if dashing:
+			c.state = Athlete.State.DASH
+			c.timer = 1.0
+		var bp := md.held_ball(c)
+		g.spawn(bp.x, 2.0, Vector3(0, 0, -1))
+		var dir := Vector3(bp.x - g.pos.x, 0, bp.z - g.pos.z).normalized()
+		g.vel = dir * 6.0
+		var evs := run(md, 0.12, func(i):
+			if dashing:
+				c.state = Athlete.State.DASH
+				c.timer = 1.0
+			g.intent.move = dir
+			g.intent.tackle = i == 0)
+		if dashing:
+			ok(find(evs, "steal").is_empty() and c.has_ball, "a swipe at a dashing medium's ball gets nothing")
+		else:
+			ok(not find(evs, "steal").is_empty(), "the same swipe at him not dashing steals it")
+
+
+## The medium is the dunker: a jet in the air carries a dunk in from far out (tools/dunk_reach.gd maps it all: about
+## 12 m for the medium with a jet, 5-5.5 m for a plain jump).
+func _jet_dunk() -> void:
+	for spec in [[1, 11.0, 27, true, "the medium, taking off 11 m out and jetting 0.45 s later, dunks"],
+			[1, 11.0, -1, false, "the same take-off without the jet comes down short"],
+			[2, 8.0, -1, false, "the light can't dunk from a jump 8 m out"]]:
+		var m := fresh()
+		var a := m.athletes[spec[0]]
+		var c := Arena.hole_center(1)
+		a.spawn(0.0, c.z - spec[1] - 22.0, Vector3(0, 0, 1))
+		give(m, a)
+		var box := {"took": -1}
+		var evs := run(m, 5.0, func(i):
+			var to := Vector3(c.x - a.pos.x, 0, c.z - a.pos.z)
+			var landed: bool = box.took >= 0 and i > box.took + 5 and a.grounded   # came down: stop (no run up the lip)
+			a.intent.move = to.normalized() if a.state != Athlete.State.DUNK and not landed else Vector3.ZERO
+			a.intent.sprint = a.grounded and not landed
+			a.intent.jump = false
+			a.intent.ability = false
+			if box.took < 0 and a.grounded and to.length() <= spec[1]:
+				box.took = i
+				a.intent.jump = true
+			if spec[2] > 0 and box.took >= 0 and i == box.took + spec[2]:
+				a.intent.ability = true
+			a.intent.shoot = not a.grounded and m.can_dunk(a))
+		var dunked: bool = find(evs, "goal").get("kind", "") == "dunk"
+		ok(dunked == spec[3], "%s (%s)" % [spec[4], "dunked" if dunked else "no dunk"])
+
+
 func _own_goal() -> void:
 	var m := fresh()
 	var a := m.athletes[4]   # teal, attacks -z; this goes into the +z hole
@@ -1399,7 +1580,7 @@ func _momentum_throws() -> void:
 	var far := {}
 	for how in ["stand", "run"]:
 		var m := fresh()
-		var a := m.athletes[2]
+		var a := m.athletes[0]   # the heavy: the light's passes are a flick now, faster than any arm
 		var at_z := 4.0 if how == "stand" else -16.0
 		a.spawn(0.0, at_z, Vector3(0, 0, 1))
 		give(m, a)
@@ -1420,16 +1601,16 @@ func _momentum_throws() -> void:
 		far[how] = {"d": box.d, "short": p5.get("short", false), "miss": launch_miss(p5.get("from", Vector3.ZERO),
 				p5.get("v", Vector3.ZERO), Vector3(0.0, Ball.RADIUS, box.rel))}
 	ok(far.stand.short and far.stand.d > 1.0 and not far.run.short and far.run.miss < 0.001 and far.run.d < 0.06,
-			"running at a point reaches further: 22 m out, the light falls %.1f m short standing (short %s), hits it on a sprint (launch %.4f m off, the flight %.2f m)" % [
+			"running at a point reaches further: 22 m out, the heavy falls %.1f m short standing (short %s), hits it on a sprint (launch %.4f m off, the flight %.2f m)" % [
 			far.stand.d, far.stand.short, far.run.miss, far.run.d])
-	# Bots throw with the same physics and still land it where they meant: the light's perfect shot from 18 m (past
+	# Bots throw with the same physics and still land it where they meant: the light's perfect shot from 21 m (past
 	# its standing reach) falls short standing and drops in on a sprint at the hole.
 	var got := {}
 	for how in ["stand", "run"]:
 		var mb := fresh()
 		mb.shot_error_scale = 0.0
 		var b := mb.athletes[2]
-		b.spawn(1.0, Arena.hole_center(1).z - 18.4, Vector3(0, 0, 1))
+		b.spawn(1.0, Arena.hole_center(1).z - 21.4, Vector3(0, 0, 1))
 		give(mb, b)
 		if how == "run":
 			b.vel = Vector3(0, 0, Athlete.SPRINT_SPEED * b.sprint_mult * b.speed_mult * Athlete.CARRY_SPEED)
@@ -1501,7 +1682,7 @@ func _class_speeds() -> void:
 			"the classes run at clearly different speeds (light %.1f, medium %.1f, heavy %.1f m/s)"
 			% [tops.hopper, tops.dasher, tops.crusher])
 	var m := fresh()
-	ok(m.athletes[2].stamina_mult > 1.5 and m.athletes[1].arm > m.athletes[2].arm + 3.0
+	ok(m.athletes[2].stamina_mult > 1.5 and m.athletes[1].arm > m.athletes[2].arm + 2.0
 			and m.athletes[0].aoe_tackle and not m.athletes[1].aoe_tackle,
 			"the light sprints longest, the medium throws furthest, the heavy's tackles hit all round him")
 
