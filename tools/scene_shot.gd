@@ -10,7 +10,7 @@ extends SceneTree
 ## is a low camera off to the side of the centre circle, looking up enough to have the ball and the ring of robots.
 ## --cam=player: athlete --who's third-person camera (scripts/view/player_cam.gd), as its player would see it: it
 ## turns like a person would (the way the robot runs; at the hole while carrying the ball), the dunk, hit and slam
-## shots wait for a moment --who is in, and the render gets the plain crosshair in the middle.
+## shots wait for a moment --who is in, and the render gets the plain crosshair where the game draws it (up the middle).
 ## sandbox: --who alone with the ball --back=22 m out from the hole it attacks, aiming a held, full-power throw (the
 ## pitch that drops it in, else the one that flies furthest; --pitch=deg forces one), with the sandbox guides: the arc
 ## and the reach line.
@@ -344,7 +344,7 @@ func _init() -> void:
 	var fov := cam.fov
 	if pc != null:
 		cam_pos = pc.global_position
-		cam_look = cam_pos + pc.aim_dir() * 10.0
+		cam_look = cam_pos - pc.global_basis.z * 10.0   # the view; the aim is reticle_frac up the picture
 		fov = pc.fov
 	elif flags.cam == "close" and not staged.is_empty():
 		cam_pos = staged.cam_pos
@@ -446,6 +446,7 @@ func _init() -> void:
 		me.intent.aim_from = cam_pos
 		aim = m.aim_info(me)
 		info["crosshair"] = [CrossHair.WHITE.r, CrossHair.WHITE.g, CrossHair.WHITE.b]
+		info["crosshair_up"] = pc.reticle_frac()
 	var f := FileAccess.open(out.path_join(name + ".json"), FileAccess.WRITE)
 	f.store_string(JSON.stringify(info))
 	f.close()

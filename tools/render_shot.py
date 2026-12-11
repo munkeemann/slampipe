@@ -5,7 +5,8 @@ blender -b --factory-startup --python tools/render_shot.py -- <scene.glb> <scene
 Rebuilds the game's lights from the json (sun, floodlight spots, little omnis; as in the game only the sun casts
 shadows) and a dark night sky. Emissive materials come through glTF. Not reproduced: glow/bloom, decals (the ball's
 shadow), labels, particles.
-A json "crosshair" colour (scene_shot --cam=player) draws the player's plain crosshair in the middle of the picture.
+A json "crosshair" colour (scene_shot --cam=player) draws the player's plain crosshair up the middle of the picture
+("crosshair_up": the fraction of the way to the top, PlayerCam.reticle_frac).
 """
 import bpy, json, math, sys
 from mathutils import Vector
@@ -105,7 +106,7 @@ if info.get("crosshair"):
     w, h = img.size
     px = np.array(img.pixels[:], dtype=np.float32).reshape(h, w, 4)
     k = min(max(min(w / 1600.0, h / 900.0) * 1.6, 0.7), 1.2)
-    cx, cy = w / 2.0, h / 2.0
+    cx, cy = w / 2.0, h / 2.0 + h / 2.0 * float(info.get("crosshair_up", 0.0))   # rows count up from the bottom
 
     def box(x0, y0, x1, y1, c):
         px[int(round(y0)):int(round(y1)), int(round(x0)):int(round(x1)), :3] = c
