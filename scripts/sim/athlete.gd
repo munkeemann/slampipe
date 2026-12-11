@@ -18,6 +18,10 @@ const AIR_ACCEL := 7.0
 const JUMP_V := 8.5
 const TACKLE_SPEED := 15.5
 const TACKLE_AIR_SPEED := 11.0
+# A tackle lunges on top of the run-up: the speed you were already carrying its way, plus TACKLE_LUNGE, between
+# TACKLE_MIN (from a standstill) and TACKLE_SPEED. Standing tackles bump; sprinting ones flatten.
+const TACKLE_LUNGE := 3.0
+const TACKLE_MIN := 6.5
 const TACKLE_TIME := 0.28
 const TACKLE_COOLDOWN := 1.3
 const MISS_RECOVER := 0.45     # sluggish after a whiffed tackle
@@ -30,8 +34,8 @@ const GETUP_SHIELD := 0.6      # can't be flattened again straight after standin
 const STAMINA_DRAIN := 0.32
 const STAMINA_REGEN := 0.22
 const CARRY_SPEED := 0.93
-const CHARGE_MAX := 1.4
-const POWER_TIME := 1.4         # a person's throw: holding shoot this long is full power (it then waits at full)        # a throw held this long goes anyway
+const CHARGE_MAX := 1.4        # a bot's throw held this long goes anyway
+const POWER_TIME := 1.4        # a person's throw: holding shoot this long is full power (it then waits at full)
 const BOOST_SPEED := 15.5
 const BOOST_TIME := 1.6
 const JET_UP := 10.0
@@ -42,9 +46,9 @@ const JET_FORWARD := 4.0
 ##   dasher:  all-rounder. BOOST: rockets for a moment (faster, quicker to turn).
 ##   hopper:  light, jumps highest. JET: a thrust in mid-air (once per jump), up and forward.
 const ROLES := {
-	"crusher": {"size": 1.2, "speed": 0.9, "power": 1.4, "jump": 0.9, "ability": "slam", "cooldown": 9.0},
-	"dasher": {"size": 1.0, "speed": 1.03, "power": 1.0, "jump": 1.0, "ability": "boost", "cooldown": 7.0},
-	"hopper": {"size": 0.85, "speed": 1.06, "power": 0.75, "jump": 1.15, "ability": "jet", "cooldown": 3.0},
+	"crusher": {"size": 1.2, "speed": 0.84, "accel": 0.75, "power": 1.4, "jump": 0.9, "ability": "slam", "cooldown": 12.0},
+	"dasher": {"size": 1.0, "speed": 1.14, "accel": 0.95, "power": 1.0, "jump": 1.0, "ability": "boost", "cooldown": 7.0},
+	"hopper": {"size": 0.85, "speed": 1.0, "accel": 1.2, "power": 0.75, "jump": 1.15, "ability": "jet", "cooldown": 3.0},
 }
 
 var id := 0
@@ -55,6 +59,7 @@ var ability := "boost"
 var ability_cooldown := 7.0
 var size := 1.0
 var speed_mult := 1.0
+var accel_mult := 1.0
 var power := 1.0
 var jump_mult := 1.0
 var human := false
@@ -99,6 +104,7 @@ func set_role(r: String) -> void:
 	var d: Dictionary = ROLES[r]
 	size = d.size
 	speed_mult = d.speed
+	accel_mult = d.accel
 	power = d.power
 	jump_mult = d.jump
 	ability = d.ability
@@ -190,13 +196,22 @@ func start_tackle(dir: Vector3) -> void:
 	facing = dir
 	hit_someone = false
 	charge = -1.0
+	var sp := lunge_speed(dir)
 	if grounded:
-		vx = dir.x * TACKLE_SPEED
-		vs = dir.z * TACKLE_SPEED
+		vx = dir.x * sp
+		vs = dir.z * sp
 	else:
-		vel.x = dir.x * TACKLE_AIR_SPEED
-		vel.z = dir.z * TACKLE_AIR_SPEED
+		vel.x = dir.x * sp
+		vel.z = dir.z * sp
 		vel.y = maxf(vel.y, 1.5)
+
+
+## How fast a tackle thrown this way would lunge: the run-up carried that way plus a kick.
+func lunge_speed(dir: Vector3) -> float:
+	var run := maxf(Vector3(vel.x, 0, vel.z).dot(dir), 0.0)
+	if grounded:
+		return clampf(run + TACKLE_LUNGE, TACKLE_MIN, TACKLE_SPEED)
+	return clampf(run + TACKLE_LUNGE * 0.6, TACKLE_MIN * 0.8, TACKLE_AIR_SPEED)
 
 
 func start_juke(dir: Vector3) -> void:
@@ -329,7 +344,7 @@ func _move_ground(dt: float) -> void:
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
 	if ctl > 0.0 and want.length_squared() > 0.01:
 		var target := Vector2(want.x, want.z) * top_speed()
-		v2 = v2.move_toward(target, ACCEL * ctl * (1.6 if boosting() else 1.0) * dt)
+		v2 = v2.move_toward(target, ACCEL * accel_mult * ctl * (1.6 if boosting() else 1.0) * dt)
 		_turn_to(_face(want), 14.0, dt)
 	else:
 		var brake := BRAKE

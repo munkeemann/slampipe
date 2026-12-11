@@ -1,8 +1,8 @@
 # Slampipe (prototype)
 
 3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole in the other team's deck: throw it in from
-anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. Hard tackles blow robots apart;
-they reassemble a second later. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
+anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. A sprinting tackle into
+someone's side blows them apart (they reassemble a second later); slow or glancing ones just bump. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
 each in third person (the screen splits), and bots play the rest.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
@@ -43,16 +43,21 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
 
 ## Robots
 
-| Robot   | Build                         | Ability                                              |
-|---------|-------------------------------|------------------------------------------------------|
-| Crusher | heavy, slow, hits hardest     | SLAM (9 s): ground pound blows apart robots within 4 m |
-| Dasher  | all-rounder                   | BOOST (7 s): 1.6 s of rocket speed                    |
-| Hopper  | light, fast, jumps highest    | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
+| Robot   | Build                                             | Ability                                              |
+|---------|---------------------------------------------------|------------------------------------------------------|
+| Crusher | heavy, slowest (sprint 9.7 m/s), slow to get going, hits hardest | SLAM (12 s): ground pound blows apart robots within 1.6 m and bumps the rest within 4 m |
+| Dasher  | fastest (sprint 13.1 m/s), a little slow to turn  | BOOST (7 s): 1.6 s of rocket speed                    |
+| Hopper  | light, middling speed (11.5 m/s), the quickest to start and turn, jumps highest | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
 
 ## Rules worth knowing
 
-- A tackle is hard (blows the target apart, ball comes loose) when it lands with enough closing speed and weight:
-  head-on and side-on hits flatten people, chasing a sprinter from behind only shoves. Anyone in the air goes down.
+- How hard a tackle lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
+  a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
+  counts: square into the side or head on is full force, a shallow angle or a chase from behind is little.
+  Weight helps (crushers hit harder, hoppers go down easier) and anyone in the air is easier to flatten.
+  - Hard enough: the target blows apart and the ball comes loose.
+  - Not hard enough: a bump. Both robots are knocked aside and the target staggers and has to start any throw
+    again, but stays on its feet with the ball.
 - Carrying, the tackle button jukes instead: a quick sidestep that tackles pass straight through.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker.
 - People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own

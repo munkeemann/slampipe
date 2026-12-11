@@ -85,8 +85,8 @@ func _check_knockdowns() -> void:
 	var a := m.athletes[0]   # orange crusher
 	var b := m.athletes[5]   # teal hopper
 	var setups := [
-		[Vector3(11.4, 0, -2.0), Vector3(1, 0, 0.25), Vector3(-2.0, 0, Arena.HALF_LEN + 2.5), Vector3(0.15, 0, 1)],
-		[Vector3(-11.4, 0, 3.0), Vector3(-1, 0, -0.2), Vector3(2.0, 0, -Arena.HALF_LEN - 3.0), Vector3(0, 0, -1)],
+		[Vector3(Arena.HALF_WID - 1.6, 0, -2.0), Vector3(1, 0, 0.25), Vector3(-2.0, 0, Arena.HALF_LEN + 2.5), Vector3(0.15, 0, 1)],
+		[Vector3(-Arena.HALF_WID + 1.6, 0, 3.0), Vector3(-1, 0, -0.2), Vector3(2.0, 0, -Arena.HALF_LEN - 3.0), Vector3(0, 0, -1)],
 	]
 	for round_i in setups.size():
 		var su: Array = setups[round_i]

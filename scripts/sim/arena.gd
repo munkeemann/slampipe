@@ -11,7 +11,7 @@ extends RefCounted
 ## ramp, then distance along the deck (all signed by end). x runs across the pitch. The lip is a kink: fast riders
 ## fly off it, slow ones carry on onto the deck, and walking off the deck's front edge drops you onto the ramp.
 
-const HALF_LEN := 22.0               # the flat runs z = -22..22
+const HALF_LEN := 26.0               # the flat runs z = -26..26
 const RAMP_R := 8.0                  # radius of the ramp's curve
 const RAMP_MAX := 1.0471975512       # 60 degrees: how steep the ramp is at the lip
 const RAMP_H := 4.0                  # RAMP_R * (1 - cos RAMP_MAX): deck height
@@ -19,7 +19,7 @@ const RAMP_RUN := 6.92820323         # RAMP_R * sin RAMP_MAX: the ramp's length 
 const LIP_Z := HALF_LEN + RAMP_RUN
 const DECK_LEN := 5.5
 const BACK_Z := LIP_Z + DECK_LEN      # glass behind the deck
-const HALF_WID := 13.0               # side glass at x = +-13
+const HALF_WID := 15.5               # side glass at x = +-15.5
 const GLASS_TOP := 15.0
 const CEILING := 26.0
 const U_LIP := HALF_LEN + RAMP_R * RAMP_MAX   # |s| at the lip

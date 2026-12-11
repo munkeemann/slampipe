@@ -124,10 +124,17 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 	if d > reach or not think:
 		return false
 	var dir := _flat(lead).normalized()
-	var closing := Athlete.TACKLE_SPEED - target.vel.dot(dir)
-	# Skilled bots don't throw a tackle that will only bounce off a fleeing runner (unless it's very close).
-	if closing * me.power / target.power < Match.HARD_HIT and d > 1.6 and rng.randf() < skill:
-		return false
+	# What the hit would come to with the lunge this tackle would make.
+	var saved := me.vel
+	me.vel = Vector3(dir.x, 0, dir.z) * me.lunge_speed(dir)
+	var hard := Match.hit_impact(me, target, dir) >= Match.HARD_HIT
+	me.vel = saved
+	# Skilled bots don't throw a tackle that will only bump (they run up and come in square instead), except a
+	# carrier right on top of them, whom a bump still slows.
+	if not hard:
+		var worth := target.has_ball and d < 1.6 and rng.randf() < 0.4
+		if not worth and rng.randf() < skill:
+			return false
 	me.intent.move = dir
 	me.intent.tackle = true
 	return true
@@ -168,9 +175,9 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 	if think and me.ability == "slam" and me.ability_cd <= 0.0:
 		var close := 0
 		for o in opps:
-			if _flat(o.pos - me.pos).length() < Match.SLAM_R - 0.8 and o.grounded:
+			if _flat(o.pos - me.pos).length() < Match.SLAM_HARD_R - 0.2 and o.grounded:
 				close += 1
-		if close >= 1 and threat_d < 2.6:
+		if close >= 1 and threat_d < 2.0:
 			it.ability = true
 			return
 	# Juke a tackle that is coming.
@@ -288,7 +295,7 @@ func _defend(side: int, carrier: Athlete, think: bool) -> void:
 		if think and me.ability_cd <= 0.0:
 			if me.ability == "boost" and gap > 7.0:
 				me.intent.ability = true
-			elif me.ability == "slam" and gap < Match.SLAM_R - 0.8 and carrier.grounded and me.grounded:
+			elif me.ability == "slam" and gap < Match.SLAM_HARD_R - 0.2 and carrier.grounded and me.grounded:
 				me.intent.ability = true
 				return
 			elif me.ability == "jet" and not carrier.grounded and gap < 6.0 and carrier.pos.y > me.pos.y + 1.5:
