@@ -453,17 +453,26 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
 	_face_throw(a)
+	var want := v.length()
 	_release(a, from, v, "pass")
 	ball.shot_team = a.team
+	ball.at_hole = at_hole
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
+	# For the play log: where from, how fast, where the crosshair was, and whether the arm fell short of it.
+	var detail := {"from": from, "v": v, "point": hit.get("point", Vector3.ZERO), "arm": a.arm,
+			"short": not real and (want >= a.arm - 0.01 and Match.through(from, _ball_at(hit)).length() > a.arm)}
 	if at_hole:
 		_count("shots")
 		_count("shot_dist", hd)
-		_event({"type": "shot", "who": a.id, "quality": power if real else 1.0, "power": power, "real": real,
-				"dist": hd})
+		var e := {"type": "shot", "who": a.id, "quality": power if real else 1.0, "power": power, "real": real,
+				"dist": hd}
+		e.merge(detail)
+		_event(e)
 	else:
 		_count("passes")
-		_event({"type": "pass", "who": a.id, "to": hit.who, "real": real, "power": power})
+		var e := {"type": "pass", "who": a.id, "to": hit.who, "real": real, "power": power}
+		e.merge(detail)
+		_event(e)
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
@@ -719,6 +728,7 @@ func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
 	ball.pass_target = null
 	ball.shot_team = -1
 	ball.rimmed = false
+	ball.at_hole = false
 	a.grab_cd = maxf(a.grab_cd, 0.35)
 
 
@@ -867,6 +877,12 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool) -> bo
 	var hard := impact >= HARD_HIT
 	var had_ball := b.has_ball
 	var was_dunking := b.state == Athlete.State.DUNK
+	var winding := b.charge >= 0.0
+	var av := Vector3(a.vel.x, 0, a.vel.z)
+	var angle := rad_to_deg(av.angle_to(Vector3(dir.x, 0, dir.z))) if av.length() > 0.1 else -1.0
+	# Where the hit came from relative to the target's own running: 0 from behind, 90 the side, 180 head on.
+	var bv := Vector3(b.vel.x, 0, b.vel.z)
+	var from_angle := rad_to_deg(bv.angle_to(Vector3(dir.x, 0, dir.z))) if bv.length() > 0.5 else -1.0
 	if hard:
 		b.knock_down(dir, impact)
 		if had_ball:
@@ -884,7 +900,9 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool) -> bo
 		_count("soft_hits")
 		_count("soft_by_" + a.role + ("_aoe" if aoe else ""))
 	_event({"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
-			"stuffed": was_dunking and hard, "aoe": aoe})
+			"stuffed": was_dunking and hard, "aoe": aoe, "speed": av.length(), "angle": angle,
+			"sprint": a.intent.sprint, "by_role": a.role, "on_role": b.role, "charge_lost": winding,
+			"from_angle": from_angle})
 	return hard
 
 
@@ -950,7 +968,7 @@ func _try_grab() -> void:
 		return
 	var how := "pickup"
 	if ball.kind == "pass" and ball.thrower != null:
-		how = "catch" if ball.thrower.team == best.team else "intercept"
+		how = "catch" if ball.thrower.team == best.team else ("block" if ball.at_hole else "intercept")
 	elif ball.kind == "shot":
 		how = "block"
 	ball.holder = best
