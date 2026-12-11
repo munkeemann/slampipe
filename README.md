@@ -143,9 +143,13 @@ them all off):
 The panel at the top left shows which robot you are (1 / 2 / 3 light up as you switch), keeps the tally (throws in /
 tried, dunks in / tried) and shows your standing reach. Practice's own keys are on a strip along the bottom.
 
-From the flat you can't see into the hole, so a shot is a held throw into the air: look up (up to about 50 degrees;
-the ball leaves at about the crosshair's angle) and hold Q for power. Long shots want 40-50 degrees and full power:
-let go as the meter tops out, or run at the hole to need less.
+From the flat you can't see into the hole, so a shot is a held throw into the air: look up (up to 70 degrees; the
+ball leaves about 3 degrees above the crosshair) and hold Q for power. Looking up past about 26 degrees the camera
+drops low behind your robot, which sinks to the bottom of the picture, so the sky and the arc stay clear. Like a
+real jump shot, a higher arc comes down steeper and is more forgiving, but needs more arm: from 14 m a 45-degree
+throw drops in clean if it's within about 0.7 m of the right length, a 60-degree one within 1.4 m, and past 65 it
+stops getting easier while needing a lot more power (from 14 m at 70 degrees only the medium can reach). Long shots
+want 45-55 degrees and full power: let go as the meter tops out, or run at the hole to need less.
 
 |                                      | Keyboard  | Gamepad              |
 |--------------------------------------|-----------|----------------------|
@@ -241,7 +245,9 @@ beside it), `mound_player.png` (from midfield at eye height) and `mound_deck.png
 a dunk in a bot match (`--shot=dunk --seed=4 --cam=game`). Renders older than these still show the full-width ramps.
 Those mound pictures still show the old 2.8 m deck; since then the top is only a thin lip round the rim, and the beam
 over the hole blocks robots: `beam_top.png` (the top now, `arena_shot.gd --cams=deck`) and `beam_dunk.png` (a dunk
-from beside the beam, `--shot=dunk --seed=4 --cam=close`).
+from beside the beam, `--shot=dunk --seed=4 --cam=close`). `aim_lookup.png`: the practice view looking up at 68
+degrees 10 m out (`--shot=sandbox --cam=player --who=1 --back=10 --pitch=68`): the camera low behind the robot, which
+sits in the bottom corner, the arc and the beam clear (at full power this one sails long).
 
 ## Play logs
 
