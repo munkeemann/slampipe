@@ -13,8 +13,11 @@ const SHOULDER := 1.0          # boom starts this far right of the head...
 const RISE := 0.6              # ...and this far above it (the robot sits low left, the aim point stays clear)
 const HEAD := 1.6              # head height at size 1 (Athlete.height() is 1.9)
 const PITCH_MIN := -0.87       # about -50 degrees: looking down
-const PITCH_MAX := 0.61        # about +35 degrees: looking up
+const PITCH_MAX := 0.87        # about +50 degrees: looking up (a held throw leaves at about the crosshair's angle, so 45 is reachable)
 const PITCH_START := -0.14
+const BOOM_UP := 0.45          # looking up past this (about 26 degrees) the boom swings down more slowly than the
+const BOOM_LAG := 0.15         # view tilts, staying at most this far (9 degrees) behind it: on a steep shot the robot
+                               # sits low in the picture instead of filling it (the camera can't go under the floor)
 const GLASS_GAP := 0.4         # keep this far inside the side and back glass (more than FLOOR_GAP: Arena.clearance
 const FLOOR_GAP := 0.35        # counts the back glass too) and this far off the floor, ramps and decks
 const ROOF_GAP := 0.5
@@ -126,20 +129,22 @@ func follow(a: Athlete, alpha: float, dt: float) -> void:
 ## anchor, then DIST back from there; where something is in the way the camera comes in along it toward the head.
 func place(dt: float) -> void:
 	var f := forward()
+	var bp := pitch if pitch <= BOOM_UP else maxf(BOOM_UP, pitch - BOOM_LAG)
+	var back := Vector3(sin(yaw) * cos(bp), sin(bp), cos(yaw) * cos(bp))   # the boom's line: f, but not steeper up
 	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
 	var anchor := safe(pivot + right * SHOULDER + Vector3.UP * RISE)
 	var total := pivot.distance_to(anchor) + DIST
 	var free := total
 	var t := BOOM_STEP
 	while t <= total + 0.001:
-		if not is_clear(_boom(anchor, f, t)):
+		if not is_clear(_boom(anchor, back, t)):
 			# Narrow it down between the last clear step and this one, so a camera sliding along a ramp moves
 			# smoothly instead of in BOOM_STEP jumps.
 			var lo := maxf(t - BOOM_STEP, 0.0)
 			var hi := t
 			for i in 6:
 				var mid := (lo + hi) * 0.5
-				if is_clear(_boom(anchor, f, mid)):
+				if is_clear(_boom(anchor, back, mid)):
 					lo = mid
 				else:
 					hi = mid
@@ -150,7 +155,7 @@ func place(dt: float) -> void:
 		reach = free
 	else:
 		reach = minf(lerpf(reach, free, 1.0 - exp(-BOOM_OUT * dt)), free)
-	var p := _boom(anchor, f, reach)
+	var p := _boom(anchor, back, reach)
 	if _shake > 0.0:
 		p += Vector3(_rng.randf_range(-1, 1), _rng.randf_range(-1, 1), _rng.randf_range(-1, 1)) * _shake * 0.18
 		_shake = maxf(_shake - dt * 3.0, 0.0)

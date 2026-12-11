@@ -443,7 +443,9 @@ func pass_ball(a: Athlete) -> void:
 
 ## A person's throw: see the note at the top. Released as a "pass" so anyone can catch it; the event says shot or
 ## pass.
-func _throw_person(a: Athlete, from: Vector3) -> void:
+## What a person's throw would do if they let go now from `from`: {v (launch velocity), real (open air: held
+## power and the crosshair's angle), hit (the aim point), at_hole, power}. No side effects (the sandbox's arc uses it).
+func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 	var dir := a.intent.aim.normalized()
 	var hit := aim_point(a.intent.aim_from, dir, a)
 	var side := attack_side(a.team)
@@ -460,6 +462,17 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 		v = within_arm(from, target, through(from, target), a.arm)
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
+	return {"v": v, "real": real, "hit": hit, "at_hole": at_hole, "power": power}
+
+
+func _throw_person(a: Athlete, from: Vector3) -> void:
+	var pt := person_throw(a, from)
+	var hit: Dictionary = pt.hit
+	var c := Arena.hole_center(attack_side(a.team))
+	var real: bool = pt.real
+	var power: float = pt.power
+	var v: Vector3 = pt.v
+	var at_hole: bool = pt.at_hole
 	_face_throw(a)
 	var want := v.length()
 	_release(a, from, v, "pass")

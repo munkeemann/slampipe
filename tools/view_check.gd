@@ -258,7 +258,12 @@ func _check(n: int, win: Vector2i) -> void:
 			var close := pc.boom_out() < pc.boom_full() - 2.0
 			if close:
 				pulled += 1
-			var in_view := not pc.is_position_behind(head) and pc.get_viewport().get_visible_rect().has_point(pc.unproject_position(head))
+			var rect := pc.get_viewport().get_visible_rect()
+			if pc.pitch > 0.61:
+				# Looking up steeply (a long shot) the robot sits at the bottom edge by design; falling off a ramp
+				# with the camera lagging, its head can dip a few pixels under it for a frame.
+				rect = rect.grow_individual(0, 0, 0, rect.size.y * 0.04)
+			var in_view := not pc.is_position_behind(head) and rect.has_point(pc.unproject_position(head))
 			if p.distance_to(head) > pc.boom_full() + 1.5 or not (in_view or close):
 				follow_bad += 1
 				if first_follow == "":
@@ -740,11 +745,13 @@ func _check_sandbox() -> void:
 			t1.throws_in == t0.throws_in + 1 and t1.throws == t0.throws + 2 and t1.dunks == 1 and t1.dunks_in == 1
 			and w_wide == "WIDE" and w_dunk == "IN" and t1.words.get("WIDE", 0) >= 1 and me.has_ball
 			and ("Dunks  1 / 1" in panel))
-	# G hides the trail.
+	await _check_sandbox_guides(game, sb, me, hud)
+	# G hides the guides: trail, arc and the reach line.
 	var shown: bool = sb.trail_on
 	_sb_tap(game, KEY_G)
 	game.step_frame(DT)
-	_report("sandbox: G turns the trail off", shown and not sb.trail_on and not sb.trail_state().visible)
+	_report("sandbox: G turns the guides off (trail, reach line)", shown and not sb.trail_on and not sb.trail_state().visible
+			and not sb.range_state().visible)
 	# The play log names the mode and records the sandbox lines.
 	var path: String = game.play_log.dir.path_join("log.jsonl")
 	game._enter_lobby()
@@ -776,6 +783,106 @@ func _check_sandbox() -> void:
 		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
 		DirAccess.remove_absolute(log_dir.path_join(f))
 	DirAccess.remove_absolute(log_dir)
+
+
+## Hold Q aimed from cam_at toward target for `ticks`: returns the arc the sandbox shows on the last held tick.
+func _sb_hold(game, me: Athlete, cam_at: Vector3, target: Vector3, ticks: int) -> Dictionary:
+	var pc: PlayerCam = game.split.cams[me.id]
+	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	_key(KEY_Q, true)
+	for i in ticks:
+		pc.global_transform = aim
+		game.step_tick(DT)
+		pc.global_transform = aim
+		game.step_frame(DT)
+		pc.global_transform = aim
+	return game.sandbox.arc_now()
+
+
+## Let go of Q and follow the ball to where it first lands, drops in or touches a rim.
+func _sb_release_follow(game, me: Athlete, cam_at: Vector3, target: Vector3) -> Dictionary:
+	var pc: PlayerCam = game.split.cams[me.id]
+	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	_key(KEY_Q, false)
+	pc.global_transform = aim
+	var m: Match = game.m
+	var scored := false
+	for i in 300:
+		var s0: int = m.score[0]
+		game.step_tick(DT)
+		scored = m.score[0] > s0
+		if scored or (m.ball.holder == null and (m.ball.kind == "" or m.ball.rimmed)):
+			break
+	return {"pos": m.ball.pos, "in": scored}
+
+
+## The sandbox guides: holding Q shows the arc the ball will really fly (it lands where the arc ends, and says when it
+## would go in), and the reach line on the floor shows the farthest you can stand and still reach the hole, per robot.
+func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
+	var m: Match = game.m
+	_sb_tap(game, KEY_R)
+	var rs: Dictionary = sb.range_state()
+	var none_yet: int = sb.arc_state().points
+	# An open-air throw from the 12 m spot, held for power: the arc first, then the real flight.
+	var cam_at := me.pos + Vector3(0, 3.2, -5.5)
+	var up_at := me.pos + Vector3(0.0, 9.0, 12.0)
+	var arc := _sb_hold(game, me, cam_at, up_at, 30)
+	var shown: Dictionary = sb.arc_state()
+	var flew := _sb_release_follow(game, me, cam_at, up_at)
+	var off := (arc.end as Vector3).distance_to(flew.pos)
+	_report("sandbox: holding Q shows the arc (%d dots, none before %d); the ball lands where it ends (%.2f m off)" % [
+			shown.points, none_yet, off], none_yet == 0 and shown.visible and shown.points > 20 and off < 0.6)
+	_sb_tap(game, KEY_R)
+	# From the deck, aimed at the hole: the arc says IN, and it goes in.
+	var hole := Arena.hole_center(1)
+	var deck_cam := Vector3(0.0, 7.5, 35.5)
+	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
+	m.give_ball(me)
+	var arc_in := _sb_hold(game, me, deck_cam, hole, 12)
+	var in_shown: Dictionary = sb.arc_state()
+	var went := _sb_release_follow(game, me, deck_cam, hole)
+	_sb_run(game, Sandbox.GOAL_WAIT + 0.3)
+	_report("sandbox: aimed at the hole the arc turns green (says in: %s) and it goes in (%s)" % [arc_in.in, went.in],
+			arc_in.in and in_shown.in and went.in)
+	# The reach line: the medium's is ~27 m out, the heavy's ~15 m; the label says which.
+	var medium: Dictionary = rs
+	_sb_tap(game, KEY_1)
+	game.step_frame(DT)
+	var heavy: Dictionary = sb.range_state()
+	_sb_tap(game, KEY_2)
+	game.step_frame(DT)
+	_report("sandbox: the reach line on the floor (medium %.1f m '%s', %d verts; heavy %.1f m '%s', %d verts)" % [
+			medium.reach, medium.label, medium.verts, heavy.reach, heavy.label, heavy.verts], medium.role == "dasher"
+			and medium.visible and medium.verts > 300 and absf(medium.reach - 26.8) < 1.0 and heavy.role == "crusher"
+			and absf(heavy.reach - 15.6) < 1.0 and heavy.verts > 300 and "MEDIUM" in medium.label and "HEAVY" in heavy.label)
+	# The line is honest for a person's real throw (their camera and all): for each robot, from just inside the line
+	# some look-up angle at full power drops it in clean; from a metre outside none does.
+	var c := Arena.hole_center(1)
+	var pc: PlayerCam = game.split.cams[me.id]
+	var rows := []
+	var honest := true
+	for key in [KEY_2, KEY_1, KEY_3]:
+		_sb_tap(game, key)
+		var reach: float = Sandbox.reach_of(me.arm, me.size)
+		var res := []
+		for back in [reach - 0.5, reach + 1.0]:
+			me.spawn(0.0, c.z - back, Vector3(0, 0, 1))
+			m.give_ball(me)
+			pc.reset_behind(me)
+			me.charge = Athlete.POWER_TIME
+			var made := false
+			for i in 100:
+				Sandbox.look_at_hole(pc, me, lerpf(0.0, PlayerCam.PITCH_MAX, i / 99.0))
+				if Sandbox.arc_for(m, me).in:
+					made = true
+					break
+			res.append(made)
+		rows.append("%s %.1f m: %s/%s" % [me.role, reach, res[0], res[1]])
+		honest = honest and res[0] and not res[1]
+	_report("sandbox: the line is honest: just inside it a full-power throw can drop in, a metre outside it can't (%s)" % [
+			", ".join(rows)], honest)
+	_sb_tap(game, KEY_2)
+	_sb_tap(game, KEY_R)
 
 
 func controls_sandbox(game) -> bool:
