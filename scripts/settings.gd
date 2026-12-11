@@ -44,6 +44,7 @@ static func begin() -> void:
 		values[k] = SPEC[k].def
 	if headless():
 		return
+	values.display = start_display()
 	var cf := ConfigFile.new()
 	if cf.load(PATH) != OK:
 		return
@@ -113,11 +114,24 @@ static func save() -> bool:
 
 static func reset() -> void:
 	for k in SPEC:
-		put(k, SPEC[k].def)
+		put(k, start_display() if k == "display" else SPEC[k].def)
 	save()
 
 
 # --- the window ---
+
+## The display a first start (and Reset) gets: windowed, except on a Steam Deck, or a Linux screen too small for the
+## 1600x900 window, which start borderless (in the Deck's Gaming Mode a window would only be shrunk into black bars).
+static func start_display() -> String:
+	if headless():
+		return SPEC.display.def
+	var want := Vector2i(int(ProjectSettings.get_setting("display/window/size/viewport_width", 1600)),
+			int(ProjectSettings.get_setting("display/window/size/viewport_height", 900)))
+	var screen := DisplayServer.screen_get_size()
+	var small := screen.x > 0 and (screen.x < want.x or screen.y < want.y)
+	if OS.get_environment("SteamDeck") == "1" or (OS.get_name() == "Linux" and small):
+		return "borderless"
+	return SPEC.display.def
 
 static func window_mode_for(display: String) -> int:
 	match display:
