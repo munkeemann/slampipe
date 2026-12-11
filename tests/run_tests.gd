@@ -33,6 +33,7 @@ func _init() -> void:
 	_class_speeds()
 	_class_contact()
 	_people_get_the_ball()
+	_momentum()
 	_pass_and_catch()
 	_interception()
 	_stuffed_dunk()
@@ -118,7 +119,7 @@ func _ramp_ride() -> void:
 	var came_back := false
 	var n := int(9.0 / DT)
 	for i in n:
-		a.intent.move = Vector3(0, 0, 1) if i < 230 else Vector3(0, 0, -1)
+		a.intent.move = Vector3(0, 0, -1) if on_deck else Vector3(0, 0, 1)   # turn round once landed on the deck
 		a.intent.sprint = true
 		m.step(DT)
 		if not a.grounded and a.pos.y > Arena.RAMP_H:
@@ -813,3 +814,47 @@ func _people_get_the_ball() -> void:
 	var off := Vector3(sin(deg_to_rad(50.0)), 0, cos(deg_to_rad(50.0)))
 	ok(a.lunge_speed(off) > Athlete.SPRINT_SPEED * 0.8, "a tackle 50 degrees off a sprint still lunges hard (%.1f m/s)"
 			% a.lunge_speed(off))
+
+
+## Momentum by weight: the heavy takes longest to get going, to stop and to turn; the light least.
+func _momentum() -> void:
+	var start := {}
+	var stop := {}
+	var drift := {}
+	for role in ["crusher", "dasher", "hopper"]:
+		var m := fresh()
+		var a := m.athletes[1]
+		a.set_role(role)
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		var t := 0.0
+		while a.vel.length() < a.top_speed() * 0.9 and t < 3.0:
+			a.intent.move = Vector3(0, 0, 1)
+			a.intent.sprint = true
+			m.step(DT)
+			t += DT
+		start[role] = t
+		for i in 60:
+			m.step(DT)
+		var z0 := a.pos.z
+		a.intent.move = Vector3.ZERO
+		for i in 180:
+			m.step(DT)
+		stop[role] = a.pos.z - z0
+		# Sprint, then cut hard left: how far does it carry on the old way before the turn bites?
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		for i in 90:
+			a.intent.move = Vector3(0, 0, 1)
+			a.intent.sprint = true
+			m.step(DT)
+		var z1 := a.pos.z
+		for i in 120:
+			a.intent.move = Vector3(1, 0, 0)
+			m.step(DT)
+		drift[role] = a.pos.z - z1
+	ok(start.crusher > start.dasher and start.dasher > start.hopper,
+			"heavy takes longest to get to speed (%.2f / %.2f / %.2f s)" % [start.crusher, start.dasher, start.hopper])
+	ok(start.crusher > 0.55 and start.hopper < 0.5, "the heavy needs over half a second; the light under")
+	ok(stop.crusher > stop.hopper, "the heavy slides further to a stop (%.1f / %.1f / %.1f m)"
+			% [stop.crusher, stop.dasher, stop.hopper])
+	ok(drift.crusher > drift.dasher and drift.dasher > drift.hopper,
+			"the heavy runs widest round a corner (%.1f / %.1f / %.1f m)" % [drift.crusher, drift.dasher, drift.hopper])

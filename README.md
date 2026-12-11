@@ -24,6 +24,7 @@ Tackles and abilities go where you look.
 | move               | WASD                          | left stick / d-pad              |
 | aim (turn camera)  | mouse                         | right stick                     |
 | throw (pass/shot)  | Q (hold for power)            | RT                              |
+| call for the ball  | Q without the ball            | RT without the ball             |
 | dunk               | Q in the air over the hole    | RT in the air over the hole     |
 | tackle (with the ball: juke) | E                   | X or RB                         |
 | ability            | F                             | LB or Y                         |
@@ -45,12 +46,19 @@ Start / Enter to play, Back / Esc to leave. F1 shows or hides the controls, F2 w
 
 | Robot   | Class  | Speed (sprint) | Signature | Ability |
 |---------|--------|----------------|-----------|---------|
-| Crusher | heavy  | slowest (9.4 m/s), slow to get going | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Hard to knock down, hits hardest, and his tackle goes off as soon as anyone is within 2.6 m and hits everyone that close at once | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
 | Dasher  | medium | 11.5 m/s | The strongest arm: shoots in from about 26 m, the others only from about 15 m | BOOST (7 s): 1.6 s of rocket speed |
-| Hopper  | light  | fastest (14.2 m/s), quickest to start and turn | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
+| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long, jumps highest, but easy to knock down | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap) |
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
+Press throw without the ball to call for it: a bot teammate carrying it passes to you if the lane is open. After the
+other team scores, a person on your team restarts with the ball.
+
+Robots carry momentum by weight: getting going, stopping and changing direction all take longer the heavier the
+robot. A heavy at full tilt slides about 5 m to a stop and swings wide on a hard cut; a light stops in half that time
+and cuts nearly square. A tackle swings your run-up round to where you throw it, so it still lands hard when it's
+aimed a little off the way you're running.
 
 ## Rules worth knowing
 
