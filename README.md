@@ -171,6 +171,10 @@ the same camera carrying the ball at the ramp (`--shot=attack --cam=player --aft
 `sandbox_medium.png` and `sandbox_heavy.png` are the sandbox guides from the player's view (`--shot=sandbox
 --cam=player --who=1 --back=22`: a held full-power throw's arc dropping in; `--who=0 --back=21 --pitch=8`: the heavy's
 reach line on the floor ahead, curving up the ramp at the sides).
+The round mound at each end: `mound_overview.png` (from above one end: the U against the end glass, the floor flat
+beside it), `mound_player.png` (from midfield at eye height) and `mound_deck.png` (the deck, hole and lip), made by
+`tools/arena_shot.gd` (the arena alone; `--cam=overview|player|deck|cut|back|flank|broadcast`), and `mound_dunk.png`,
+a dunk in a bot match (`--shot=dunk --seed=4 --cam=game`). Renders older than these still show the full-width ramps.
 
 ## Play logs
 
