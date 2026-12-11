@@ -39,6 +39,7 @@ var _abil_cd := 0.0
 var _abil_total := 1.0
 var _role := ""
 var _tag_name := ""
+var reticle := 0.0             # where the crosshair is: this fraction of the way from the middle up to the top (PlayerCam)
 var loft_at := Vector2(-1, -1)  # the held throw's way out on this overlay (Match.LOFT over the crosshair); off: < 0
 var _top_inset := 0.0          # the tag starts this far down (SplitScreen: the score panel is over this cell's corner)
 
@@ -132,9 +133,27 @@ func _scale() -> float:
 	return clampf(minf(size.x / 1600.0, size.y / 900.0) * 1.6, 0.7, 1.2)
 
 
+## Where the crosshair is drawn: up the middle, `reticle` of the way to the top (aiming up, PlayerCam.reticle_frac).
+func center() -> Vector2:
+	return size * 0.5 - Vector2(0.0, size.y * 0.5 * reticle)
+
+
+## The crosshair's marks and the power bar under it, in the parent canvas's coordinates (Hud keeps its big text off it).
+func marks_rect() -> Rect2:
+	var k := _scale()
+	return Rect2(position + center() - Vector2(22.0, 22.0) * k, Vector2(44.0, 66.0) * k)
+
+
+## Called every frame: where the crosshair sits (PlayerCam.reticle_frac).
+func set_reticle(frac: float) -> void:
+	if not is_equal_approx(frac, reticle):
+		reticle = frac
+		queue_redraw()
+
+
 func _draw() -> void:
 	var k := _scale()
-	var c := size * 0.5
+	var c := center()
 	if split:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.9), false, 3.0)
 	# Four ticks round a dot, with a dark outline so it reads on the bright floor.
@@ -216,7 +235,7 @@ func _stamina_shown() -> bool:
 func _stamina_rect() -> Rect2:
 	var k := _scale()
 	var w := STAMINA_W * tank * k
-	return Rect2(size * 0.5 + Vector2(-w * 0.5, STAMINA_Y * k), Vector2(w, STAMINA_H * k))
+	return Rect2(center() + Vector2(-w * 0.5, STAMINA_Y * k), Vector2(w, STAMINA_H * k))
 
 
 ## For tools: the stamina bar now. rect: the whole bar (canvas units, in this overlay); fill: how much is lit.
@@ -235,7 +254,7 @@ func debug_state() -> Dictionary:
 ## For tools/ui_shot.gd: everything _draw paints, as plain shapes in this overlay's own coordinates.
 func mock_shapes() -> Array:
 	var k := _scale()
-	var c := size * 0.5
+	var c := center()
 	var out := []
 	if split:
 		out.append({"rect": Rect2(Vector2.ZERO, size), "color": Color(0, 0, 0, 0.9), "outline": 3.0})

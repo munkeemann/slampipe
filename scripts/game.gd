@@ -755,6 +755,7 @@ func step_frame(dt: float) -> void:
 		(controls["kb1"] as Controls).reset_look()
 	split.update(m, alpha, dt)
 	hud.update_match(m)
+	hud.avoid(split.single_marks())
 	if sandbox != null:
 		sandbox.frame(dt)
 

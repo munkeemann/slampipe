@@ -18,6 +18,11 @@ var _score_t: Label
 var _clock: Label
 var _banner: Label
 var _banner_t := 0.0
+const BANNER_DY := -182.0       # the banner's top and the toast's, from the middle of the screen (avoid() moves them)
+const BANNER_H := 100.0
+const TOAST_DY := -80.0
+const TOAST_H := 52.0
+const SCORE_CLEAR := 104.0      # the score bar's bottom, from the top of the screen
 var _toast: Label
 var _toast_t := 0.0
 var _card: ControlsCard
@@ -78,8 +83,8 @@ func _build_match(root: Control) -> void:
 	var tn := UiTheme.label("TEAL", "", TEAL)
 	tn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	row.add_child(tn)
-	_banner = _centre_label(UiTheme.F_BANNER, -182, 100, 1400)
-	_toast = _centre_label(UiTheme.F_TOAST, -80, 52, 900)
+	_banner = _centre_label(UiTheme.F_BANNER, BANNER_DY, BANNER_H, 1400)
+	_toast = _centre_label(UiTheme.F_TOAST, TOAST_DY, TOAST_H, 900)
 
 
 func _number(text: String, color: Color, width: int) -> Label:
@@ -156,6 +161,34 @@ func update_match(m: Match) -> void:
 		var t := ceili(m.clock)
 		_clock.text = "%d:%02d" % [t / 60, t % 60]
 	_clock.add_theme_font_size_override("font_size", UiTheme.F_SCORE if _clock.text.length() <= 5 else 26)
+
+
+## A person's crosshair (one person, full screen: SplitScreen.single_marks) climbs the screen when they aim up, into
+## where the banner and the toast sit a little above the middle. Keep them off it: the banner moves up above it while
+## there's room under the score bar, else below it; the toast goes below it. Rect2(): nothing to avoid.
+func avoid(marks: Rect2) -> void:
+	var h := get_viewport().get_visible_rect().size.y
+	var b_top := BANNER_DY
+	var t_top := TOAST_DY
+	if marks.has_area():
+		var lo := marks.position.y - h * 0.5 - 8.0      # the marks, as offsets from the middle, with a margin
+		var hi := marks.end.y - h * 0.5 + 8.0
+		var below := hi
+		if b_top < hi and b_top + BANNER_H > lo:
+			b_top = lo - BANNER_H
+			if b_top < -h * 0.5 + SCORE_CLEAR:
+				b_top = below
+				below += BANNER_H
+		if t_top < hi and t_top + TOAST_H > lo:
+			t_top = maxf(below, b_top + BANNER_H if b_top >= hi else below)
+	_place(_banner, b_top, BANNER_H)
+	_place(_toast, t_top, TOAST_H)
+
+
+func _place(l: Label, top: float, h: float) -> void:
+	if not is_equal_approx(l.offset_top, top):
+		l.offset_top = top
+		l.offset_bottom = top + h
 
 
 func banner(text: String, color: Color, secs: float = 2.0) -> void:

@@ -217,17 +217,20 @@ func _check(n: int, win: Vector2i) -> void:
 			manual[players[i].id] = i
 	var t := 0.0
 	for tick in ticks:
+		var ray0 := {}   # each camera's aim ray as the tick begins (Game copies it then; a kickoff may turn it after)
+		for id in cams:
+			ray0[id] = [(cams[id] as PlayerCam).aim_dir(), (cams[id] as PlayerCam).global_position]
 		game.step_tick(DT)
 		m = game.m
 		t += DT
 		for a in m.athletes:
 			if cams.has(a.id):
 				var pc: PlayerCam = cams[a.id]
-				if not (a.intent.aim.is_equal_approx(-pc.global_basis.z) and a.intent.aim_from.is_equal_approx(pc.global_position)):
+				if not (a.intent.aim.is_equal_approx(ray0[a.id][0]) and a.intent.aim_from.is_equal_approx(ray0[a.id][1])):
 					aim_bad += 1
 					if first_aim == "":
 						first_aim = "t %.2f athlete %d aim %s from %s, camera %s from %s" % [t, a.id, a.intent.aim,
-								a.intent.aim_from, -pc.global_basis.z, pc.global_position]
+								a.intent.aim_from, ray0[a.id][0], ray0[a.id][1]]
 			elif a.intent.aim != Vector3.ZERO or a.intent.aim_from != Vector3.ZERO:
 				bot_aim_bad += 1
 		# Sweep the hand-driven cameras: every yaw round the robot, the whole pitch range.
@@ -601,12 +604,12 @@ func _sb_tap(game, k: Key) -> void:
 ## Point the person's camera (and so their aim) at a point, then tap Q: an aimed throw exactly there.
 func _sb_throw_at(game, me: Athlete, cam_at: Vector3, target: Vector3) -> void:
 	var pc: PlayerCam = game.split.cams[me.id]
-	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
-	pc.global_transform = aim
+	var aim_d := (target - cam_at).normalized()
+	pc.aim_along(cam_at, aim_d)
 	_key(KEY_Q, true)
 	game.step_tick(DT)
 	_key(KEY_Q, false)
-	pc.global_transform = aim
+	pc.aim_along(cam_at, aim_d)
 	game.step_tick(DT)
 
 
@@ -805,23 +808,23 @@ func _check_sandbox() -> void:
 ## Hold Q aimed from cam_at toward target for `ticks`: returns the arc the sandbox shows on the last held tick.
 func _sb_hold(game, me: Athlete, cam_at: Vector3, target: Vector3, ticks: int) -> Dictionary:
 	var pc: PlayerCam = game.split.cams[me.id]
-	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	var aim_d := (target - cam_at).normalized()
 	_key(KEY_Q, true)
 	for i in ticks:
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_tick(DT)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_frame(DT)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 	return game.sandbox.arc_now()
 
 
 ## Let go of Q and follow the ball to where it first lands, drops in or touches a rim.
 func _sb_release_follow(game, me: Athlete, cam_at: Vector3, target: Vector3) -> Dictionary:
 	var pc: PlayerCam = game.split.cams[me.id]
-	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	var aim_d := (target - cam_at).normalized()
 	_key(KEY_Q, false)
-	pc.global_transform = aim
+	pc.aim_along(cam_at, aim_d)
 	var m: Match = game.m
 	var scored := false
 	for i in 300:
@@ -843,7 +846,7 @@ func _sb_moving_throw(game, me: Athlete, jump: bool) -> Dictionary:
 	var pc: PlayerCam = game.split.cams[me.id]
 	var cam_at := me.pos + Vector3(0, 3.2, -5.5)
 	var target := me.pos + Vector3(0.0, 11.0, 18.0)
-	var aim := Transform3D(Basis.looking_at((target - cam_at).normalized(), Vector3.UP), cam_at)
+	var aim_d := (target - cam_at).normalized()
 	var run_up := 40
 	var hold := 30   # ticks of Q: 0.5 s, the power still on its way up
 	_key(KEY_W, true)
@@ -855,11 +858,11 @@ func _sb_moving_throw(game, me: Athlete, jump: bool) -> Dictionary:
 			_key(KEY_SPACE, true)
 		if jump and i == run_up + hold - 3:
 			_key(KEY_SPACE, false)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_tick(DT)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_frame(DT)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 	var arc: Dictionary = game.sandbox.arc_now()
 	var shown: Dictionary = game.sandbox.arc_state()
 	var vel := me.vel
@@ -882,7 +885,7 @@ func _sb_power_and_fake(game, me: Athlete) -> void:
 	m.give_ball(me)
 	var pc: PlayerCam = game.split.cams[me.id]
 	var cam_at := me.pos + Vector3(0, 3.2, -5.5)
-	var aim := Transform3D(Basis.looking_at(Vector3(0, 0.5, 1).normalized(), Vector3.UP), cam_at)
+	var aim_d := Vector3(0, 0.5, 1).normalized()
 	var hair: CrossHair = game.split.hairs[me.id]
 	var view: RobotView = game.robot_views[me.id]
 	var bars: Array[float] = []
@@ -896,12 +899,12 @@ func _sb_power_and_fake(game, me: Athlete) -> void:
 	var fakes0: float = m.stats.get("fakes", 0.0)
 	_key(KEY_Q, true)
 	for i in ticks:
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_tick(DT)
 		faked = m.stats.get("fakes", 0.0) > fakes0   # (Game drains the events inside step_tick)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		game.step_frame(DT)
-		pc.global_transform = aim
+		pc.aim_along(cam_at, aim_d)
 		var ps := hair.power_state()
 		var d := view.debug_info()
 		if faked:
@@ -913,10 +916,10 @@ func _sb_power_and_fake(game, me: Athlete) -> void:
 			colors[ps.falling] = ps.color
 			falls += int(ps.falling)
 	_key(KEY_Q, false)
-	pc.global_transform = aim
+	pc.aim_along(cam_at, aim_d)
 	game.step_tick(DT)
 	_key(KEY_Q, true)
-	pc.global_transform = aim
+	pc.aim_along(cam_at, aim_d)
 	game.step_tick(DT)
 	game.step_frame(DT)
 	var again: bool = me.charge >= 0.0 and hair.power_state().power >= 0.0
@@ -964,13 +967,15 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	pcl.set_look(pcl.yaw, 0.35)
 	game.step_frame(DT)
 	var ring_up: Vector2 = hair.loft_at
-	var mid := hair.size * 0.5
-	var want_px := mid.y * tan(Match.LOFT) / tan(deg_to_rad(pcl.fov) * 0.5)
+	var mid := hair.center()
+	var o := pcl.reticle_offset()
+	var want_px := hair.size.y * 0.5 * (tan(o + Match.LOFT) - tan(o)) / tan(deg_to_rad(pcl.fov) * 0.5)
 	pcl.set_look(pcl.yaw, -0.6)
 	game.step_frame(DT)
 	var ring_floor: Vector2 = hair.loft_at
+	# (The throw leaves from the hand, below and left of the camera, so the ring sits a little off the loft's angle.)
 	_report("sandbox: aimed at open air a ring marks the throw's way out %.0f px above the crosshair (about %.0f expected), %.0f px aside; aimed at the floor, none (%s)" % [
-			mid.y - ring_up.y, want_px, ring_up.x - mid.x, ring_floor], ring_up.x >= 0.0 and absf((mid.y - ring_up.y) - want_px) < want_px * 0.25
+			mid.y - ring_up.y, want_px, ring_up.x - mid.x, ring_floor], ring_up.x >= 0.0 and absf((mid.y - ring_up.y) - want_px) < want_px * 0.5
 			and absf(ring_up.x - mid.x) < hair.size.x * 0.06 and ring_floor.x < 0.0)
 	# On a sprint (W + Shift), and a few ticks into a jump on that sprint: the throw carries the run-up (and the lift),
 	# the arc shows it (it reaches past the same throw's arc standing), and the ball lands where the arc ends.

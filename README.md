@@ -198,15 +198,17 @@ tried, dunks in / tried) and shows your standing reach. Practice's own keys are 
 
 From the flat you can't see into the hole, so a shot is a held throw into the air: look up and hold Q for power. A
 held throw into open air leaves 20 degrees above the crosshair (the loft), never steeper than 80; holding the ball
-with the crosshair on open air, a small ring above the crosshair marks the way it will leave. So a long shot is
-aimed with the crosshair only about 30 degrees up, still looking toward the hole, and the camera stays chest high:
-looking up it tilts and comes in a little rather than sinking to the floor, and your robot sinks to the bottom of
-the picture (off it when you look past about 45, steep lobs only). The crosshair goes up to 55. Like a real jump
-shot, a higher arc comes down steeper and is more forgiving, but needs more arm: from 14 m a 45-degree throw drops in
-clean if it's within about 0.7 m of the right length, a 60-degree one within 1.4 m, and past 65 it stops getting
-easier while needing a lot more power. Long shots want 45-55 degrees of arc (crosshair 25-35) and full power: let go
-as the meter tops out, or run at the hole to need less. A throw with the crosshair on something (a teammate, the
-floor) has no loft: it goes exactly there.
+with the crosshair on open air, a small ring above the crosshair marks the way it will leave. Aiming up, the camera
+doesn't follow you all the way: past about 6 degrees the view tilts less than your aim and the crosshair climbs the
+screen instead (easing out toward 60% of the way to the top), so for a long shot (crosshair 25-35 degrees up) the
+view only tilts about 12-20 degrees, the camera stays up behind your robot, and the floor, the robots and the hole
+stay in the picture. The throw still goes exactly through the crosshair, wherever it sits (Unreal's Lyra and Unity's
+Cinemachine shape their cameras by pitch for the same reason). The crosshair goes up to 55. Like a real jump shot, a
+higher arc comes down steeper and is more forgiving, but needs more arm: from 14 m a 45-degree throw drops in clean
+if it's within about 0.7 m of the right length, a 60-degree one within 1.4 m, and past 65 it stops getting easier
+while needing a lot more power. Long shots want 45-55 degrees of arc (crosshair 25-35) and full power: let go as the
+meter tops out, or run at the hole to need less. A throw with the crosshair on something (a teammate, the floor) has
+no loft: it goes exactly there.
 
 |                                      | Keyboard  | Gamepad              |
 |--------------------------------------|-----------|----------------------|
@@ -338,7 +340,7 @@ over the hole blocks robots: `beam_top.png` (the top now, `arena_shot.gd --cams=
 from beside the beam, `--shot=dunk --seed=4 --cam=close`). `aim_lookup.png`: the practice view looking up at 68
 degrees 10 m out (`--shot=sandbox --cam=player --who=1 --back=10 --pitch=68`): the camera low behind the robot, which
 sits in the bottom corner, the arc and the beam clear (at full power this one sails long; from before the loft, the
-camera since stays higher). `aim_loft.png`: the same view with the loft, crosshair 30 degrees up 22 m out
+camera since stays higher). `aim_reticle_14m.png` / `aim_reticle_22m.png`: aiming a shot now (crosshair 32 / 30 degrees up, 14 / 22 m out): the view stays low-tilted, the crosshair high up the screen, the robot, mound and hole in the picture. `aim_loft.png` (before the rising crosshair): the same view with the loft, crosshair 30 degrees up 22 m out
 (`--back=22 --pitch=30`): the camera chest high, the robot bottom left, the mound and beam ahead.
 The melee moves are staged shots (`--shot=hand|spin|strip|truck|steal|dash --cam=close`, `hand` with `--cam=player`
 too): `melee_hand_player.png` and `melee_hand_left.png` the medium carrying, the ball crossed over to its left hand

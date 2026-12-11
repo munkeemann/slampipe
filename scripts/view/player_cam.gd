@@ -1,8 +1,11 @@
 class_name PlayerCam
 extends Camera3D
 ## One person's third-person camera: over the right shoulder of their robot, turned by their mouse or right stick.
-## The crosshair is the middle of the screen, so the camera's own ray (-basis.z from its position) is the person's
-## aim (Game copies it into Intent.aim / aim_from every tick).
+## yaw / pitch are the person's aim. Looking about level the crosshair is the middle of the screen and the camera
+## looks exactly where they aim; aiming up past VIEW_UP the view tilts less than the aim and the crosshair climbs the
+## screen instead (toward RETICLE_MAX of the way to the top), so aiming a long shot the camera stays up and back and
+## the floor, the robots and the hole stay in the picture. Either way the aim ray (aim_dir from the camera's position:
+## Game copies it into Intent.aim / aim_from every tick) passes exactly through the crosshair.
 ##
 ## Yaw and pitch go straight onto the camera (no smoothing: aim must feel direct). The point it orbits (the robot's
 ## head) follows the robot with a little smoothing. The boom pulls in when the glass, the floor, a ramp or a deck is in
@@ -16,12 +19,15 @@ const PITCH_MIN := -0.87       # about -50 degrees: looking down
 const PITCH_MAX := 0.96        # 55 degrees: looking up. A held throw leaves 20 degrees above the crosshair (Match.LOFT,
                                # the small ring over the crosshair), so this reaches about the steepest arc there is (80)
 const PITCH_START := -0.14
-const BOOM_UP := 0.12          # looking up past this (7 degrees) the boom swings down only 40% as fast as the view
+const VIEW_UP := 0.1           # aiming up past this (6 degrees), the crosshair starts to climb the screen: the view
+const RETICLE_MAX := 0.6       # tilts by what's left. The climb eases out toward RETICLE_MAX of the way from the middle
+                               # to the top edge (whatever the field of view), so aiming a long shot (25-35 up) the view
+                               # only tilts about 12-20 up and the crosshair sits a third to half way up the screen
+const BOOM_UP := 0.12          # the view tilting up past this (7 degrees), the boom swings down only 40% as fast as it
 const BOOM_FOLLOW := 0.4       # tilts, and it stops before the camera would sink under CAM_MIN_UP over the ground:
 const CAM_MIN_UP := 1.2        # it comes in instead (to no closer than BOOM_MIN past the shoulder), so looking up the
-const BOOM_MIN := 1.6          # camera stays about chest high, tilting, and the robot sinks to the bottom of the
-                               # picture: its head about 20 degrees under the crosshair at 35 up (where long shots are
-                               # aimed), at the bottom edge by 45, under it past that (steep lobs only)
+const BOOM_MIN := 1.6          # camera stays about chest high. All of this goes by the view's own tilt (view_pitch),
+                               # which with the crosshair climbing the screen stays under about 20 up for long shots
 const GLASS_GAP := 0.4         # keep this far inside the side and back glass (more than FLOOR_GAP: Arena.clearance
 const FLOOR_GAP := 0.35        # counts the back glass too) and this far off the floor, ramps and decks
 const ROOF_GAP := 0.5
@@ -69,8 +75,27 @@ static func yaw_for_team(team: int) -> float:
 	return 0.0 if Match.attack_side(team) > 0 else PI
 
 
+## The aim's direction (yaw, pitch): through the crosshair.
 func forward() -> Vector3:
 	return Vector3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch))
+
+
+## How far the aim is above the middle of the view (radians): 0 up to VIEW_UP, then climbing and easing out toward the
+## angle RETICLE_MAX of the way up the screen.
+func reticle_offset() -> float:
+	var e := maxf(pitch - VIEW_UP, 0.0)
+	var omax := atan(RETICLE_MAX * tan(deg_to_rad(fov) * 0.5))
+	return omax * (1.0 - exp(-e / omax))
+
+
+## The view's own tilt: the aim less the crosshair's climb.
+func view_pitch() -> float:
+	return pitch - reticle_offset()
+
+
+## Where the crosshair is: the fraction of the way from the middle of the picture to its top edge (0: the middle).
+func reticle_frac() -> float:
+	return tan(reticle_offset()) / tan(deg_to_rad(fov) * 0.5)
 
 
 ## The camera's right and forward directions on the ground, for turning stick / WASD input into movement.
@@ -78,9 +103,9 @@ func ground_axes() -> Array[Vector3]:
 	return [Vector3(-cos(yaw), 0.0, sin(yaw)), Vector3(sin(yaw), 0.0, cos(yaw))]
 
 
-## The aim ray: where the crosshair (screen centre) points, and where it starts.
+## The aim ray: where the crosshair points (reticle_frac up the middle of the picture), and where it starts.
 func aim_dir() -> Vector3:
-	return -global_basis.z
+	return forward()
 
 
 func aim_from() -> Vector3:
@@ -96,6 +121,13 @@ func turn(d: Vector2) -> void:
 func set_look(p_yaw: float, p_pitch: float) -> void:
 	yaw = wrapf(p_yaw, -PI, PI)
 	pitch = clampf(p_pitch, PITCH_MIN, PITCH_MAX)
+
+
+## For tools: put the camera at `from` aiming along `dir` (the aim ray from there), the view tilted as the game would.
+func aim_along(from: Vector3, dir: Vector3) -> void:
+	set_look(atan2(dir.x, dir.z), asin(clampf(dir.normalized().y, -1.0, 1.0)))
+	var vp := view_pitch()
+	global_transform = Transform3D(Basis.looking_at(Vector3(sin(yaw) * cos(vp), sin(vp), cos(yaw) * cos(vp)), Vector3.UP), from)
 
 
 ## Kickoff: behind the robot, looking down the pitch the way its team attacks.
@@ -133,8 +165,9 @@ func follow(a: Athlete, alpha: float, dt: float) -> void:
 ## Puts the camera on its boom, looking along yaw / pitch. The boom runs from the head point out to the shoulder
 ## anchor, then DIST back from there; where something is in the way the camera comes in along it toward the head.
 func place(dt: float) -> void:
-	var f := forward()
-	var bp := pitch if pitch <= BOOM_UP else BOOM_UP + (pitch - BOOM_UP) * BOOM_FOLLOW
+	var vp := view_pitch()
+	var f := Vector3(sin(yaw) * cos(vp), sin(vp), cos(yaw) * cos(vp))   # the view's line (the aim is reticle_offset above)
+	var bp := vp if vp <= BOOM_UP else BOOM_UP + (vp - BOOM_UP) * BOOM_FOLLOW
 	var back := Vector3(sin(yaw) * cos(bp), sin(bp), cos(yaw) * cos(bp))   # the boom's line: f, but not steeper up
 	var right := Vector3(-cos(yaw), 0.0, sin(yaw))
 	var anchor := safe(pivot + right * SHOULDER + Vector3.UP * RISE)

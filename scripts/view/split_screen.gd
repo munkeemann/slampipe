@@ -176,6 +176,13 @@ func cell_rects() -> Array[Rect2]:
 
 
 ## For tools: per cell {id, cam, viewport (the cam's), box}.
+## One person full screen: their crosshair's marks (CrossHair.marks_rect); else Rect2() (split cells keep their own).
+func single_marks() -> Rect2:
+	if _cells.size() == 1 and _cells[0].id >= 0 and _cells[0].hair != null:
+		return (_cells[0].hair as CrossHair).marks_rect()
+	return Rect2()
+
+
 func cells() -> Array[Dictionary]:
 	return _cells
 
@@ -192,6 +199,7 @@ func update(m: Match, alpha: float, dt: float) -> void:
 			if cell.hair != null:
 				var hair := cell.hair as CrossHair
 				var winding := a.charge >= 0.0 and a.has_ball
+				hair.set_reticle((cell.cam as PlayerCam).reticle_frac())
 				hair.set_power(Match.throw_power(a) if winding else -1.0, winding and Match.power_falling(a))
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 				hair.set_ability(a.role, a.ability, a.ability_cd, float(Athlete.ROLES[a.role].cooldown))
@@ -207,7 +215,8 @@ func update(m: Match, alpha: float, dt: float) -> void:
 func _loft_mark(m: Match, a: Athlete, cam: Camera3D, hair: CrossHair) -> Vector2:
 	if not a.has_ball or a.is_down():
 		return Vector2(-1, -1)
-	var ra := m.real_aim(a, cam.global_position, -cam.global_transform.basis.z)
+	var aim := (cam as PlayerCam).aim_dir() if cam is PlayerCam else -cam.global_transform.basis.z
+	var ra := m.real_aim(a, cam.global_position, aim)
 	if not ra.real:
 		return Vector2(-1, -1)
 	var p := a.throw_point() + (ra.dir as Vector3) * 40.0
