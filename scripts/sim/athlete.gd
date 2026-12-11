@@ -3,8 +3,8 @@ extends RefCounted
 ## One player: running on the halfpipe surface, flying, and the timed states (tackling, juking, knocked down,
 ## getting up, dunking). Match decides contact, the ball and the rules.
 ##
-## On the ground an athlete lives in surface coordinates (x across, s along; see Arena) so running up a ramp and
-## off the lip needs no physics engine. In the air it is a point under gravity. pos is always the feet.
+## On the ground an athlete slides over Arena's surface: pos sits on the ground and vel lies along it (so running up
+## a mound and off its lip needs no physics engine). In the air it is a point under gravity. pos is always the feet.
 
 enum State { RUN, TACKLE, JUKE, DOWN, GETUP, DUNK }
 
@@ -84,10 +84,6 @@ var human := false
 var intent := Intent.new()
 
 var grounded := true
-var x := 0.0
-var s := 0.0
-var vx := 0.0
-var vs := 0.0
 var pos := Vector3.ZERO
 var prev_pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -140,15 +136,11 @@ func set_role(r: String) -> void:
 
 func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	grounded = true
-	x = at_x
-	s = Arena.s_at_z(at_z)
-	vx = 0.0
-	vs = 0.0
-	pos = Arena.surface_point(x, s)
+	pos = Arena.ground_point(at_x, at_z)
 	prev_pos = pos
 	vel = Vector3.ZERO
 	facing = face
-	up = Arena.surface_normal(s)
+	up = Arena.ground_normal(at_x, at_z)
 	state = State.RUN
 	timer = 0.0
 	tackle_cd = 0.0
@@ -200,7 +192,7 @@ func boosting() -> bool:
 
 ## How far this robot slides before it stops if it lets go now.
 func stop_dist() -> float:
-	var v := Vector2(vx, vs).length()
+	var v := vel.length()
 	return v * v / (2.0 * BRAKE * brake_mult)
 
 
@@ -216,9 +208,37 @@ func top_speed() -> float:
 # --- actions (Match calls these after its own checks) ---
 
 func jump() -> void:
-	var n := Arena.surface_normal(s)
-	vel = Arena.surface_tangent(s) * vs + Vector3(vx, 0, 0) + n * (JUMP_V * jump_mult)
+	vel += Arena.ground_normal(pos.x, pos.z) * (JUMP_V * jump_mult)
 	_leave_ground()
+
+
+## On the ground: the robot's speed set to go `speed` along the ground the way a horizontal dir points.
+func set_ground_vel(dir: Vector3, speed: float) -> void:
+	vel = along_ground(dir) * speed
+
+
+## A horizontal direction turned to lie along the ground here (up or down a slope as needed), unit length.
+func along_ground(dir: Vector3) -> Vector3:
+	var n := Arena.ground_normal(pos.x, pos.z)
+	var d := Vector3(dir.x, 0, dir.z)
+	var t := d - n * d.dot(n)
+	return t.normalized() if t.length_squared() > 1e-8 else Vector3.ZERO
+
+
+## Put a robot down on its feet at (x, z), standing still.
+func place(at_x: float, at_z: float) -> void:
+	grounded = true
+	pos = Arena.ground_point(at_x, at_z)
+	vel = Vector3.ZERO
+	up = Arena.ground_normal(at_x, at_z)
+
+
+## Shift a robot sideways (overlap pushes): along the ground while it's on it.
+func nudge(push: Vector3) -> void:
+	if grounded:
+		pos = Arena.ground_point(pos.x + push.x, pos.z + push.z)
+	else:
+		pos += push
 
 
 func start_tackle(dir: Vector3) -> void:
@@ -231,8 +251,7 @@ func start_tackle(dir: Vector3) -> void:
 	charge = -1.0
 	var sp := lunge_speed(dir)
 	if grounded:
-		vx = dir.x * sp
-		vs = dir.z * sp
+		set_ground_vel(dir, sp)
 	else:
 		vel.x = dir.x * sp
 		vel.z = dir.z * sp
@@ -258,8 +277,7 @@ func start_juke(dir: Vector3) -> void:
 	timer = JUKE_TIME
 	tackle_cd = JUKE_COOLDOWN
 	if grounded:
-		vx = dir.x * JUKE_SPEED
-		vs = dir.z * JUKE_SPEED
+		set_ground_vel(dir, JUKE_SPEED)
 	else:
 		vel.x = dir.x * JUKE_SPEED * 0.6
 		vel.z = dir.z * JUKE_SPEED * 0.6
@@ -270,8 +288,7 @@ func knock_down(dir: Vector3, impact: float) -> void:
 	state = State.DOWN
 	timer = DOWN_TIME
 	charge = -1.0
-	var v := vel if not grounded else Arena.surface_tangent(s) * vs + Vector3(vx, 0, 0)
-	vel = v * 0.25 + dir * clampf(impact * 0.55, 4.0, 10.0) + Vector3.UP * clampf(impact * 0.35, 3.0, 6.0)
+	vel = vel * 0.25 + dir * clampf(impact * 0.55, 4.0, 10.0) + Vector3.UP * clampf(impact * 0.35, 3.0, 6.0)
 	_leave_ground()
 
 
@@ -280,8 +297,7 @@ func shove(dir: Vector3, impact: float) -> void:
 	stagger = 0.45
 	var push := clampf(impact * 0.5, 1.5, 5.0) / sqrt(power)   # heavier robots budge less
 	if grounded:
-		vx += dir.x * push
-		vs += dir.z * push
+		vel += along_ground(dir) * push
 	else:
 		vel += dir * push
 
@@ -293,13 +309,9 @@ func after_hit(hard: bool) -> void:
 	timer = 0.0
 	if hard:
 		stagger = 0.15
-		vx *= 0.4
-		vs *= 0.4
 		vel *= 0.4
 	else:
 		stagger = 0.5
-		vx *= -0.15
-		vs *= -0.15
 		vel *= -0.15
 
 
@@ -380,23 +392,25 @@ func _move_ground(dt: float) -> void:
 	if boosting() and boost_dir != Vector3.ZERO and want.length_squared() < 0.04:
 		want = boost_dir
 	var ctl := _control()
-	var steep := Arena.steepness(s)
-	var v2 := Vector2(vx, vs)
+	var n := Arena.ground_normal(pos.x, pos.z)
+	var steep := sqrt(maxf(1.0 - n.y * n.y, 0.0))
+	var v := vel - n * vel.dot(n)
 	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
 	if ctl > 0.0 and want.length_squared() > 0.01:
 		# Speed along the way you want to go builds at ACCEL (or drops at BRAKE if you're going faster than you want,
 		# or backwards); speed across it bleeds off at GRIP. Heavier robots have less of all three: they carry on.
+		# On a slope "the way you want to go" is the stick's direction laid along the ground.
 		var boost := 1.6 if boosting() else 1.0
-		var dir := Vector2(want.x, want.z).normalized()
+		var dir := along_ground(want)
 		var target := minf(Vector2(want.x, want.z).length(), 1.0) * top_speed()
-		var par := v2.dot(dir)
-		var perp := v2 - dir * par
+		var par := v.dot(dir)
+		var perp := v - dir * par
 		var rate := ACCEL * accel_mult * boost if par >= 0.0 and par < target else BRAKE * brake_mult
 		par = move_toward(par, target, rate * ctl * dt)
 		if rim_t <= 0.0:
-			perp = perp.move_toward(Vector2.ZERO, GRIP * grip_mult * boost * ctl * dt)
-		v2 = dir * par + perp
+			perp = perp.move_toward(Vector3.ZERO, GRIP * grip_mult * boost * ctl * dt)
+		v = dir * par + perp
 		_turn_to(_face(want), turn_rate * boost, dt)
 	else:
 		var brake := BRAKE * brake_mult
@@ -406,70 +420,81 @@ func _move_ground(dt: float) -> void:
 			State.DOWN, State.GETUP:
 				brake = 16.0
 		brake *= 1.0 - steep    # no grip to stand still on the steep part
-		v2 = v2.move_toward(Vector2.ZERO, brake * dt)
-	vx = v2.x
-	vs = v2.y
-	var sg := 1.0 if s >= 0.0 else -1.0
+		v = v.move_toward(Vector3.ZERO, brake * dt)
+	# Downhill pull on a slope: gravity's share along the ground.
 	var g_share := 1.0 if is_down() else RAMP_GRAVITY
-	vs -= sg * GRAVITY * g_share * steep * dt
-	var u_before := absf(s)
-	x += vx * dt
-	s += vs * dt
+	v -= (Vector3.UP - n * n.y) * GRAVITY * g_share * dt
+	var r_before := Arena.mound_r(pos.x, pos.z)
+	var np := pos + v * dt
 	var lim := Arena.HALF_WID - radius()
-	if absf(x) > lim:
-		x = signf(x) * lim
-		vx = 0.0
-	var u := absf(s)
-	if u_before <= Arena.U_LIP and u > Arena.U_LIP and absf(vs) > Arena.LAUNCH_MIN:
-		# Over the lip fast: off it, up and out over the deck.
-		pos = Arena.surface_point(x, sg * Arena.U_LIP)
-		vel = Arena.surface_tangent(sg * Arena.U_LIP) * vs + Vector3(vx, 0, 0)
-		up = Arena.surface_normal(sg * Arena.U_LIP)
+	if absf(np.x) > lim:
+		np.x = signf(np.x) * lim
+		v.x = 0.0
+	var back := Arena.BACK_Z - radius()
+	if absf(np.z) > back:
+		np.z = signf(np.z) * back
+		v.z = 0.0
+	var r_after := Arena.mound_r(np.x, np.z)
+	if r_before > Arena.DECK_R and r_after <= Arena.DECK_R:
+		var lip := _lip_point(pos, np, r_before, r_after)
+		var od := Arena.out_dir(lip.x, lip.z)
+		var up_ramp := -od * cos(Arena.RAMP_MAX) + Vector3.UP * sin(Arena.RAMP_MAX)
+		if v.dot(up_ramp) > Arena.LAUNCH_MIN:
+			# Over the lip fast: off it, up and in over the deck, at the lip's 60 degrees.
+			var n_lip := od * sin(Arena.RAMP_MAX) + Vector3.UP * cos(Arena.RAMP_MAX)
+			pos = lip
+			vel = (v - n_lip * v.dot(n_lip)).normalized() * v.length()
+			up = n_lip
+			_leave_ground()
+			return
+	elif r_before <= Arena.DECK_R and r_after > Arena.DECK_R:
+		# Off the edge of the deck: drop onto the ramp.
+		pos = _lip_point(pos, np, r_before, r_after)
+		vel = Vector3(v.x, 0.0, v.z)
 		_leave_ground()
 		return
-	if u_before > Arena.U_LIP and u <= Arena.U_LIP:
-		# Off the front edge of the deck: drop onto the ramp.
-		pos = Arena.surface_point(x, sg * (Arena.U_LIP + 0.001))
-		vel = Vector3(vx, 0, vs)
-		_leave_ground()
-		return
-	if u > Arena.U_BACK - radius():
-		s = sg * (Arena.U_BACK - radius())
-		vs = 0.0
-	if Arena.on_deck(s):
-		_keep_out_of_hole(sg)
-	pos = Arena.surface_point(x, s)
-	vel = Arena.surface_tangent(s) * vs + Vector3(vx, 0, 0)
-	up = Arena.surface_normal(s)
+	pos = Arena.ground_point(np.x, np.z)
+	if Arena.on_deck(pos.x, pos.z):
+		v = _keep_out_of_hole(v)
+	n = Arena.ground_normal(pos.x, pos.z)
+	# Keep the speed as the ground bends under it.
+	var sp := v.length()
+	v -= n * v.dot(n)
+	vel = v.normalized() * sp if v.length_squared() > 1e-10 else Vector3.ZERO
+	up = n
 
 
-## Robots can't stand in the hole: pushed back out to its rim.
-func _keep_out_of_hole(sg: float) -> void:
-	var c := Arena.hole_center(int(sg))
-	var z := Arena.surface_point(x, s).z
-	var off := Vector2(x - c.x, z - c.z)
+## Where a step from a to b crosses the lip (the deck's edge), on the deck's height.
+static func _lip_point(a: Vector3, b: Vector3, ra: float, rb: float) -> Vector3:
+	var f := clampf((ra - Arena.DECK_R) / (ra - rb), 0.0, 1.0) if absf(ra - rb) > 1e-6 else 0.0
+	var p := a.lerp(b, f)
+	return Vector3(p.x, Arena.RAMP_H, p.z)
+
+
+## Robots can't stand in the hole: pushed back out to its rim. Returns the velocity, turned along the rim.
+func _keep_out_of_hole(v: Vector3) -> Vector3:
+	var c := Arena.hole_center(Arena.side_of(pos.z))
+	var off := Vector2(pos.x - c.x, pos.z - c.z)
 	var need := Arena.HOLE_R + 0.3
 	if off.length() >= need:
-		return
+		return v
 	# Off-centre a touch so a robot walking straight at it slides round the rim instead of sticking.
 	if absf(off.x) < 0.3:
-		off.x = 0.3 * (signf(x) if absf(x) > 0.001 else (1.0 if id % 2 == 0 else -1.0))
+		off.x = 0.3 * (signf(pos.x) if absf(pos.x) > 0.001 else (1.0 if id % 2 == 0 else -1.0))
 	off = off.normalized() * need
-	x = c.x + off.x
-	s = Arena.s_at_z(c.z + off.y)
+	pos = Vector3(c.x + off.x, Arena.RAMP_H, c.z + off.y)
 	# The speed into the hole turns along its edge, so a robot pushing at it slides round the rim (and grip doesn't
 	# fight that slide for a moment).
 	var radial := off.normalized()
-	var v2 := Vector2(vx, vs)
+	var v2 := Vector2(v.x, v.z)
 	var into := v2.dot(radial)
 	if into < 0.0:
 		var tangent := Vector2(-radial.y, radial.x)
 		if tangent.x * off.x < 0.0:
 			tangent = -tangent
 		v2 += -radial * into + tangent * -into * 0.8
-		vx = v2.x
-		vs = v2.y
 		rim_t = 0.15
+	return Vector3(v2.x, v.y, v2.y)
 
 
 func _move_air(dt: float) -> void:
@@ -499,20 +524,17 @@ func _move_air(dt: float) -> void:
 		vel.y = minf(vel.y, 0.0)
 	up = up.slerp(Vector3.UP, clampf(5.0 * dt, 0.0, 1.0)).normalized()
 	var c := Arena.clearance(pos, 0.0)
-	if c.gap < 0.0 and absf(c.s) <= Arena.U_BACK and vel.dot(c.n) < 0.5:
-		_land(c.s)
+	var cn: Vector3 = c.n
+	if c.gap < 0.0 and cn.y > 0.3 and vel.dot(cn) < 0.5:
+		_land(c.at)
 
 
-func _land(s_near: float) -> void:
+func _land(at: Vector3) -> void:
 	grounded = true
-	s = s_near
-	x = pos.x
-	var t := Arena.surface_tangent(s)
-	vs = vel.dot(t)
-	vx = vel.x
-	pos = Arena.surface_point(x, s)
-	vel = t * vs + Vector3(vx, 0, 0)
-	up = Arena.surface_normal(s)
+	pos = Arena.ground_point(at.x, at.z)
+	var n := Arena.ground_normal(pos.x, pos.z)
+	vel -= n * vel.dot(n)
+	up = n
 	air_time = 0.0
 	jet_used = false
 	if state == State.TACKLE:

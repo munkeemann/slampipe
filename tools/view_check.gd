@@ -246,7 +246,7 @@ func _check(n: int, win: Vector2i) -> void:
 			pitch_lo = minf(pitch_lo, pc.pitch)
 			pitch_hi = maxf(pitch_hi, pc.pitch)
 			var gap_glass := minf(Arena.HALF_WID - absf(p.x), Arena.BACK_Z - absf(p.z))
-			var gap_floor := minf(p.y - Arena.ground_y(p.z), Arena.clearance(p, 0.0).gap)
+			var gap_floor := minf(p.y - Arena.ground_y(p.x, p.z), Arena.clearance(p, 0.0).gap)
 			min_glass = minf(min_glass, gap_glass)
 			min_clear = minf(min_clear, gap_floor)
 			if absf(p.x) >= Arena.HALF_WID - 0.3 or absf(p.z) >= Arena.BACK_Z - 0.3 or gap_floor < 0.2 \
@@ -272,7 +272,7 @@ func _check(n: int, win: Vector2i) -> void:
 							head.snapped(Vector3.ONE * 0.01), pc.unproject_position(head), pc.pivot.distance_to(head), rad_to_deg(pc.pitch), pc.auto]
 			if a.is_down():
 				down += 1
-			if absf(a.pos.z) > Arena.LIP_Z:
+			if Arena.on_mound(a.pos.x, a.pos.z) and a.pos.y > Arena.RAMP_H - 0.5:
 				deck += 1
 			if a.pos.y > Arena.RAMP_H + 1.5:
 				high += 1
@@ -509,7 +509,7 @@ func _check_shockwave_event() -> void:
 	var cams: Dictionary = game.split.cams
 	for id in cams:
 		(cams[id] as PlayerCam)._shake = 0.0
-	var at := Vector3(heavy.pos.x, Arena.ground_y(heavy.pos.z), heavy.pos.z)
+	var at := Arena.ground_point(heavy.pos.x, heavy.pos.z)
 	var radius := 2.6
 	game._on_event({"type": "shockwave", "who": heavy.id, "pos": at, "radius": radius})
 	for o in m.athletes:
@@ -644,7 +644,7 @@ func _check_sandbox() -> void:
 	_sb_tap(game, KEY_Q)
 	_sb_run(game, 0.5)
 	var gone := not me.has_ball
-	_sb_run(game, Sandbox.DEAD_TIME + 3.0)
+	_sb_run(game, Sandbox.DEAD_TIME + 5.0)   # it can roll a while first (off the mound and across the floor)
 	_report("sandbox: a ball lying dead comes back by itself (%s)" % hs.panel.get_slice("\n", 0), gone and me.has_ball)
 	# Class: 1 / 2 / 3, and the pad's d-pad (sb_prev / sb_next).
 	var roles := []
@@ -725,7 +725,7 @@ func _check_sandbox() -> void:
 			and m.phase == Match.Phase.PLAY)
 	me.spawn(0.0, 39.6, Vector3(0, 0, 1))
 	m.give_ball(me)
-	_sb_throw_at(game, me, cam_at, hole + Vector3(3.5, 0, 0))
+	_sb_throw_at(game, me, cam_at, hole + Vector3(2.4, 0, 0))   # on the deck, beside the hole
 	_sb_run(game, 1.5)
 	var w_wide: String = sb.word
 	_sb_tap(game, KEY_R)

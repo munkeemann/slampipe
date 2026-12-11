@@ -10,6 +10,7 @@ var _shadow: Decal
 var _trail: Array[MeshInstance3D] = []
 var _trail_pos: Array[Vector3] = []
 var _trail_t := 0.0
+const BACKSPIN := 16.0           # rad/s in flight off a throw: about 2.5 turns a second
 var _spin := Basis()
 
 
@@ -86,10 +87,15 @@ func sync(b: Ball, alpha: float, dt: float) -> void:
 	if b.holder == null and v.length() > 0.2:
 		var axis := Vector3.UP.cross(v).normalized()
 		if axis.length_squared() > 0.5:
-			_spin = Basis(axis, v.length() / Ball.RADIUS * dt) * _spin
+			if b.kind == "pass" or b.kind == "shot":
+				# In flight off a throw: backspin, like a jump shot's (the top turns back toward the thrower).
+				_spin = Basis(-axis, BACKSPIN * dt) * _spin
+			else:
+				# Bouncing and rolling: it turns the way it goes.
+				_spin = Basis(axis, v.length() / Ball.RADIUS * dt) * _spin
 	_body.basis = _spin.orthonormalized()
 	# Shadow straight down on whatever is under the ball.
-	var gy := Arena.ground_y(p.z)
+	var gy := Arena.ground_y(p.x, p.z)
 	var h := maxf(p.y - gy, 0.0)
 	var w := clampf(1.3 - h * 0.05, 0.5, 1.3)
 	_shadow.global_position = Vector3(p.x, gy + 0.6, p.z)

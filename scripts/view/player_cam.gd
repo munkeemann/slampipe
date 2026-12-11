@@ -184,7 +184,7 @@ func boom_full() -> float:
 static func is_clear(p: Vector3, gap: float = 0.0) -> bool:
 	if absf(p.x) > Arena.HALF_WID - GLASS_GAP - gap or absf(p.z) > Arena.BACK_Z - GLASS_GAP - gap:
 		return false
-	if p.y > Arena.CEILING - ROOF_GAP or p.y < Arena.ground_y(p.z) + FLOOR_GAP + gap:
+	if p.y > Arena.CEILING - ROOF_GAP or p.y < Arena.ground_y(p.x, p.z) + FLOOR_GAP + gap:
 		return false
 	return Arena.clearance(p, 0.0).gap > FLOOR_GAP + gap
 
@@ -195,7 +195,7 @@ static func safe(p: Vector3, extra: float = 0.02) -> Vector3:
 	var lim_z := Arena.BACK_Z - GLASS_GAP - extra
 	var q := Vector3(clampf(p.x, -lim_x, lim_x), p.y, clampf(p.z, -lim_z, lim_z))
 	q.y = minf(q.y, Arena.CEILING - ROOF_GAP - extra)
-	q.y = maxf(q.y, Arena.ground_y(q.z) + FLOOR_GAP + extra)
+	q.y = maxf(q.y, Arena.ground_y(q.x, q.z) + FLOOR_GAP + extra)
 	# On a ramp the vertical gap is not the distance to the slope: lift until the real clearance is there too.
 	for i in 12:
 		var c := Arena.clearance(q, 0.0)
@@ -215,7 +215,7 @@ func auto_look(a: Athlete, dt: float) -> void:
 	if a.has_ball:
 		var hole := Arena.hole_center(Match.attack_side(a.team))
 		var to := hole - global_position
-		if Vector2(to.x, to.z).length() < Arena.LIP_Z + Arena.HOLE_IN - 2.0:
+		if Vector2(to.x, to.z).length() < Arena.HOLE_Q - 2.0:
 			f = Vector3(to.x, 0, to.z)
 			want_pitch = atan2(to.y, Vector2(to.x, to.z).length())
 	if f.length_squared() > 0.0001:

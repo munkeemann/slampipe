@@ -201,7 +201,7 @@ func _observe(a: Athlete, v: RobotView, d: Dictionary) -> void:
 		for i in v.piece_count():
 			var g := v.piece_node(i).global_position
 			sum += g.distance_to(c)
-			var gy := Arena.ground_y(g.z)
+			var gy := Arena.ground_y(g.x, g.z)
 			if not g.is_finite() or absf(g.x) > Arena.HALF_WID + 0.001 or absf(g.z) > Arena.end_z() + 0.001 or g.y < gy - 0.001:
 				d.bad += 1
 				if d.bad_desc == "":
@@ -231,14 +231,8 @@ func _place(a: Athlete, x: float, z: float) -> void:
 	a.grounded = true
 	a.state = Athlete.State.RUN
 	a.timer = 0.0
-	a.x = x
-	a.s = Arena.s_at_z(z)
-	a.vx = 0.0
-	a.vs = 0.0
-	a.pos = Arena.surface_point(a.x, a.s)
+	a.place(x, z)
 	a.prev_pos = a.pos
-	a.vel = Vector3.ZERO
-	a.up = Arena.surface_normal(a.s)
 
 
 ## One physics tick and two rendered frames (alpha 0.5 and 1), like a 120 Hz display.
@@ -374,7 +368,7 @@ func _check_shockwave() -> void:
 		for i in 6:
 			v.sync(a, 1.0, DT)
 		var radius: float = spot[2]
-		var at := Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z)
+		var at := Arena.ground_point(a.pos.x, a.pos.z)
 		v.shockwave(at, radius)
 		var shown: bool = v.shockwave_info().visible
 		var ring_max := 0.0
@@ -398,8 +392,8 @@ func _check_shockwave() -> void:
 					ring_out = t
 			dust_max = maxf(dust_max, d.dust)
 			var c: Vector3 = d.center
-			var n := Arena.surface_normal(Arena.s_at_z(c.z))
-			if absf(c.y - Arena.ground_y(c.z)) > 0.1 or (d.up as Vector3).dot(n) < 0.995 or Vector2(c.x - at.x, c.z - at.z).length() > 0.05:
+			var n := Arena.ground_normal(c.x, c.z)
+			if absf(c.y - Arena.ground_y(c.x, c.z)) > 0.1 or (d.up as Vector3).dot(n) < 0.995 or Vector2(c.x - at.x, c.z - at.z).length() > 0.05:
 				flat = false
 		_report("crusher shockwave %s: ring out to %.2f m of %.1f (95%% by %.2f s), fades (alpha %.2f at the end)" % [spot[3],
 				ring_max, radius, ring_out, ring_last_alpha], shown and ring_max >= 0.97 * radius and ring_max <= 1.02 * radius
@@ -409,11 +403,11 @@ func _check_shockwave() -> void:
 				spot[3], dust_max, radius, gone], dust_max >= 0.85 * radius and dust_max <= 1.05 * radius and flat
 				and gone > 0.3 and gone <= 1.0, "dust %.2f flat %s gone %.2f" % [dust_max, flat, gone])
 	# Set off again half way through: starts over from the middle.
-	v.shockwave(Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z), 2.6)
+	v.shockwave(Arena.ground_point(a.pos.x, a.pos.z), 2.6)
 	for i in 8:
 		v.sync(a, 1.0, DT)
 	var mid: float = v.shockwave_info().ring
-	v.shockwave(Vector3(a.pos.x, Arena.ground_y(a.pos.z), a.pos.z), 2.6)
+	v.shockwave(Arena.ground_point(a.pos.x, a.pos.z), 2.6)
 	v.sync(a, 1.0, DT)
 	var again: float = v.shockwave_info().ring
 	_report("crusher shockwave: set off again mid-way it starts over (ring %.2f m -> %.2f m)" % [mid, again],
