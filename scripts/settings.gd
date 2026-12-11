@@ -22,6 +22,8 @@ const SPEC := {
 	"invert_y": {"section": "controls", "def": false},
 	"hints": {"section": "game", "def": true},
 	"bot_skill": {"section": "game", "def": 1, "lo": 0, "hi": 2, "step": 1},
+	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
+	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 }
 
 static var values := {}
@@ -157,6 +159,8 @@ static func text_of(key: String) -> String:
 			return "%.1f x" % v
 		"bot_skill":
 			return ["Easy", "Normal", "Hard"][v]
+		"music_vol", "sfx_vol":
+			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
 	return "On" if v else "Off"
 
 
