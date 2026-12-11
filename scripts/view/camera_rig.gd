@@ -3,10 +3,12 @@ extends Camera3D
 ## Broadcast camera: high up on the -x side looking across the pitch, so orange attacks to the right (+z) and
 ## teal to the left. Slides along with the play and shakes on big hits. It is the view on the join screen and in
 ## bots-only matches; when people play, SplitScreen shows their PlayerCams instead (and mirrors this one into a
-## split-screen cell nobody has).
+## split-screen cell nobody has). Far enough back to take in the whole width, from the near sideline to the top of the
+## far glass, and low enough that the near glass's top rail crosses the shot above the far sideline, not mid-pitch.
 
-const HEIGHT := 24.0
-const BACK := -36.0
+const HEIGHT := 22.0
+const BACK := -50.0
+const FOV := 40.0
 
 var focus := Vector3.ZERO
 var _shake := 0.0
@@ -14,7 +16,7 @@ var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
-	fov = 42.0
+	fov = FOV
 	near = 0.3
 	far = 400.0
 	current = true
@@ -35,7 +37,7 @@ func follow(target: Vector3, dt: float) -> void:
 
 ## Slow drift over the arena (lobby backdrop).
 func drift(t: float) -> void:
-	focus = Vector3(0, 2.0, sin(t * 0.15) * 14.0)
+	focus = Vector3(0, 2.0, sin(t * 0.15) * 18.0)
 	_place(0.0)
 
 

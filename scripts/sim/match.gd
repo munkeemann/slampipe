@@ -81,7 +81,7 @@ func _init(seed_value: int = 1, roles: Array = ["crusher", "dasher", "hopper"]) 
 # --- flow ---
 
 func kickoff() -> void:
-	var spots := [Vector2(0, -7), Vector2(-7, -13), Vector2(7, -13)]
+	var spots := [Vector2(0, -8), Vector2(-12, -15), Vector2(12, -15)]
 	var count := [0, 0]
 	for a in athletes:
 		var sp: Vector2 = spots[count[a.team] % spots.size()]

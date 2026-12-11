@@ -2,8 +2,9 @@
 
 blender -b --factory-startup --python tools/render_shot.py -- <scene.glb> <scene.json> <out.png>
 
-Rebuilds the game's lights from the json (sun, floodlight spots, little omnis) and a dark night sky. Emissive
-materials come through glTF. Not reproduced: glow/bloom, decals (the ball's shadow), labels, particles.
+Rebuilds the game's lights from the json (sun, floodlight spots, little omnis; as in the game only the sun casts
+shadows) and a dark night sky. Emissive materials come through glTF. Not reproduced: glow/bloom, decals (the ball's
+shadow), labels, particles.
 A json "crosshair" colour (scene_shot --cam=player) draws the player's plain crosshair in the middle of the picture.
 """
 import bpy, json, math, sys
@@ -29,6 +30,10 @@ def lin(c):
 for o in list(bpy.data.objects):
     if o.type in ("CAMERA", "LIGHT"):
         bpy.data.objects.remove(o, do_unlink=True)
+    elif o.name.startswith("Floodlamp"):
+        # glTF has no cast-shadow flag. The game's floodlight lamps cast none (arena_view.gd): their spheres would
+        # drop blobs on the pitch here, and swallow the spot inside them.
+        o.visible_shadow = False
 scene = bpy.context.scene
 cam = bpy.data.objects.new("cam", bpy.data.cameras.new("cam"))
 scene.collection.objects.link(cam)
@@ -67,6 +72,8 @@ for L in info["lights"]:
         ob = bpy.data.objects.new("omni", lt)
         ob.location = conv(L["pos"])
     lt.color = lin(L["color"])
+    if kind != "sun":
+        lt.use_shadow = False   # as in the game, where only the sun casts shadows
     scene.collection.objects.link(ob)
 
 # Night sky and a little fill, like the game's ambient light.

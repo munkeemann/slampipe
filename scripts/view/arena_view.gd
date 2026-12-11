@@ -74,15 +74,20 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
-	# Floodlights: pools of light over each half.
-	for z in [-21.0, 21.0]:
+	# Floodlights: four high over each side's stands (above the broadcast camera, so they stay out of its shot), each
+	# aimed a little across and out toward its end, so the far side, the corners and the decks are lit as well as the
+	# middle.
+	var lamp_x := Arena.HALF_WID + 10.0
+	var lamp_y := 32.0
+	var lamp_z := [-Arena.BACK_Z * 0.75, -Arena.BACK_Z * 0.25, Arena.BACK_Z * 0.25, Arena.BACK_Z * 0.75]
+	for z in lamp_z:
 		for x in [-1.0, 1.0]:
 			var spot := SpotLight3D.new()
-			spot.position = Vector3(x * 24.0, 26.0, z)
-			spot.look_at_from_position(spot.position, Vector3(0, 0, z * 0.8))
-			spot.spot_range = 60.0
+			spot.position = Vector3(x * lamp_x, lamp_y, z)
+			spot.look_at_from_position(spot.position, Vector3(-x * 4.0, 0, z * 1.15))
+			spot.spot_range = 75.0
 			spot.spot_angle = 40.0
-			spot.light_energy = 6.0
+			spot.light_energy = 5.0
 			spot.light_color = Color(1.0, 0.97, 0.9)
 			add_child(spot)
 			var lamp := MeshInstance3D.new()
@@ -92,6 +97,9 @@ func _environment() -> void:
 			lamp.mesh = sm
 			lamp.material_override = _mat("lamp", Color(1.0, 0.97, 0.85), 6.0)
 			lamp.position = spot.position
+			# A floating lamp would drop a sun shadow on the pitch. (The name tells tools/render_shot.py the same.)
+			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			lamp.name = "Floodlamp%d" % get_child_count()
 			add_child(lamp)
 
 
@@ -108,8 +116,8 @@ func _pitch() -> void:
 		_box(Vector3(0.15, 0.02, L * 2.0), Vector3(x, 0.02, 0), line)
 	var circle := MeshInstance3D.new()
 	var tm := TorusMesh.new()
-	tm.inner_radius = 3.4
-	tm.outer_radius = 3.6
+	tm.inner_radius = 4.4
+	tm.outer_radius = 4.6
 	circle.mesh = tm
 	circle.scale = Vector3(1, 0.05, 1)
 	circle.position = Vector3(0, 0.02, 0)
@@ -145,8 +153,8 @@ func _end(side: int) -> void:
 	ramp.mesh = st.commit()
 	ramp.material_override = surface
 	root.add_child(ramp)
-	# Stripes up the ramp so its curve reads.
-	for x in [-8.0, 0.0, 8.0]:
+	# Stripes up the ramp so its curve reads, spread across its width.
+	for x in [-W * 0.72, -W * 0.36, 0.0, W * 0.36, W * 0.72]:
 		var sst := SurfaceTool.new()
 		sst.begin(Mesh.PRIMITIVE_TRIANGLES)
 		for i in ARC_STEPS:
@@ -330,13 +338,14 @@ func _glass() -> void:
 	var W := Arena.HALF_WID
 	var B := Arena.BACK_Z
 	var top := Arena.GLASS_TOP
+	# Side and back panes run on to each other's outer faces, so the corners close.
 	for x in [-W - 0.1, W + 0.1]:
-		_box(Vector3(0.08, top, B * 2.0), Vector3(x, top * 0.5, 0), glass)
-		_box(Vector3(0.18, 0.18, B * 2.0), Vector3(x, top, 0), rail)
-		_box(Vector3(0.14, 0.14, B * 2.0), Vector3(x, 1.2, 0), rail)
+		_box(Vector3(0.08, top, B * 2.0 + 0.28), Vector3(x, top * 0.5, 0), glass)
+		_box(Vector3(0.18, 0.18, B * 2.0 + 0.28), Vector3(x, top, 0), rail)
+		_box(Vector3(0.14, 0.14, B * 2.0 + 0.28), Vector3(x, 1.2, 0), rail)
 	for z in [-B - 0.1, B + 0.1]:
-		_box(Vector3(W * 2.0, top - Arena.RAMP_H, 0.08), Vector3(0, (top + Arena.RAMP_H) * 0.5, z), glass)
-		_box(Vector3(W * 2.0, 0.18, 0.18), Vector3(0, top, z), rail)
+		_box(Vector3(W * 2.0 + 0.28, top - Arena.RAMP_H, 0.08), Vector3(0, (top + Arena.RAMP_H) * 0.5, z), glass)
+		_box(Vector3(W * 2.0 + 0.28, 0.18, 0.18), Vector3(0, top, z), rail)
 
 
 func _stands() -> void:
@@ -350,7 +359,7 @@ func _stands() -> void:
 	var bm := BoxMesh.new()
 	bm.size = Vector3(0.5, 0.8, 0.45)
 	mm.mesh = bm
-	var per_row := 70
+	var per_row := int(Arena.BACK_Z * 2.0 / 1.1)   # about one per 1.1 m of row, whatever the length
 	mm.instance_count = rows * per_row * 2
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
@@ -361,10 +370,12 @@ func _stands() -> void:
 		for r in rows:
 			var x: float = s * (Arena.HALF_WID + 3.0 + r * 1.3)
 			var y := r * 0.9
-			_box(Vector3(1.3, 0.9, Arena.BACK_Z * 2.0 + 6.0), Vector3(x, y - 0.45 + 0.45, 0), step_mat)
+			_box(Vector3(1.3, 0.9, Arena.BACK_Z * 2.0 + 6.0), Vector3(x, y, 0), step_mat)
 			for k in per_row:
 				var z := lerpf(-Arena.BACK_Z, Arena.BACK_Z, (k + rng.randf_range(0.1, 0.9)) / per_row)
-				var t := Transform3D(Basis().scaled(Vector3.ONE * rng.randf_range(0.85, 1.15)), Vector3(x, y + 1.3, z))
+				var sc := rng.randf_range(0.85, 1.15)
+				# Standing on the step (its top is y + 0.45), not hovering over it.
+				var t := Transform3D(Basis().scaled(Vector3.ONE * sc), Vector3(x, y + 0.45 + 0.4 * sc, z))
 				mm.set_instance_transform(idx, t)
 				var roll := rng.randf()
 				var col := ORANGE if roll < 0.35 else (TEAL if roll < 0.7 else Color.from_hsv(rng.randf(), 0.2, rng.randf_range(0.3, 0.8)))
