@@ -16,6 +16,8 @@ THROW  Q / RT  (aim at a teammate: pass, at the hole: shot; in the air over the 
 ABILITY  F / LB or Y      PAUSE  Esc / Start      F1 hides this
 Crosshair on something: the ball goes exactly there.  On open air: hold for power, the crosshair is the launch angle.  In = 2, dunk = 3.
 Tackles: sprint into someone's side to blow them apart; slow or glancing tackles only bump them (they keep the ball)."""
+const SANDBOX_HELP := """SANDBOX   BALL BACK  R / Back      ROBOT  1 heavy  2 medium  3 light / d-pad left right      SPOT  T / d-pad up
+OPPONENTS (none, dummies, bots)  B / d-pad down      TRAIL of the last throw  G / pad B      LEAVE  Esc / Start, then Backspace / Back"""
 
 var _match_ui: Control
 var _orange: Label
@@ -57,6 +59,7 @@ func _ready() -> void:
 	_help.size = Vector2(1360, 140)
 	_help.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	root.add_child(_help)
+	_build_sandbox(_match_ui)
 	show_mode("lobby")
 
 
@@ -172,6 +175,7 @@ func show_mode(mode: String) -> void:
 	_help.visible = mode == "lobby" or _help_on
 	if mode == "lobby":
 		_help.visible = true
+	_sb.visible = sandbox_on and mode != "lobby"
 
 
 var _help_on := true
@@ -223,7 +227,9 @@ func setup_cards(m: Match, tags: Dictionary) -> void:
 func update_match(m: Match) -> void:
 	_orange.text = "ORANGE  %d" % m.score[0]
 	_teal.text = "%d  TEAL" % m.score[1]
-	if m.overtime:
+	if sandbox_on:
+		_clock.text = "SANDBOX"
+	elif m.overtime:
 		_clock.text = "OVERTIME"
 	else:
 		var t := ceili(m.clock)
@@ -263,3 +269,68 @@ func _process(dt: float) -> void:
 	_toast_t -= dt
 	_banner.modulate.a = clampf(_banner_t * 2.0, 0.0, 1.0)
 	_toast.modulate.a = clampf(_toast_t * 3.0, 0.0, 1.0)
+	_sb_word_t -= dt
+	_sb_word_box.modulate.a = clampf(_sb_word_t * 1.5, 0.0, 1.0)
+
+
+# --- sandbox (scripts/sandbox.gd) ---
+# A panel top left (what's set up, the tally), a word under the crosshair after each throw, and the sandbox keys under
+# the controls sheet (F1 hides both).
+
+var sandbox_on := false
+var _sb: Label
+var _sb_word_box: VBoxContainer
+var _sb_word: Label
+var _sb_detail: Label
+var _sb_word_t := 0.0
+
+
+func _build_sandbox(parent: Control) -> void:
+	_sb = _label("", 24, Color(0.92, 0.95, 1.0))
+	_sb.position = Vector2(24, 18)
+	_sb.size = Vector2(560, 150)
+	_sb.visible = false
+	parent.add_child(_sb)
+	_sb_word_box = VBoxContainer.new()
+	_sb_word_box.set_anchors_preset(Control.PRESET_CENTER)
+	_sb_word_box.position = Vector2(-450, 70)
+	_sb_word_box.size = Vector2(900, 110)
+	_sb_word_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_sb_word_box.add_theme_constant_override("separation", 0)
+	_sb_word_box.modulate.a = 0.0
+	parent.add_child(_sb_word_box)
+	_sb_word = _label("", 54)
+	_sb_word.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sb_word_box.add_child(_sb_word)
+	_sb_detail = _label("", 24, Color(0.92, 0.95, 1.0), 6)
+	_sb_detail.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_sb_word_box.add_child(_sb_detail)
+
+
+## Sandbox on or off: the panel, the clock slot ("SANDBOX") and the extra help lines.
+func show_sandbox(on: bool) -> void:
+	sandbox_on = on
+	_sb.visible = on and not _lobby.visible
+	_sb_word_t = 0.0
+	_sb_word_box.modulate.a = 0.0
+	_help.text = HELP + ("\n" + SANDBOX_HELP if on else "")
+	_help.position.y = -250.0 - (56.0 if on else 0.0)
+	_help.size.y = 140.0 + (56.0 if on else 0.0)
+
+
+func update_sandbox(text: String) -> void:
+	_sb.text = text
+
+
+## How the last throw went: a big word (IN, SHORT, ...) and a line under it, fading after secs.
+func sandbox_word(word: String, detail: String, color: Color, secs: float = 2.6) -> void:
+	_sb_word.text = word
+	_sb_word.add_theme_color_override("font_color", color)
+	_sb_detail.text = detail
+	_sb_word_t = secs
+
+
+## For tools: the panel's text, the word and its line, and whether they show.
+func sandbox_state() -> Dictionary:
+	return {"panel": _sb.text, "panel_visible": _sb.visible, "word": _sb_word.text, "detail": _sb_detail.text,
+			"word_t": _sb_word_t, "clock": _clock.text, "help": _help.text}

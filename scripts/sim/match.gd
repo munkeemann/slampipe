@@ -987,3 +987,35 @@ func _dist_to_body(a: Athlete, p: Vector3) -> float:
 	var seg := hi - lo
 	var t := clampf((p - lo).dot(seg) / seg.length_squared(), 0.0, 1.0)
 	return p.distance_to(lo + seg * t)
+
+
+# --- sandbox support (scripts/sandbox.gd) ---
+# Practice mode runs an ordinary match on its own terms: Sandbox calls hold_clock every tick (no clock, no score
+# limit), places robots with Athlete.spawn and hands the ball back with give_ball (no kickoff, no goal pause).
+
+## Keeps the clock full, so it never runs out and there's no overtime.
+func hold_clock() -> void:
+	clock = LENGTH
+	overtime = false
+
+
+## Puts the ball in a's hands where a stands and plays on at once. Emits {"type": "give", "who"}.
+func give_ball(a: Athlete) -> void:
+	for o in athletes:
+		o.has_ball = false
+	ball.holder = a
+	a.has_ball = true
+	a.charge = -1.0
+	ball.pos = a.hand()
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	phase = Phase.PLAY
+	phase_t = 0.0
+	_event({"type": "give", "who": a.id})
