@@ -6,6 +6,8 @@ extends SceneTree
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
+## tipoff: --after seconds after the opening drop (the ball coming down, everyone running in under it); --cam=close
+## is a low camera off to the side of the centre circle, looking up enough to have the ball and the ring of robots.
 ## --cam=player: athlete --who's third-person camera (scripts/view/player_cam.gd), as its player would see it: it
 ## turns like a person would (the way the robot runs; at the hole while carrying the ball), the dunk, hit and slam
 ## shots wait for a moment --who is in, and the render gets the plain crosshair in the middle.
@@ -309,6 +311,9 @@ func _init() -> void:
 		for e in m.take_events():
 			if e.type == "kickoff" and pc != null:
 				pc.reset_behind(m.athletes[who])
+			if shot == "tipoff" and e.type == "tipoff_drop" and found < 0.0:
+				found = m.time
+				focus = e.land
 			if found >= 0.0:
 				continue
 			var hit: bool = e.type == "hit" and e.hard
@@ -344,6 +349,12 @@ func _init() -> void:
 	elif flags.cam == "close" and not staged.is_empty():
 		cam_pos = staged.cam_pos
 		cam_look = staged.cam_look
+	elif flags.cam == "close" and shot == "tipoff":
+		# Low, out past the ring on the side, looking up at the middle of the drop.
+		cam_pos = focus + Vector3(-13.0, 1.3, -4.0)
+		cam_look = focus + Vector3(0, 6.5, 0)
+		fov = 64.0
+		print("TIPOFF ball at %s (%.1f m up), %s" % [m.ball.pos, m.ball.pos.y, "falling" if m.ball.tipoff else "touched"])
 	elif flags.cam == "close":
 		var sg := signf(focus.z) if absf(focus.z) > 1.0 else 1.0
 		cam_pos = focus + Vector3(-11.0, 5.5, -sg * 7.0)

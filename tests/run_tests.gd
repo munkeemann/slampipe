@@ -52,6 +52,8 @@ func _init() -> void:
 	_aimed_moves()
 	_power_and_fakes()
 	_momentum_throws()
+	_tipoff()
+	_tipoff_bots()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -72,6 +74,7 @@ func park_ball(m: Match) -> void:
 	m.ball.pos = Vector3(12.0, Ball.RADIUS, -19.0)
 	m.ball.vel = Vector3.ZERO
 	m.ball.kind = ""
+	m.ball.tipoff = false
 
 
 func give(m: Match, a: Athlete) -> void:
@@ -1594,3 +1597,221 @@ func _momentum() -> void:
 			% [stop.crusher, stop.dasher, stop.hopper])
 	ok(drift.crusher > drift.dasher and drift.dasher > drift.hopper,
 			"the heavy runs widest round a corner (%.1f / %.1f / %.1f m)" % [drift.crusher, drift.dasher, drift.hopper])
+
+
+## The opening tip-off: everyone held on a ring round centre court through a countdown, the ball hanging high over
+## the centre spot; then it drops straight down and everyone is let go. Untouched it bounces; a robot under it that
+## jumps in time catches it in the air ahead of one standing beside it. The restart after a goal is unchanged.
+func _tipoff() -> void:
+	var m := Match.new(11)
+	var evs := m.take_events()
+	var ko := find(evs, "kickoff")
+	var b := m.ball
+	ok(m.phase == Match.Phase.KICKOFF and ko.get("tipoff", false) and ko.team == -1 and b.tipoff,
+			"a match opens with a tip-off (kickoff event %s)" % str(ko))
+	ok(b.holder == null and b.pos.y >= 20.0 and b.pos.y < Arena.CEILING - Ball.RADIUS
+			and Vector2(b.pos.x, b.pos.z).length() <= Match.DROP_OFF + 0.001,
+			"the ball hangs high over the centre spot (%s; ceiling %.0f m)" % [b.pos, Arena.CEILING])
+	var dist := [0.0, 0.0]
+	var closest := INF
+	for a in m.athletes:
+		var d := Vector2(a.pos.x, a.pos.z).length()
+		dist[a.team] += d / 3.0
+		closest = minf(closest, Vector2(a.pos.x - b.pos.x, a.pos.z - b.pos.z).length())
+		ok(signf(a.pos.z) == -Match.attack_side(a.team), "%s %s starts in its own half (%s)" % [Match.team_name(a.team),
+				a.role, a.pos])
+	ok(absf(dist[0] - dist[1]) < 0.01 and closest > 6.0,
+			"both teams stand the same distance out (%.1f / %.1f m from the centre spot), nobody near under it (closest %.1f m)"
+			% [dist[0], dist[1], closest])
+	var others: Array = []
+	for a in m.athletes:
+		if a.team == 0:
+			for o in m.athletes:
+				if o.team == 1 and o.role == a.role:
+					others.append(Vector2(a.pos.x + o.pos.x, a.pos.z + o.pos.z).length())
+	ok(others.max() < 0.001, "the two teams' rings are the same turned half round (each class opposite its own)")
+	# The countdown: robots held whatever they want, three beats, then the drop.
+	var start := []
+	for a in m.athletes:
+		start.append(a.pos)
+	var counts := []
+	for e in evs:
+		if e.type == "tipoff_count":
+			counts.append(e.n)
+	var drop := {}
+	var at_drop := {}
+	for i in int((Match.TIPOFF_HOLD + 0.2) / DT):
+		for a in m.athletes:
+			a.intent.move = Vector3(0, 0, 1)
+			a.intent.sprint = true
+			a.intent.jump = true
+		m.step(DT)
+		for e in m.take_events():
+			if e.type == "tipoff_count":
+				counts.append(e.n)
+			if e.type == "tipoff_drop":
+				drop = e
+				var held := false
+				for a in m.athletes:
+					held = held or a.has_ball
+				at_drop = {"t": m.time, "y": b.pos.y, "held": held or b.holder != null}
+		if drop.is_empty():
+			var moved := 0.0
+			for j in m.athletes.size():
+				moved = maxf(moved, m.athletes[j].pos.distance_to(start[j]))
+			if moved > 0.0001:
+				ok(false, "robots are held still during the countdown (moved %.3f m at %.2f s)" % [moved, m.time])
+				break
+	ok(counts == [3, 2, 1], "the countdown goes 3, 2, 1 (%s)" % str(counts))
+	ok(not drop.is_empty() and absf(at_drop.t - Match.TIPOFF_HOLD) < 2.0 * DT and at_drop.y > 20.0 and not at_drop.held,
+			"after %.1f s the ball is let go from %.1f m and nobody holds it (%s)" % [Match.TIPOFF_HOLD,
+			at_drop.get("y", 0.0), str(at_drop)])
+	ok(m.phase == Match.Phase.PLAY and m.athletes[0].pos.distance_to(start[0]) > 0.5,
+			"everyone is let go at the drop (the heavy has moved %.1f m)" % m.athletes[0].pos.distance_to(start[0]))
+	# Untouched (everybody stands still where they are): straight down, and it bounces.
+	var m2 := Match.new(12)
+	var x0 := m2.ball.pos
+	var seen := {"up": 0.0}
+	var evs2 := run(m2, Match.TIPOFF_HOLD + 3.0, func(_i):
+		if not m2.ball.tipoff and m2.phase == Match.Phase.PLAY:
+			seen.up = maxf(seen.up, m2.ball.pos.y))
+	var touch := find(evs2, "tipoff_touch")
+	ok(touch.get("how", "") == "bounce" and Vector2(touch.pos.x - x0.x, touch.pos.z - x0.z).length() < 0.05,
+			"untouched it comes straight down and hits the floor (%s)" % str(touch))
+	ok(seen.up > 4.0, "it bounces back up off the floor (%.1f m)" % seen.up)
+	ok(not m2.ball.tipoff and find(evs2, "tipoff_touch").how == "bounce",
+			"after the bounce the tip-off is over: a loose ball like any other")
+	# A light right under it jumping as the ball passes 14 m (halfway down) catches it in the air, ahead of a heavy
+	# of the other team standing beside it.
+	var m4 := Match.new(13)
+	var hang := m4.ball.pos
+	var light := m4.athletes[2]
+	var heavy := m4.athletes[3]
+	light.spawn(hang.x, hang.z - 0.3, Vector3(0, 0, 1))
+	heavy.spawn(hang.x + 0.5, hang.z + 0.5, Vector3(0, 0, -1))
+	var evs4 := run(m4, Match.TIPOFF_HOLD + 2.0, func(_i):
+		light.intent.jump = m4.phase == Match.Phase.PLAY and m4.ball.pos.y < 14.0 and light.grounded and m4.ball.tipoff)
+	var c := find(evs4, "tipoff_touch")
+	ok(c.get("how", "") == "catch" and c.who == light.id and c.air and c.height > 4.0,
+			"a light jumping as it passes halfway catches it at the top of the jump, ahead of a heavy standing beside it (%s)"
+			% str(c))
+	var m5 := Match.new(13)
+	m5.athletes[2].spawn(hang.x, hang.z - 0.3, Vector3(0, 0, 1))
+	m5.athletes[3].spawn(hang.x + 0.5, hang.z + 0.5, Vector3(0, 0, -1))
+	var c5 := find(run(m5, Match.TIPOFF_HOLD + 2.0), "tipoff_touch")
+	var m6 := Match.new(13)
+	m6.athletes[2].spawn(hang.x, hang.z - 0.3, Vector3(0, 0, 1))
+	m6.athletes[3].spawn(hang.x + 0.5, hang.z + 0.5, Vector3(0, 0, -1))
+	var once := {"done": false}
+	var early := run(m6, Match.TIPOFF_HOLD + 2.0, func(_i):
+		var go: bool = m6.phase == Match.Phase.PLAY and m6.ball.pos.y < 21.0 and not once.done
+		m6.athletes[2].intent.jump = go
+		if go:
+			once.done = true)
+	var c6 := find(early, "tipoff_touch")
+	ok(c5.get("who", -1) == 3 and c6.get("who", -1) == 3,
+			"not jumping, or jumping far too early, the light loses it to the heavy (caught by %d and %d)"
+			% [c5.get("who", -1), c6.get("who", -1)])
+	# After a goal: the restart is as it was (the team that let it in, ball in hand at the front of its half, 1.2 s).
+	var g := Match.new(14)
+	g.take_events()
+	g.phase = Match.Phase.PLAY
+	g.ball.tipoff = false
+	g.ball.holder = null
+	g.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+	g.ball.vel = Vector3.ZERO
+	g.ball.kind = ""
+	var gevs := run(g, Match.GOAL_TIME + 0.8)
+	var rk := find(gevs, "kickoff")
+	var spots := [Vector2(0, -8), Vector2(-12, -15), Vector2(12, -15)]
+	var placed := true
+	for a in g.athletes:
+		var sp: Vector2 = spots[a.id % 3]
+		var dir := Match.attack_side(a.team)
+		placed = placed and Vector2(a.pos.x - sp.x, a.pos.z - sp.y * dir).length() < 0.001
+	ok(not find(gevs, "goal").is_empty() and rk.get("team", -9) == 1 and not rk.get("tipoff", false)
+			and find(gevs, "tipoff_count").is_empty() and not g.ball.tipoff,
+			"after a goal it's the old restart, no tip-off (kickoff %s)" % str(rk))
+	ok(placed and g.ball.holder != null and g.ball.holder.team == 1 and g.phase == Match.Phase.KICKOFF
+			and g.phase_t <= Match.KICKOFF_TIME and g.phase_t > Match.KICKOFF_TIME - 0.6,
+			"the restart puts everyone on the old spots and the ball in the hand of the team that let it in")
+	var gevs2 := run(g, Match.KICKOFF_TIME + 0.1)
+	ok(not find(gevs2, "play").is_empty() and find(gevs2, "tipoff_drop").is_empty() and g.ball.holder != null,
+			"and it plays on after the old %.1f s hold with the ball still in hand" % Match.KICKOFF_TIME)
+
+
+## Bots at the tip-off, over many seeded openings: two a team go in (one hangs back), they get under it and jump,
+## and both teams win it a fair share. How the first touch goes: caught in the air and kept, caught and knocked
+## loose straight away by a melee move (a tackle, a shoulder's strip, a light's steal), or nobody got a hand to it
+## and it bounced. The tip-off is won by the first team to hold the ball for a second.
+func _tipoff_bots() -> void:
+	var n := 150
+	var won := [0, 0, 0]
+	var kinds := {"catch": 0, "knock": 0, "bounce": 0, "none": 0}
+	var air := 0
+	var near_won := 0
+	var back := {}
+	var piled := 0
+	for s in n:
+		var m := Match.new(500 + s)
+		var bots: Array[Bot] = []
+		for a in m.athletes:
+			bots.append(Bot.new(a, m, 0.6, 500 + s))
+		var near_team := 1 if m.ball.pos.z > 0.0 else 0
+		var first := {}
+		var first_t := 0.0
+		var knocked := false
+		var holder := -1
+		var since := 0.0
+		var winner := -1
+		var under := {}
+		for i in int((Match.TIPOFF_HOLD + 10.0) / DT):
+			for bt in bots:
+				bt.update(DT)
+			m.step(DT)
+			for e in m.take_events():
+				if e.type == "tipoff_touch" and first.is_empty():
+					first = e
+					first_t = m.time
+				elif not first.is_empty() and first.how == "catch" and m.time - first_t < 1.0:
+					if (e.type == "strip" and e.on == first.who) or (e.type == "steal" and e.on == first.who) \
+							or (e.type == "hit" and e.on == first.who and e.fumble):
+						knocked = true
+			if m.ball.tipoff and m.phase == Match.Phase.PLAY:
+				for a in m.athletes:
+					if Vector2(a.pos.x - m.ball.pos.x, a.pos.z - m.ball.pos.z).length() < 2.5:
+						under[a.id] = true
+			var h := m.ball.holder
+			var hid := h.id if h != null else -1
+			if hid != holder:
+				holder = hid
+				since = m.time
+			if hid >= 0 and m.time - since >= 1.0:
+				winner = h.team
+				break
+		for bt in bots:
+			if bt.tip_plan == 2:
+				back[bt.me.role] = back.get(bt.me.role, 0) + 1
+		if under.size() > 4:
+			piled += 1
+		var kind: String = first.get("how", "none")
+		if kind == "catch" and knocked:
+			kind = "knock"
+		kinds[kind] += 1
+		if kind != "bounce" and first.get("air", false):
+			air += 1
+		won[winner if winner >= 0 else 2] += 1
+		if winner == near_team:
+			near_won += 1
+	var decided: int = won[0] + won[1]
+	print("tip-off over %d bot openings (skill 0.6): won by orange %d, teal %d, nobody %d; the team the ball hung nearer won %d of %d" % [
+			n, won[0], won[1], won[2], near_won, decided])
+	print("  first touch: caught and kept %d, caught and knocked loose %d, bounced %d (caught in the air %d); hanging back: %s" % [
+			kinds.catch, kinds.knock, kinds.bounce, air, str(back)])
+	ok(won[0] >= 0.38 * n and won[1] >= 0.38 * n and won[2] <= 0.05 * n,
+			"both teams win the tip-off a fair share (orange %d, teal %d of %d)" % [won[0], won[1], n])
+	ok(near_won < 0.7 * decided, "standing nearer the drop doesn't decide it (the nearer team won %d of %d)" % [near_won, decided])
+	ok(kinds.catch + kinds.knock > 0.5 * n and kinds.knock + kinds.bounce > 0.05 * n and air > 0.8 * (kinds.catch + kinds.knock),
+			"mostly caught in the air, sometimes knocked loose or bounced (%s, %d in the air)" % [str(kinds), air])
+	ok(back.size() >= 2 and piled == 0, "one bot a team hangs back, and not always the same class (%s); never more than four under it (%d times)"
+			% [str(back), piled])

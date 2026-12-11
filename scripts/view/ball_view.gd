@@ -2,11 +2,19 @@ class_name BallView
 extends Node3D
 ## The ball: a dark armoured sphere with glowing seams, a soft shadow projected straight down onto whatever is
 ## under it (pitch, ramp or deck) so you can judge its height, and a short trail when it flies fast.
+## At the opening tip-off (Ball.tipoff) a gold ring on the floor marks where it will come down, a faint line runs up
+## from it to the ball hanging high over centre court, and the ball's own glow is turned up so it's easy to find.
 
 const TRAIL := 10
+const MARK_R := 1.3              # the tip-off ring on the floor: about where you can catch it from
+const MARK_COLOR := Color(1.0, 0.82, 0.35)
 
 var _body: Node3D
 var _shadow: Decal
+var _mark: MeshInstance3D
+var _line: MeshInstance3D
+var _light: OmniLight3D
+var _mark_t := 0.0
 var _trail: Array[MeshInstance3D] = []
 var _trail_pos: Array[Vector3] = []
 var _trail_t := 0.0
@@ -47,6 +55,42 @@ func _ready() -> void:
 	light.light_energy = 1.2
 	light.omni_range = 3.0
 	add_child(light)
+	_light = light
+	var mark_mat := StandardMaterial3D.new()
+	mark_mat.albedo_color = MARK_COLOR
+	mark_mat.emission_enabled = true
+	mark_mat.emission = MARK_COLOR
+	mark_mat.emission_energy_multiplier = 2.0
+	mark_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var ring := TorusMesh.new()
+	ring.inner_radius = MARK_R - 0.12
+	ring.outer_radius = MARK_R
+	ring.rings = 48
+	ring.ring_segments = 6
+	ring.material = mark_mat
+	_mark = MeshInstance3D.new()
+	_mark.name = "TipoffMark"
+	_mark.mesh = ring
+	_mark.top_level = true
+	_mark.visible = false
+	add_child(_mark)
+	var line_mat := StandardMaterial3D.new()
+	line_mat.albedo_color = Color(MARK_COLOR, 0.22)
+	line_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	line_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.035
+	cyl.bottom_radius = 0.035
+	cyl.height = 1.0
+	cyl.radial_segments = 8
+	cyl.rings = 1
+	cyl.material = line_mat
+	_line = MeshInstance3D.new()
+	_line.name = "TipoffLine"
+	_line.mesh = cyl
+	_line.top_level = true
+	_line.visible = false
+	add_child(_line)
 	_shadow = Decal.new()
 	var g := Gradient.new()
 	g.set_color(0, Color(0, 0, 0, 0.75))
@@ -102,6 +146,21 @@ func sync(b: Ball, alpha: float, dt: float) -> void:
 	_shadow.size = Vector3(w, 3.0, w)
 	_shadow.modulate = Color(1, 1, 1, clampf(1.0 - h * 0.06, 0.25, 1.0))
 	_shadow.visible = Arena.hole_dist(p) > Arena.HOLE_R or p.y > Arena.HOLE_Y
+	# The tip-off: the ring where it comes down (breathing slowly while it hangs, tightening as it falls) and the line
+	# up to it; the ball glows brighter while it's up there.
+	var tip := b.tipoff and b.holder == null
+	_mark.visible = tip
+	_line.visible = tip and h > 2.5
+	_light.light_energy = 3.0 if tip else 1.2
+	_light.omni_range = 6.0 if tip else 3.0
+	if tip:
+		_mark_t += dt
+		var fall := clampf(h / (Match.DROP_Y - 1.0), 0.0, 1.0)
+		var k := (1.0 + 0.08 * sin(_mark_t * 5.0)) * lerpf(0.75, 1.0, fall)
+		_mark.global_transform = Transform3D(Basis.from_scale(Vector3(k, 1.0, k)), Vector3(p.x, gy + 0.04, p.z))
+		var top := p.y - Ball.RADIUS - 0.2
+		_line.global_transform = Transform3D(Basis.from_scale(Vector3(1.0, maxf(top - gy, 0.01), 1.0)),
+				Vector3(p.x, (top + gy) * 0.5, p.z))
 	# Trail.
 	_trail_t += dt
 	if _trail_t > 0.025:
