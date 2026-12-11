@@ -3,9 +3,18 @@ extends Control
 ## One person's overlay on their own view (full screen, or their split-screen cell): a plain crosshair in the middle,
 ## and (when the screen is split) their tag in the corner and a thin border. Shots and passes go exactly where the
 ## crosshair points; on purpose it never says whether a shot is lined up or who a pass will reach (skill, not help).
+## Under it, two plain bars: the throw's power while a throw is held, and below that the sprint's stamina while it
+## isn't full. The stamina bar's length is the role's tank (Athlete.ROLES[role].stamina: the light's is longer);
+## it goes grey while the robot is winded.
 
 const WHITE := Color(0.95, 0.97, 1.0)
 const SHADOW := Color(0, 0, 0, 0.7)
+const STAMINA_W := 60.0        # stamina bar length (canvas px at scale 1) for a 1.0 tank
+const STAMINA_H := 4.0
+const STAMINA_Y := 47.0        # below the power bar (34..40)
+const STAMINA_FILL := Color(0.95, 0.97, 1.0, 0.75)
+const STAMINA_WINDED := Color(0.48, 0.5, 0.53, 0.6)
+const STAMINA_BACK := Color(0, 0, 0, 0.45)
 
 var cam: Camera3D
 var athlete_id := -1
@@ -13,6 +22,9 @@ var team := 0
 var color := WHITE
 var split := false             # one of several cells: draw the border and the tag
 var power := -1.0              # 0..1 while the person holds a throw, else -1
+var stamina := 1.0             # 0..1 of the robot's sprint tank
+var tank := 1.0                # the role's tank (Athlete.ROLES[role].stamina): sets the bar's length
+var winded := false
 var _tag: Label
 
 
@@ -72,6 +84,11 @@ func _draw() -> void:
 		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, h))
 		draw_rect(r.grow(2.0 * k), SHADOW)
 		draw_rect(Rect2(r.position, Vector2(w * power, h)), color)
+	# Stamina while it isn't full: thin, see-through, grey while winded.
+	if _stamina_shown():
+		var r := _stamina_rect()
+		draw_rect(r.grow(1.5 * k), STAMINA_BACK)
+		draw_rect(Rect2(r.position, Vector2(r.size.x * stamina, r.size.y)), STAMINA_WINDED if winded else STAMINA_FILL)
 
 
 ## Called every frame with the person's athlete: shows the throw's power while it's held.
@@ -79,6 +96,40 @@ func set_power(p: float) -> void:
 	if not is_equal_approx(p, power):
 		power = p
 		queue_redraw()
+
+
+## Called every frame with the person's athlete: its stamina (0..1), its role's tank and whether it's winded.
+func set_stamina(p_stamina: float, p_tank: float, p_winded: bool) -> void:
+	p_stamina = clampf(p_stamina, 0.0, 1.0)
+	p_tank = clampf(p_tank, 0.5, 2.5)
+	if absf(p_stamina - stamina) > 0.001 or not is_equal_approx(p_tank, tank) or p_winded != winded:
+		stamina = p_stamina
+		tank = p_tank
+		winded = p_winded
+		queue_redraw()
+
+
+## How long a role's stamina tank is (1.0 unless the role says).
+static func tank_of(role: String) -> float:
+	var d: Dictionary = Athlete.ROLES.get(role, {})
+	return float(d.get("stamina", 1.0))
+
+
+func _stamina_shown() -> bool:
+	return stamina < 0.995 or winded
+
+
+## The whole stamina bar (full length), centred under the crosshair.
+func _stamina_rect() -> Rect2:
+	var k := _scale()
+	var w := STAMINA_W * tank * k
+	return Rect2(size * 0.5 + Vector2(-w * 0.5, STAMINA_Y * k), Vector2(w, STAMINA_H * k))
+
+
+## For tools: the stamina bar now. rect: the whole bar (canvas units, in this overlay); fill: how much is lit.
+func stamina_state() -> Dictionary:
+	return {"visible": _stamina_shown(), "rect": _stamina_rect(), "length": _stamina_rect().size.x, "fill": stamina,
+		"color": STAMINA_WINDED if winded else STAMINA_FILL, "winded": winded, "tank": tank}
 
 
 ## For tools: what is drawn now.

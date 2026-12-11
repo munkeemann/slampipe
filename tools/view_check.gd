@@ -10,7 +10,9 @@ extends SceneTree
 ## Then a keyboard + mouse player (faked key events and mouse motion): the mouse turns the camera, W runs the way
 ## the camera faces, Q / E / R reach the intent.
 ## Half the cameras look about by themselves (auto_look), the other half are swept through every yaw and the whole
-## pitch range, so the boom meets the glass and the ramps from every side. Prints PASS/FAIL lines and ALL PASS.
+## pitch range, so the boom meets the glass and the ramps from every side. Then the stamina bar under each crosshair
+## (length by the role's tank, grey while winded) and the heavy's "shockwave" event (the effect on his robot, kicks
+## for the cameras near it). Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -53,6 +55,8 @@ func _main() -> void:
 			[4, Vector2i(1920, 1080)], [6, Vector2i(1280, 800)]]:
 		await _check(run[0], run[1])
 	await _check_keyboard()
+	await _check_stamina_bar()
+	await _check_shockwave_event()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -369,4 +373,186 @@ func _check_keyboard() -> void:
 	_report("keyboard + mouse: Q holds the throw, E tackles, no pass key, the aim is the camera's ray", shoot and tackle_on \
 			and not pass_on and aim_ok and not a.intent.shoot, "shoot %s tackle %s pass %s aim %s" % [shoot, tackle_on, pass_on, aim_ok])
 	game.queue_free()
+	await process_frame
+
+
+# --- the stamina bar under the crosshair ---
+
+func _new_game(n: int, win: Vector2i):
+	root.size = win
+	await process_frame
+	var game = GAME.new()
+	game.fake_humans = n
+	root.add_child(game)
+	game.set_process(false)
+	game.set_physics_process(false)
+	await process_frame
+	return game
+
+
+## Each person's stamina bar: fed from their robot every frame (split_screen.update), as long as the role's tank
+## (Athlete.ROLES[role].stamina; a 1.7 tank is 1.7x a 1.0), shown only while not full, grey and dimmer while winded.
+func _check_stamina_bar() -> void:
+	var game = await _new_game(6, Vector2i(1920, 1080))
+	var m: Match = game.m
+	var hairs: Dictionary = game.split.hairs
+	var tag := "stamina bar (6 people)"
+	for a in m.athletes:
+		a.stamina = 1.0
+		a.winded = false
+	game.step_frame(DT)
+	var hidden_full := 0
+	for id in hairs:
+		if (hairs[id] as CrossHair).stamina_state().visible:
+			hidden_full += 1
+	_report("%s: not drawn while full" % tag, hidden_full == 0, "%d bars showing at full stamina" % hidden_full)
+	# Half full: shown, half lit, its length the role's tank, under the power bar and inside the cell.
+	for a in m.athletes:
+		a.stamina = 0.5
+	game.step_frame(DT)
+	var ok := true
+	var why := ""
+	var per_tank := -1.0
+	var lens := {}
+	for id in hairs:
+		var hair: CrossHair = hairs[id]
+		var a: Athlete = m.athletes[id]
+		var st := hair.stamina_state()
+		var r: Rect2 = st.rect
+		var tank := CrossHair.tank_of(a.role)
+		lens[a.role] = st.length
+		if per_tank < 0.0:
+			per_tank = st.length / tank
+		if not st.visible or absf(st.fill - 0.5) > 0.001 or absf(st.length / tank - per_tank) > 0.01 or absf(st.tank - tank) > 0.001:
+			ok = false
+			why = "%s: visible %s fill %.2f length %.1f for a %.2f tank (%.1f per tank elsewhere)" % [a.role, st.visible,
+					st.fill, st.length, tank, per_tank]
+		if not Rect2(Vector2.ZERO, hair.size).encloses(r) or r.position.y < hair.size.y * 0.5 + 40.0 * (r.size.y / CrossHair.STAMINA_H) \
+				or absf(r.get_center().x - hair.size.x * 0.5) > 0.5:
+			ok = false
+			why = "%s: bar %s not centred under the power bar in its %s cell" % [a.role, str(r), str(hair.size)]
+	_report("%s: half full shows half, length = the role's tank (%s px)" % [tag, ", ".join(lens.keys().map(
+			func(k): return "%s %.0f" % [k, lens[k]]))], ok, why)
+	# The tank sets the length: the light's 1.7 is clearly longer than a 1.0.
+	var h0: CrossHair = hairs[game.players[0].id]
+	h0.set_stamina(0.5, 1.0, false)
+	var l10: float = h0.stamina_state().length
+	h0.set_stamina(0.5, 1.7, false)
+	var l17: float = h0.stamina_state().length
+	_report("%s: a 1.7 tank's bar is %.2fx a 1.0 tank's (%.0f vs %.0f px)" % [tag, l17 / l10, l17, l10],
+			absf(l17 / l10 - 1.7) < 0.01)
+	# Winded: still shown (even empty), grey and dimmer than the normal fill.
+	for a in m.athletes:
+		a.stamina = 0.0
+		a.winded = true
+	game.step_frame(DT)
+	var grey_bad := 0
+	var winded_c := Color.BLACK
+	for id in hairs:
+		var st := (hairs[id] as CrossHair).stamina_state()
+		var c: Color = st.color
+		winded_c = c
+		if not st.visible or not st.winded or c.s > 0.15 or c.v > 0.7 or c.a >= CrossHair.STAMINA_FILL.a \
+				or c.v >= CrossHair.STAMINA_FILL.v - 0.2:
+			grey_bad += 1
+	_report("%s: winded goes grey and dim (%s vs %s), shown even when empty" % [tag, winded_c, CrossHair.STAMINA_FILL],
+			grey_bad == 0, "%d bars not grey" % grey_bad)
+	for a in m.athletes:
+		a.stamina = 1.0
+		a.winded = false
+	# In play: the bar follows each robot's stamina every frame (the bots sprint, so it shows).
+	var off := 0
+	var shown := 0
+	var winded_seen := 0
+	for tick in int(12.0 / DT):
+		game.step_tick(DT)
+		game.step_frame(DT)
+		for id in hairs:
+			var st := (hairs[id] as CrossHair).stamina_state()
+			var a: Athlete = m.athletes[id]
+			if absf(st.fill - a.stamina) > 0.002 or st.winded != a.winded or absf(st.tank - CrossHair.tank_of(a.role)) > 0.001:
+				off += 1
+			if st.visible:
+				shown += 1
+			if st.winded:
+				winded_seen += 1
+	_report("%s: in play it follows the robots' stamina every frame (shown %d, winded %d of %d bar-frames)" % [tag, shown,
+			winded_seen, int(12.0 / DT) * hairs.size()], off == 0 and shown > 0, "%d frames off" % off)
+	game.queue_free()
+	await process_frame
+	await process_frame
+
+
+# --- the heavy's tackle shockwave, through Game ---
+
+## Game's "shockwave" branch with the event as the Match sends it ({who, pos: the ground under him, radius}): the effect
+## plays on his robot out to the radius, the cameras near it get a kick (his own fully) and far ones none; the "hit"
+## events it causes ("aoe": true) go through like any hit. Without a radius it uses RobotView.WAVE_RADIUS.
+func _check_shockwave_event() -> void:
+	var game = await _new_game(6, Vector2i(1600, 900))
+	var m: Match = game.m
+	for i in 90:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	m = game.m
+	var heavy: Athlete = null
+	for a in m.athletes:
+		if a.role == "crusher":
+			heavy = a
+			break
+	var cams: Dictionary = game.split.cams
+	for id in cams:
+		(cams[id] as PlayerCam)._shake = 0.0
+	var at := Vector3(heavy.pos.x, Arena.ground_y(heavy.pos.z), heavy.pos.z)
+	var radius := 2.6
+	game._on_event({"type": "shockwave", "who": heavy.id, "pos": at, "radius": radius})
+	for o in m.athletes:
+		if o.team != heavy.team and Vector2(o.pos.x - at.x, o.pos.z - at.z).length() < 8.0:
+			game._on_event({"type": "hit", "by": heavy.id, "on": o.id, "hard": true, "impact": 12.0, "fumble": false,
+					"stuffed": false, "aoe": true})
+	var own: float = (cams[heavy.id] as PlayerCam)._shake
+	var far_kicked := 0
+	var near := 0
+	for id in cams:
+		var pc := cams[id] as PlayerCam
+		if pc.pivot.distance_to(at) > 20.0 and pc._shake > 0.0:
+			far_kicked += 1
+		elif pc._shake > 0.0:
+			near += 1
+	_report("shockwave event: his own camera kicks (%.2f), %d camera(s) near it, none past 20 m" % [own, near],
+			own > 0.3 and far_kicked == 0, "own %.2f, %d far cameras kicked" % [own, far_kicked])
+	var rv: RobotView = game.robot_views[heavy.id]
+	var ring_max := 0.0
+	var dust_max := 0.0
+	var seen := false
+	var gone := false
+	var centre_off := 0.0
+	for f in 60:
+		game.step_frame(DT)
+		var d := rv.shockwave_info()
+		if d.visible:
+			seen = true
+			ring_max = maxf(ring_max, d.ring)
+			dust_max = maxf(dust_max, d.dust)
+			centre_off = maxf(centre_off, Vector2((d.center as Vector3).x - at.x, (d.center as Vector3).z - at.z).length())
+		elif seen:
+			gone = true
+			break
+	var others := 0
+	for v in game.robot_views:
+		if v != rv and (v as RobotView).shockwave_info().visible:
+			others += 1
+	_report("shockwave event: plays on the heavy's robot at the spot, ring out to %.2f m and dust to %.2f m of %.1f, then goes" % [
+			ring_max, dust_max, radius], seen and gone and absf(ring_max - radius) < 0.08 and dust_max > 0.85 * radius
+			and centre_off < 0.05 and others == 0, "seen %s gone %s ring %.2f dust %.2f off %.2f others %d" % [seen, gone,
+			ring_max, dust_max, centre_off, others])
+	game._on_event({"type": "shockwave", "who": heavy.id, "pos": at})
+	var dflt := 0.0
+	for f in 30:
+		game.step_frame(DT)
+		dflt = maxf(dflt, rv.shockwave_info().ring)
+	_report("shockwave event without a radius: %.2f m (RobotView.WAVE_RADIUS %.1f)" % [dflt, RobotView.WAVE_RADIUS],
+			absf(dflt - RobotView.WAVE_RADIUS) < 0.08)
+	game.queue_free()
+	await process_frame
 	await process_frame
