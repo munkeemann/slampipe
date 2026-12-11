@@ -16,7 +16,7 @@ const AROUND := 160                  # steps round a mound, glass to glass
 const STRIPE_DEG := [0.0, -33.0, 33.0, -66.0, 66.0, -99.0, 99.0]   # lane stripes up the ramp: 0 is straight at the pitch
 const STRIPE_W := 0.24
 const FOOT_TRIM := 0.2               # width of the neon line round the mound's foot
-const LIP_IN := 0.22                 # the neon bar round the lip: this far in over the deck...
+const LIP_IN := 0.12                 # the neon bar round the lip: this far in over the deck (clear of the rim)...
 const LIP_OUT := 0.02                # ...this far out over the ramp...
 const LIP_DOWN := 0.05               # ...and from this far under the deck to...
 const LIP_UP := 0.09                 # ...this far over it
@@ -326,16 +326,16 @@ func _end(side: int) -> void:
 	root.add_child(light)
 	# A faint column of light rising out of the hole, so you can see where to aim from the far end.
 	var bm := CylinderMesh.new()
-	bm.top_radius = Arena.HOLE_R * 0.95
-	bm.bottom_radius = Arena.HOLE_R * 0.95
-	bm.height = 7.0
+	bm.top_radius = Arena.BEAM_R      # what you see is what blocks robots (scripts/sim/athlete.gd)
+	bm.bottom_radius = Arena.BEAM_R
+	bm.height = Arena.BEAM_TOP - Arena.HOLE_Y
 	bm.cap_top = false
 	bm.cap_bottom = false
-	var beam_mat := _mat("beam%d" % team, col, 1.5, 1.0, 0.0, 0.1)
+	var beam_mat := _mat("beam%d" % team, col, 1.5, 1.0, 0.0, 0.16)   # a touch stronger: it blocks robots now
 	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	beam_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	var beam := _mesh(bm, beam_mat, root)
-	beam.position = c + Vector3(0, 3.5, 0)
+	beam.position = c + Vector3(0, (Arena.BEAM_TOP - Arena.HOLE_Y) * 0.5, 0)
 	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 

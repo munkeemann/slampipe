@@ -1,6 +1,6 @@
 # Slampipe (prototype)
 
-3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole in the other team's deck: throw it in from
+3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole on top of the other team's mound: throw it in from
 anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. A sprinting tackle into
 someone's side blows them apart (they reassemble a second later); slow or glancing ones just bump. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
 each in third person (the screen splits), and bots play the rest.
@@ -9,21 +9,28 @@ Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 
 ## The arena
 
-A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound: a small flat deck
-(2.8 m round the hole, 4 m up) with a curved ramp falling away from it on every side, 60 degrees at the lip and easing
-out to the floor about 9.7 m from the hole. The mound backs onto the end glass, so from above its foot is a U round
-the hole; beside it the floor runs flat right up to the glass. You can run up it from any side: fast enough over the
-lip and you launch in toward the hole (blocks, dunks and alley-oops all happen up there), slowly and you walk onto
-the deck. Straight in front, the flat between the two mounds is 64 m.
+A flat floor 44 m wide with glass all round. Near each end the hole sits on top of a round mound, 4 m up, with only a
+thin lip round its rim (1.6 m from the hole's centre) and a curved ramp falling away on every side, 60 degrees at the
+top and easing out to the floor about 8.5 m from the hole. The mound backs onto the end glass, so from above its foot
+is a U round the hole; beside it the floor runs flat right up to the glass. Straight in front, the flat between the
+two mounds is 66 m.
+
+Nobody stands on top. The column of light rising out of the hole is solid to robots (the ball goes straight through
+it), so you can't stand in it or fly over the hole, and the lip outside it is too thin to stand on: put a robot up
+there and the beam pushes it off down the ramp. Your boots lose their grip from 45 degrees up, and past 57 you can't
+push, brake or turn at all, so walking up slowly you stall short of the top and slide back. The only way up is to
+run at it: fast enough and you launch off the lip, beside the beam, and have a moment in the air to dunk, block or
+catch an alley-oop before you come down the ramp again. Timing is everything: a light flying in flat out gets about
+0.8 s in dunk range, a medium 0.6 s, a heavy carrying the ball only a third of a second.
 
 ## Controls
 
 Each person plays one robot in third person, the camera over its right shoulder. The crosshair in the middle of your
 view is your aim, and there's no aim help. One button throws; where you aim makes it a pass or a shot:
 
-- Crosshair on something (a teammate, the floor, a ramp, a deck, down into a hole you can see): the ball flies
-  exactly through that point. That's a pass, or a shot when it's at the hole (from the ramp, the deck or the air).
-- Crosshair on open air (above the deck, the glass, the roof): a real throw. Hold for power, let go; the ball leaves
+- Crosshair on something (a teammate, the floor, a ramp, down into a hole you can see): the ball flies exactly through
+  that point. That's a pass, or a shot when it's at the hole (you can see into it from up in the air off the lip).
+- Crosshair on open air (above the mound, the glass, the roof): a real throw. Hold for power, let go; the ball leaves
   along the crosshair and gravity does the rest, so a long shot means aiming above the hole.
 
 The power meter (over your robot's head and under the crosshair) fills in 0.75 s, then empties again at the same rate
@@ -175,6 +182,9 @@ The round mound at each end: `mound_overview.png` (from above one end: the U aga
 beside it), `mound_player.png` (from midfield at eye height) and `mound_deck.png` (the deck, hole and lip), made by
 `tools/arena_shot.gd` (the arena alone; `--cam=overview|player|deck|cut|back|flank|broadcast`), and `mound_dunk.png`,
 a dunk in a bot match (`--shot=dunk --seed=4 --cam=game`). Renders older than these still show the full-width ramps.
+Those mound pictures still show the old 2.8 m deck; since then the top is only a thin lip round the rim, and the beam
+over the hole blocks robots: `beam_top.png` (the top now, `arena_shot.gd --cams=deck`) and `beam_dunk.png` (a dunk
+from beside the beam, `--shot=dunk --seed=4 --cam=close`).
 
 ## Play logs
 
