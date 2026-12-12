@@ -25,6 +25,7 @@ const SPEC := {
 	"replays": {"section": "game", "def": true},
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
+	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
 }
 
 static var values := {}
@@ -176,6 +177,8 @@ static func text_of(key: String) -> String:
 			return ["Easy", "Normal", "Hard"][v]
 		"music_vol", "sfx_vol":
 			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
+		"net_port":
+			return str(int(v))
 	return "On" if v else "Off"
 
 
@@ -189,12 +192,14 @@ static func stepped(key: String, dir: int) -> Variant:
 		return DISPLAYS[posmod(DISPLAYS.find(v) + dir, DISPLAYS.size())]
 	if key == "bot_skill":
 		return posmod(int(v) + dir, 3)
+	if key == "net_port":
+		return clampi(int(v) + dir, int(s.lo), int(s.hi))
 	return clampf(float(v) + dir * float(s.step), float(s.lo), float(s.hi))
 
 
 ## 0..1 along a number's range (-1 for choices): the little bar under a setting.
 static func fraction(key: String) -> float:
 	var s: Dictionary = SPEC[key]
-	if not s.has("lo") or key == "bot_skill":
+	if not s.has("lo") or key == "bot_skill" or key == "net_port":
 		return -1.0
 	return inverse_lerp(float(s.lo), float(s.hi), float(val(key)))
