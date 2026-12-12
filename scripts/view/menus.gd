@@ -1,14 +1,17 @@
 class_name Menus
 extends CanvasLayer
 ## Every screen that isn't the match itself, over the arena: the front menu, practice setup, the join screen,
-## settings, how to play, the controls card, the pause menu and the final score. One look (UiTheme), and all of it
-## works with the mouse, the keyboard (arrows or WASD, Enter / Space) and any gamepad (stick or d-pad, A): whatever
-## has focus glows cyan.
+## settings, how to play, the rules, the controls card, the pause menu and the final score. One look (UiTheme), and
+## all of it works with the mouse, the keyboard (arrows or WASD, Enter / Space) and any gamepad (stick or d-pad, A):
+## whatever has focus glows cyan.
 ##
 ## Game owns what happens: a button here calls press(id), which calls back into Game. Esc / B / Back come in from
 ## Game's own device reading (back()), so a press never counts twice. The join screen is the exception: there every
 ## device does its own thing (join, pick a team and a robot), so nothing has focus and Game reads the devices; its
 ## buttons are for the mouse.
+##
+## The rules (RULES on the front menu, next to How to play): pages (RulesText) stepped with left / right (arrows, A D,
+## d-pad, stick) or the shoulder buttons; Enter / A on NEXT reads on and the last page's DONE goes back.
 ##
 ## Online play (scripts/net/net.gd): Host and Join on the front menu; the join screen ("join": address, port, a
 ## keypad for gamepads, recent hosts, the connection's status); the join screen, pause menu and final score say who
@@ -17,7 +20,8 @@ extends CanvasLayer
 ## For tools: show_screen(name), press(id), state().
 
 const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
-const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over", "join", "notice"]
+const SCREENS := ["front", "practice", "lobby", "settings", "howto", "rules", "controls", "pause", "over", "join",
+		"notice"]
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
 		["pad_sens", "Gamepad look sensitivity"], ["invert_y", "Invert look up / down"], ["hints", "Help hints"],
 		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"],
@@ -74,6 +78,7 @@ func _ready() -> void:
 	_build_lobby()
 	_build_settings()
 	_build_howto()
+	_build_rules()
 	_build_controls()
 	_build_pause()
 	_build_over()
@@ -86,8 +91,10 @@ func _ready() -> void:
 # --- showing ---
 
 func show_screen(name: String) -> void:
-	if name in ["settings", "controls", "howto"] and not (screen in ["settings", "controls", "howto"]):
+	if name in ["settings", "controls", "howto", "rules"] and not (screen in ["settings", "controls", "howto", "rules"]):
 		_from = screen if screen != "" else "pause"
+	if name == "rules" and screen != "rules":
+		show_rules_page(0)   # the rules open on their first page
 	screen = name
 	for k in _screens:
 		(_screens[k] as Control).visible = k == name
@@ -110,10 +117,10 @@ func show_screen(name: String) -> void:
 
 ## Esc / B / Back. Returns false when this screen has nowhere to go back to (Game decides).
 func back() -> bool:
-	if screen in ["settings", "controls", "howto", "practice"]:
+	if screen in ["settings", "controls", "howto", "rules", "practice"]:
 		AUDIO.ui("back")
 	match screen:
-		"settings", "controls", "howto":
+		"settings", "controls", "howto", "rules":
 			_log("back")
 			show_screen(_from)
 			return true
@@ -146,8 +153,15 @@ func press(id: String) -> void:
 			show_screen("practice")
 		"watch":
 			game.watch_bots()
-		"howto", "settings", "controls":
+		"howto", "settings", "controls", "rules":
 			show_screen(id)
+		"rules_next":
+			if rules_page >= RulesText.PAGES.size() - 1:
+				back()   # DONE on the last page
+			else:
+				show_rules_page(rules_page + 1)
+		"rules_prev":
+			show_rules_page(rules_page - 1)
 		"quit":
 			game.quit_game()
 		"back":
@@ -189,6 +203,8 @@ func press(id: String) -> void:
 			elif id.begins_with("skill_"):
 				if not game.net.is_client():
 					game.set_skill(int(id.substr(6)))
+			elif id.begins_with("rules_tab_"):
+				show_rules_page(int(id.substr(10)))
 			elif id.begins_with("key_"):
 				_keypad(id.substr(4))
 			elif id.begins_with("recent_"):
@@ -213,7 +229,7 @@ func state() -> Dictionary:
 		slots.append({"who": (s.who as Label).text, "dev": (s.dev as Label).text})
 	return {"screen": screen, "focus": focus, "practice": practice.duplicate(), "from": _from, "slots": slots,
 			"over": _over_title.text, "device": _practice_dev.text, "online": _online.duplicate(),
-			"join_status": _join_status.text, "notice": _notice_text.text}
+			"join_status": _join_status.text, "notice": _notice_text.text, "rules_page": rules_page}
 
 
 func _log(pick: String) -> void:
@@ -235,6 +251,9 @@ func _input(e: InputEvent) -> void:
 	if dev != "" and dev != last_dev:
 		last_dev = dev
 		_practice_dev.text = _dev_line()
+	if screen == "rules" and _rules_input(e):
+		get_viewport().set_input_as_handled()
+		return
 	# Nothing in focus (a click on empty space dropped it): the first move or accept picks the screen's first button.
 	var first: Control = _first.get(screen)
 	if first != null and get_viewport().gui_get_focus_owner() == null:
@@ -346,25 +365,28 @@ func _build_front() -> void:
 	var sub := _title("3v3 robot ramp-ball", "H2")
 	sub.add_theme_color_override("font_color", UiTheme.GOLD)
 	v.add_child(sub)
-	var col := UiTheme.vbox(6)   # seven rows (Host and Join share one) over the footer on a 16:9 screen
+	# Seven rows over the footer on a 16:9 screen: Host and Join share one, How to play and Rules another.
+	var col := UiTheme.vbox(6)
 	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(col)
 	for it in [["play", "PLAY"], ["practice", "PRACTICE"], ["watch", "WATCH BOTS"], ["online", ""],
-			["howto", "HOW TO PLAY"], ["settings", "SETTINGS"], ["quit", "QUIT"]]:
-		if it[0] == "online":
-			# Online play: two half-width buttons side by side.
+			["help", ""], ["settings", "SETTINGS"], ["quit", "QUIT"]]:
+		if it[0] in ["online", "help"]:
+			# Online play, and the two help screens: two buttons side by side (How to play needs more room than Rules).
+			var pair: Array = [["host", "HOST", 185], ["join", "JOIN", 185]] if it[0] == "online" \
+					else [["howto", "HOW TO PLAY", 215], ["rules", "RULES", 155]]
 			var row := UiTheme.hbox(10)
-			for o in [["host", "HOST"], ["join", "JOIN"]]:
-				var ob := _button(o[0], o[1], 185)
+			for o in pair:
+				var ob := _button(o[0], o[1], o[2])
 				ob.focus_entered.connect(_front_focus.bind(o[0]))
 				row.add_child(ob)
-			# Left / right between the two (the nearest control to the right of Host is the wide button above).
-			var hb: Button = _buttons["host"]
-			var jb: Button = _buttons["join"]
-			hb.focus_neighbor_right = hb.get_path_to(jb)
-			hb.focus_neighbor_left = hb.get_path_to(hb)
-			jb.focus_neighbor_left = jb.get_path_to(hb)
-			jb.focus_neighbor_right = jb.get_path_to(jb)
+			# Left / right between the two (the nearest control to the right of the left one is the wide button above).
+			var lb: Button = _buttons[pair[0][0]]
+			var rb: Button = _buttons[pair[1][0]]
+			lb.focus_neighbor_right = lb.get_path_to(rb)
+			lb.focus_neighbor_left = lb.get_path_to(lb)
+			rb.focus_neighbor_left = rb.get_path_to(lb)
+			rb.focus_neighbor_right = rb.get_path_to(rb)
 			col.add_child(row)
 			continue
 		var b := _button(it[0], it[1])
@@ -716,6 +738,7 @@ func _build_howto() -> void:
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	var c := _button("howto_controls", "CONTROLS", 260, true, "controls")
 	btns.add_child(c)
+	btns.add_child(_button("howto_rules", "RULES", 220, true, "rules"))
 	var b := _button("howto_back", "BACK", 240, true, "back")
 	btns.add_child(b)
 	inner.add_child(btns)
@@ -945,3 +968,216 @@ func notice(title: String, text: String) -> void:
 	_notice_title.text = title
 	_notice_text.text = text
 	show_screen("notice")
+
+
+# --- rules ---
+# The rules, a page at a time (RulesText): a tab row along the top (a click on one goes there), the page, and PREV /
+# NEXT / BACK. Left / right and the shoulder buttons step the pages here (they don't move the focus); NEXT has the
+# focus, so Enter / A reads on, and on the last page it says DONE and goes back.
+
+const RULES_W := 1360          # the page's width
+const RULES_H := 600           # every page is at least this tall, so the panel keeps its size from page to page
+const RULES_FONT := 26         # the lines: big enough to read from the couch
+
+var rules_page := 0            # the page showing (from 0)
+var _rules_pages: Array[Control] = []
+var _rules_tabs: Array[Button] = []
+var _rules_count: Label
+
+
+func _build_rules() -> void:
+	var v := _screen("rules", 0.7)
+	var inner := UiTheme.vbox(12)
+	var tabs := UiTheme.hbox(8)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	var head := UiTheme.label("RULES", "Head")
+	head.add_theme_font_size_override("font_size", UiTheme.F_BUTTON)
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tabs.add_child(head)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 6
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tabs.add_child(gap)
+	for i in RulesText.PAGES.size():
+		var chip := _chip("rules_tab_%d" % i, RulesText.tab(i))
+		tabs.add_child(chip)
+		_rules_tabs.append(chip)
+	inner.add_child(tabs)
+	# The pages, one shown at a time (a hidden one takes no room).
+	var holder := UiTheme.vbox(0)
+	holder.custom_minimum_size = Vector2(RULES_W, RULES_H)
+	for p in RulesText.PAGES:
+		var page := _rules_page(p)
+		holder.add_child(page)
+		_rules_pages.append(page)
+	inner.add_child(holder)
+	var btns := UiTheme.hbox(18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_child(_button("rules_prev", "<  PREV", 200))
+	_rules_count = UiTheme.label("", "Dim")
+	_rules_count.custom_minimum_size.x = 90
+	_rules_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_rules_count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	btns.add_child(_rules_count)
+	btns.add_child(_button("rules_next", "NEXT  >", 200))
+	var gap2 := Control.new()
+	gap2.custom_minimum_size.x = 30
+	gap2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	btns.add_child(gap2)
+	btns.add_child(_button("rules_back", "BACK", 200, true, "back"))
+	inner.add_child(btns)
+	v.add_child(_panel(inner))
+	_first["rules"] = _buttons["rules_next"]
+	_footer("rules", [["Page", "A D", "LB RB"], ["Next", "Enter", "A"], ["Back", "Esc", "B"]])
+	show_rules_page(0)
+
+
+## One page: its title, the gold lead line, the robots' columns or the play calls if it has them, then its lines.
+func _rules_page(p: Dictionary) -> VBoxContainer:
+	var page := UiTheme.vbox(8)
+	page.add_child(UiTheme.label(String(p.title), "H1"))
+	var lead := _para(RulesText.say(String(p.lead)), RULES_W)
+	lead.add_theme_font_size_override("font_size", RULES_FONT)
+	lead.add_theme_color_override("font_color", UiTheme.GOLD)
+	page.add_child(lead)
+	page.add_child(UiTheme.rule())
+	match String(p.get("kind", "")):
+		"robots":
+			page.add_child(_rules_robots())
+		"plays":
+			page.add_child(_rules_plays())
+	for line in p.get("lines", []):
+		page.add_child(_rules_line(String(line)))
+	return page
+
+
+## A line: a cyan dot and the words. A line starting with spaces goes on from the one before (indented, no dot).
+func _rules_line(text: String) -> HBoxContainer:
+	var h := UiTheme.hbox(14)
+	var more := text.begins_with(" ")
+	var dot_box := CenterContainer.new()
+	dot_box.custom_minimum_size = Vector2(10, 36)   # the dot sits level with the first line
+	dot_box.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	dot_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if not more:
+		var dot := ColorRect.new()
+		dot.color = UiTheme.CYAN
+		dot.custom_minimum_size = Vector2(8, 8)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot_box.add_child(dot)
+	h.add_child(dot_box)
+	var indent := 0
+	if more:
+		indent = 28
+		var pad := Control.new()
+		pad.custom_minimum_size.x = indent - 14
+		pad.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(pad)
+	var l := _para(RulesText.say(text.strip_edges()), RULES_W - 24 - indent)
+	l.add_theme_font_size_override("font_size", RULES_FONT)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	return h
+
+
+## THE ROBOTS: a card each, in the join screen's order: name, class and role, what it's like, then the melee button
+## without the ball, with it, and the ability (its cooldown from Athlete.ROLES).
+func _rules_robots() -> HBoxContainer:
+	var cols := UiTheme.hbox(20)
+	var w := int((RULES_W - 40) / 3.0)
+	for role in UiText.ROLE_ORDER:
+		var r := UiText.robot(role)
+		var rr: Dictionary = RulesText.ROBOTS[role]
+		var card := PanelContainer.new()
+		card.theme_type_variation = "Card"
+		card.custom_minimum_size.x = w
+		var v := UiTheme.vbox(4)
+		card.add_child(v)
+		var head := UiTheme.hbox(12)
+		head.add_child(UiTheme.label(String(r.name), "H2"))
+		var sub := UiTheme.label("%s, %s" % [r.weight, rr.role], "Dim")
+		sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		head.add_child(sub)
+		v.add_child(head)
+		v.add_child(_para(RulesText.say(String(rr.is)), w - 28))
+		for part in [["MELEE:  " + String(rr.melee[0]), rr.melee[1], UiTheme.CYAN],
+				["WITH THE BALL:  " + String(rr.ball[0]), rr.ball[1], UiTheme.CYAN],
+				["ABILITY:  %s, every %d s" % [r.ability, RulesText.cooldown(role)], rr.ability, UiTheme.GOLD]]:
+			var gap := Control.new()
+			gap.custom_minimum_size.y = 6
+			gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			v.add_child(gap)
+			v.add_child(UiTheme.label(part[0], "Head", part[2]))
+			v.add_child(_para(RulesText.say(String(part[1])), w - 28))
+		cols.add_child(card)
+	return cols
+
+
+## CALLING PLAYS: a row per call: its d-pad and keyboard caps, its name, what happens.
+func _rules_plays() -> VBoxContainer:
+	var v := UiTheme.vbox(12)
+	for p in RulesText.PLAYS:
+		var h := UiTheme.hbox(14)
+		var caps := UiTheme.hbox(8)
+		caps.custom_minimum_size.x = 140
+		caps.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		caps.add_child(UiTheme.keycaps(String(p[0]), true))
+		caps.add_child(UiTheme.keycaps(String(p[1])))
+		h.add_child(caps)
+		var name_l := UiTheme.label(String(p[2]), "H2", UiTheme.GOLD)
+		name_l.custom_minimum_size.x = 170
+		name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(name_l)
+		var t := _para(RulesText.say(String(p[3])), RULES_W - 140 - 170 - 28)
+		t.add_theme_font_size_override("font_size", RULES_FONT)
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(t)
+		v.add_child(h)
+	return v
+
+
+## Shows page i (round from the last to the first and back), lights its tab and says which page it is.
+func show_rules_page(i: int) -> void:
+	var n := _rules_pages.size()
+	if n == 0:
+		return
+	rules_page = posmod(i, n)
+	var on := UiTheme.box(UiTheme.CYAN, Color.WHITE, 2, 6, 6)
+	on.content_margin_left = 12   # (as wide as the other chips: the row doesn't shift)
+	on.content_margin_right = 12
+	for k in n:
+		_rules_pages[k].visible = k == rules_page
+		var t := _rules_tabs[k]
+		for st in ["normal", "hover"]:
+			if k == rules_page:
+				t.add_theme_stylebox_override(st, on)
+			else:
+				t.remove_theme_stylebox_override(st)
+		for c in ["font_color", "font_hover_color"]:
+			if k == rules_page:
+				t.add_theme_color_override(c, UiTheme.NAVY)
+			else:
+				t.remove_theme_color_override(c)
+	_rules_count.text = "%d / %d" % [rules_page + 1, n]
+	(_buttons["rules_next"] as Button).text = "DONE" if rules_page == n - 1 else "NEXT  >"
+
+
+## Left / right (arrows, A D, d-pad, stick) and the shoulder buttons step the pages. True when e did.
+func _rules_input(e: InputEvent) -> bool:
+	var d := 0
+	if e.is_action_pressed("ui_left"):
+		d = -1
+	elif e.is_action_pressed("ui_right"):
+		d = 1
+	elif e is InputEventJoypadButton and e.pressed:
+		match (e as InputEventJoypadButton).button_index:
+			JOY_BUTTON_LEFT_SHOULDER:
+				d = -1
+			JOY_BUTTON_RIGHT_SHOULDER:
+				d = 1
+	if d == 0:
+		return false
+	AUDIO.ui("move")
+	show_rules_page(rules_page + d)
+	return true

@@ -147,7 +147,7 @@ Everything works with the mouse, the keyboard (arrows or WASD, Enter / Space, Es
 or d-pad, A, B to go back); whatever has focus glows cyan.
 
 - **Front menu**: the logo (see Logo), then Play, Practice, Watch bots, Host and Join (online, see Playing online),
-  How to play, Settings, Quit.
+  How to play and Rules (side by side, like Host and Join), Settings, Quit.
 - **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
   (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
 - **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
@@ -157,7 +157,16 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
 - **Pause** (Esc / Start in a match): Resume, Controls, Settings, Leave to menu. Esc / Start / B resumes;
   Backspace (or Back on a gamepad) leaves to the front menu.
 - **Final score**: Rematch (Enter / Start), Change teams (Esc / Back: the join screen), Main menu.
-- **How to play**: the rules in a few short lines (scoring, throwing, power and fakes, hits, passing).
+- **How to play**: the game in a few short lines (scoring, throwing, power and fakes, hits, passing) and the
+  robots; its Rules button opens the rules.
+- **Rules**: every rule, a page at a time, big enough to read from the couch: The match (scoring, the tip-off,
+  restarts, own goals, goaltending, the buzzer, overtime, replays), The ball, Contact, The robots (a card each: melee
+  without and with the ball, ability and its cooldown), The paint (the ring on the floor, the faint outer ring), Size,
+  Calling plays and Teams. Left / right (arrows, A / D, d-pad, stick) or LB / RB step the pages (round from the last
+  to the first), a click on a tab along the top goes straight to that page, Enter / A on NEXT reads on and the last
+  page's DONE goes back; Esc / B too. The words are all in `scripts/view/rules_text.gd` (`RulesText`): the robots'
+  names fill in from `UiText.ROBOTS` and the match length, points and paint size from `Match`, so they follow
+  changes there; the play calls and their keys are one table (`PLAYS`).
 - **Join an online game** (Join): the host's address and port, a keypad for gamepads, the recent hosts and how the
   connection is going (its own Back stops trying). Online, the join screen, pause menu and final score say who hosts,
   and a joining PC's have no Start, Watch bots, Rematch or Change teams (the host's). When online play ends, a note
@@ -541,9 +550,9 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
   World3D) and `cross_hair.gd` (each person's crosshair, bars, ability and tag). The flat screens: `hud.gd` (score,
   clock, banners, toasts, practice's panel and key strip), `menus.gd` (front menu, practice setup, join screen,
-  settings, how to play, pause, final score), `controls_card.gd`, `ui_option.gd` (one setting on a line),
+  settings, how to play, rules, pause, final score), `controls_card.gd`, `ui_option.gd` (one setting on a line),
   `ui_theme.gd` (the one Theme: colours, font sizes, panels, buttons, focus) and `ui_text.gd` (every word about
-  robots and controls, in one table each). `replay.gd`: the replay after a score (its tape, its own robots, ball
+  robots and controls, in one table each), `rules_text.gd` (every word of the rules, page by page). `replay.gd`: the replay after a score (its tape, its own robots, ball
   and camera, the slow motion). `scripts/game.gd` ties it together, `scripts/controls.gd` reads
   devices, `scripts/settings.gd` keeps the settings.
 - `tests/run_tests.gd`: rules and physics checks. `tools/selfplay.gd`: bots play whole matches and print stats (and
@@ -561,7 +570,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
-  then the menus, the pause menu, the join screen, online's Host / Join menus with a gamepad and the settings (the
+  then the menus, the pause menu, the rules (opened, paged and left with a gamepad, the keyboard and clicks), the join
+  screen, online's Host / Join menus with a gamepad and the settings (the
   ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
@@ -584,6 +594,7 @@ Godot_console --headless --path . --script res://tools/robot_check.gd -- --check
 Godot_console --headless --path . --script res://tools/replay_check.gd -- --x
 Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
+                                                                     (--only=rules: every page of the rules, rules_1 ...)
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
 python tools/net_check.py [--keep=<dir>]                             (online play end to end, under a minute)
 Godot_console --headless --path . -- --host --humans=1 --start-when=1 --quit-after=60
