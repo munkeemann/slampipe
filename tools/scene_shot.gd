@@ -3,7 +3,7 @@ extends SceneTree
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
 ##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|hold|blowup|block|sack|kickoff|kick
-##       |jumpball|defcall|chute|inbound]
+##       |jumpball|defcall|chute|inbound|oop|oopfin|blockdrill]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2] [--name=<file name, no extension>]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -53,8 +53,17 @@ extends SceneTree
 ## and is running it up the floor, invincible (the shield), orange's Vector pressing right on it: --after s after the
 ## pick-up (docs/renders/inbound.png: --after=0.5), its lunge just come off the shield. --cam=close: low off to the
 ## side of the hatch looking across it (chute), side on to the carrier and the presser (inbound).
+## The practice drills (scripts/drill.gd), played by their bots with --who as the person (scripted like the tests),
+## with the drill's guides (the cutter's path, the lob, its catch ring, the reach ring at the rim); --cam=close for a
+## camera picked for each. oop: you throw (--who 2, the Relay; the Vector cuts): --at=cut (--after s after the LOB is
+## answered: the cut and the lob that meets it) or --at=catch (--after s after the Vector catches it up in the air);
+## --rim=1 adds the Sentinel at the rim. oopfin: you finish (--who 1, the Vector; the Relay lobs): --after s after the
+## lob leaves his hand (at=lob) or after your catch (at=catch). blockdrill: --who 0 (the Sentinel) defending its hole
+## against the drill's attacks: --after s after the first stop of --wave=drive|shot|dunk|oop (any if not given), or
+## with --at=start --after s into that wave's first attack.
 
 const DT := 1.0 / 60.0
+const DRILL_SHOTS := ["oop", "oopfin", "blockdrill"]
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
 		"hold", "blowup", "block", "sack", "jumpball", "defcall", "chute", "inbound"]
 
@@ -685,7 +694,14 @@ func _init() -> void:
 		staged = _melee_pose(m, shot, views, ballv, pc, who)
 		found = m.time
 		focus = staged.focus
-	while shot != "sandbox" and not shot in MELEE_SHOTS and ticks < int(300.0 / DT):
+	elif shot in DRILL_SHOTS:
+		staged = _drill_pose(m, shot, bots, views, ballv, pc, who, flags)
+		if staged.is_empty():
+			quit(1)
+			return
+		found = m.time
+		focus = staged.focus
+	while shot != "sandbox" and not shot in MELEE_SHOTS and not shot in DRILL_SHOTS and ticks < int(300.0 / DT):
 		for b in bots:
 			b.update(DT)
 		m.step(DT)
@@ -828,6 +844,8 @@ func _init() -> void:
 	_bake_skins(world)
 	if shot == "sandbox":
 		_add_guides(world, m.athletes[who], guide, m.arm_of(m.athletes[who]))
+	if shot in DRILL_SHOTS:
+		_add_drill_guides(world, m, m.athletes[who], staged.guide)
 	# What glTF can't carry: drop decals, labels and particles from the export.
 	for n in world.find_children("*", "", true, false):
 		if n is Decal or n is Label3D or n is CPUParticles3D or n is GPUParticles3D:
@@ -956,3 +974,189 @@ func _bake_skins(world: Node3D) -> void:
 		world.add_child(baked)
 		mi.visible = false
 
+
+
+# --- the practice drills (scripts/drill.gd) ---
+
+## A drill shot: the drill run by its bots with `who` as the person, scripted like tests/run_tests.gd's _drills, up to
+## the moment the flags pick. Returns {focus, cam_pos, cam_look, guide}, or {} if the moment never came.
+func _drill_pose(m: Match, shot: String, bots: Array[Bot], views: Array[RobotView], ballv: BallView, pc: PlayerCam,
+		who: int, flags: Dictionary) -> Dictionary:
+	var me := m.athletes[who]
+	me.human = true
+	m.phase = Match.Phase.PLAY
+	var map := {}
+	for b in bots:
+		if b.me != me:
+			map[b.me.id] = b
+	var d := Drill.new(m, me, map, null)
+	d.rim = flags.get("rim", "0") == "1"
+	var at_s: String = flags.get("at", {"oop": "cut", "oopfin": "lob", "blockdrill": "stop"}[shot])
+	var wave: String = flags.get("wave", "")
+	d.start("block" if shot == "blockdrill" else "oop", {"oop": "throw", "oopfin": "finish"}.get(shot, ""))
+	var after := _after_s
+	var hole := Arena.hole_center(Match.attack_side(me.team))
+	var st := {"down": false, "gone": false, "called": false, "mark": -1.0, "guide": {}, "tries": 0}
+	var stop_at := -1.0
+	for i in int(60.0 / DT):
+		m.hold_clock()
+		var t: float = d.rep.get("t", 0.0)
+		me.intent.call = ""
+		me.intent.shoot = false
+		me.intent.tackle = false
+		me.intent.move = Vector3.ZERO
+		if shot == "oop":
+			var c := d.partner
+			_aim(me, c.center())
+			if me.has_ball:
+				var p: Dictionary = Bot.book(m).play[me.team]
+				if not st.called and t > 0.5:
+					me.intent.call = "lob"
+					st.called = true
+				if not st.down and not p.is_empty() and Bot._hole_d(c.pos, Match.attack_side(me.team)) < 14.0:
+					st.down = true
+				if st.down and me.intent.pass_time > 0.0 and me.charge > 0.1:
+					st.gone = true
+				me.intent.shoot = st.down and not st.gone
+		elif shot == "oopfin":
+			me.intent.call = "lob" if t > 0.3 and t < 0.35 else ""
+			var to := Vector3(hole.x - me.pos.x, 0, hole.z - me.pos.z)
+			if t > 0.5 and d.rep.get("state", "") != "wait":
+				me.intent.move = to.normalized()
+			me.intent.sprint = true
+			_aim(me, hole + Vector3(0, 1, 0))
+			me.intent.shoot = me.has_ball and m.can_dunk(me)
+		else:
+			var h := m.ball.holder
+			if h != null and h.team != me.team and Bot._hole_d(h.pos, -Match.attack_side(me.team)) < 16.0:
+				var to := Vector3(h.pos.x - me.pos.x, 0, h.pos.z - me.pos.z)
+				me.intent.move = to.normalized()
+				me.intent.sprint = true
+				me.intent.tackle = to.length() < 2.2
+		for b in bots:
+			if b.me != me and d.runs(b.me):
+				b.update(DT)
+		d.before_step(DT)
+		m.step(DT)
+		for e in m.take_events():
+			if e.type == "catch":
+				e["air"] = not m.athletes[e.who].grounded
+			d.on_event(e)
+			if st.mark >= 0.0:
+				continue
+			if shot == "oop" and at_s == "cut" and e.type == "call_start" and int(e.team) == me.team:
+				st.mark = m.time
+			elif shot == "oop" and at_s == "catch" and e.type == "catch" and e.who == d.partner.id:
+				st.mark = m.time
+			elif shot == "oopfin" and at_s == "lob" and e.type == "pass" and e.who == d.partner.id and e.to == me.id:
+				st.mark = m.time
+			elif shot == "oopfin" and at_s == "catch" and e.type == "catch" and e.who == me.id:
+				st.mark = m.time
+		d.after_step(DT)
+		if shot == "blockdrill" and st.mark < 0.0:
+			if at_s == "start" and d.rep.get("wave", "") == (wave if wave != "" else "drive") and t < 0.05 and t > 0.0:
+				st.mark = m.time
+			elif at_s != "start" and int(d.tally.total.tries) > st.tries:
+				st.tries = int(d.tally.total.tries)
+				var last_made: bool = int(d.tally.b_streak) > 0
+				if last_made and (wave == "" or d.rep.get("wave", "") == wave):
+					st.mark = m.time
+					stop_at = m.time
+					print("DRILL stop: %s (%s) on the %s wave, level %d" % [d.word, d.rep.get("how", ""), d.rep.wave,
+							d.tally.level])
+		for j in views.size():
+			views[j].sync(m.athletes[j], 1.0, DT)
+		ballv.sync(m.ball, 1.0, DT)
+		if pc != null:
+			pc.auto_look(me, DT)
+			pc.follow(me, 1.0, DT)
+		var g := d.guide()
+		if not (g.lob as Array).is_empty() or not (g.path as Array).is_empty():
+			st.guide = g.duplicate()
+		if st.mark >= 0.0 and m.time >= st.mark + after - 1e-6:
+			break
+	if st.mark < 0.0:
+		print("SHOT none: the drill's %s moment never came (%s)" % [at_s, d.summary()])
+		return {}
+	var gd: Dictionary = d.guide().duplicate()
+	if (gd.path as Array).is_empty() and (gd.lob as Array).is_empty() and shot != "blockdrill":
+		gd = st.guide   # (the guides as last drawn: a flying ball keeps only its own)
+	var focus := me.pos
+	var cam_pos: Vector3
+	var cam_look: Vector3
+	var s := float(Match.attack_side(me.team))
+	if shot == "blockdrill":
+		var h := m.ball.holder
+		var bp := m.ball.pos if h == null else h.pos
+		focus = (me.pos + bp) * 0.5
+		cam_pos = focus + Vector3(-12.0, 6.5, s * 6.0)
+		cam_look = focus + Vector3(0, 1.2, 0)
+	else:
+		var f := d.partner if shot == "oop" else me
+		var th := me if shot == "oop" else d.partner
+		focus = (f.pos + th.pos) * 0.5
+		var span := f.pos.distance_to(th.pos)
+		cam_pos = focus + Vector3(-9.0 - span * 0.6, 5.0 + span * 0.15, -s * (3.0 + span * 0.3))
+		cam_look = focus + Vector3(0, 2.5, 0)
+	for a in m.athletes:
+		print("  %d %s %s at %s%s%s" % [a.id, Match.team_name(a.team), a.role, a.pos.snapped(Vector3.ONE * 0.1),
+				" benched" if a.benched else "", " DOWN" if a.is_down() else ""])
+	print("DRILL %s at %s +%.2f s: %s; word '%s'; guides: %d path dots, %d lob dots, catch ring %s, reach ring %s" % [
+			shot, at_s, after, d.summary(), d.word, (gd.path as Array).size(), (gd.lob as Array).size(),
+			gd.at != Vector3.INF, gd.ring])
+	return {"focus": focus, "cam_pos": cam_pos, "cam_look": cam_look, "guide": gd}
+
+
+func _aim(a: Athlete, at: Vector3) -> void:
+	var flat := Vector3(at.x - a.pos.x, 0, at.z - a.pos.z).normalized()
+	var from := a.pos - flat * 6.0 + Vector3.UP * 2.5
+	a.intent.aim = (at - from).normalized()
+	a.intent.aim_from = from
+
+
+## The drill's guides as plain meshes glTF can carry (Sandbox._draw_drill's): the cutter's path, the lob, its catch
+## ring and the reach ring at the rim.
+func _add_drill_guides(world: Node3D, m: Match, me: Athlete, gd: Dictionary) -> void:
+	for pair in [["Cut", gd.get("path", []), Sandbox.DRILL_PATH, Sandbox.ARC_DOT * 1.3],
+			["Lob", gd.get("lob", []), Sandbox.ARC_COLOR, Sandbox.ARC_DOT * 1.6]]:
+		var pts: Array = pair[1]
+		if pts.size() < 2:
+			continue
+		var dot := SphereMesh.new()
+		dot.radius = pair[3]
+		dot.height = pair[3] * 2.0
+		dot.radial_segments = 8
+		dot.rings = 4
+		var src := dot.get_mesh_arrays()
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for i in range(0, pts.size(), 2):
+			for j in (src[Mesh.ARRAY_INDEX] as PackedInt32Array):
+				st.set_normal(src[Mesh.ARRAY_NORMAL][j])
+				st.add_vertex((src[Mesh.ARRAY_VERTEX][j] as Vector3) + (pts[i] as Vector3))
+		var mi := MeshInstance3D.new()
+		mi.name = pair[0]
+		mi.mesh = st.commit()
+		mi.mesh.surface_set_material(0, _glow(pair[2]))
+		world.add_child(mi)
+	var rings := []
+	if gd.get("at", Vector3.INF) != Vector3.INF:
+		rings.append(["Catch", gd.at, 0.75, 0.08, Sandbox.ARC_IN])
+	if gd.get("ring", false):
+		var c := Arena.hole_center(Match.attack_side(me.team))
+		rings.append(["Reach", Vector3(c.x, Arena.HOLE_Y, c.z), Match.DUNK_REACH, 0.06, Sandbox.RANGE_COLOR])
+	for r in rings:
+		var t := TorusMesh.new()
+		t.inner_radius = r[2] - r[3]
+		t.outer_radius = r[2] + r[3]
+		t.rings = 48
+		t.ring_segments = 8
+		var mi := MeshInstance3D.new()
+		mi.name = r[0]
+		var arr := t.get_mesh_arrays()
+		var am := ArrayMesh.new()
+		am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		am.surface_set_material(0, _glow(r[4]))
+		mi.mesh = am
+		mi.position = r[1]
+		world.add_child(mi)

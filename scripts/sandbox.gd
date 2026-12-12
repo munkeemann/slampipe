@@ -11,7 +11,13 @@ extends Node
 ##   T / d-pad up            next practice spot: short 12 m, medium 22 m, wide 14 m, dunk run, free (no spot)
 ##   B / d-pad down          opponents: none, dummies (three standing at midfield), bots (the other five play 3v3)
 ##   G / pad B               the last throw's trail on / off
+##   C                       the next robot class (any time; the d-pad's left / right on a pad)
+##   V                       the next drill: free practice, alley-oop (you throw / you finish), block (scripts/drill.gd);
+##                           on a pad the pause menu's Drill row (and practice setup's) picks one
 ##   Space / A               on a device that isn't playing: it takes the robot over
+## In a drill (Drill): 1 / d-pad up calls LOB as in a match (the alley-oop), T / R3 switches side (block: a new round),
+## B / d-pad down a rim defender on / off, R / Back starts the rep over; the drill places everyone, its words replace
+## the throw words, and the guides add the lob and the cutter's path.
 ##
 ## The ball comes back by itself after any goal (GOAL_WAIT, no kickoff), and with no opponents after it lies dead for
 ## DEAD_TIME. Guides (G turns them off): while Q is held the arc the ball would fly (run-up and jump included), a reach
@@ -81,6 +87,12 @@ var _range: MeshInstance3D
 var _range_label: Label3D
 var _range_role := ""
 var _range_arm := 0.0           # the arm (Match.arm_of: the robot's x the shot power) the line was drawn for
+var drill: Drill = null         # the drill going on (scripts/drill.gd), null in free practice
+var drill_pick := 0             # Drill.PICKS index to start with (Game sets it from practice setup)
+var _dl_path: MultiMeshInstance3D   # the drill's guides: where the cutter will be ...
+var _dl_lob: MultiMeshInstance3D    # ... the lob's flight ...
+var _dl_at: MeshInstance3D          # ... a ring at the catch point ...
+var _dl_reach: MeshInstance3D       # ... and (you finish) the ring up at the rim's height a dunk starts inside
 
 
 ## Practice spots on the flat in front of the hole orange attacks (+z): {name, x, z, dist (flat, to the hole)}.
@@ -115,13 +127,18 @@ func begin(g: Node, id: int, dev: String) -> void:
 	_build_trail()
 	_build_arc()
 	_build_range()
+	_build_drill_guides()
 	_place_others()
 	_log({"do": "start", "role": me.role, "foes": FOE_NAMES[foes], "spot": spot_name(), "dev": device})
 	hand_back("start")
+	if drill_pick > 0:
+		set_drill(drill_pick)
 
 
 ## Bots that play this tick: the person's own robot's (a --humans test player), and everyone's with bots on.
 func runs(b: Bot) -> bool:
+	if drill != null:
+		return b.me == me or drill.runs(b.me)
 	return b.me == me or foes == Foes.BOTS
 
 
@@ -132,26 +149,49 @@ func before_step(_dt: float, presses: Dictionary) -> void:
 	m.hold_clock()
 	_take_over(presses)
 	var p: Array = presses.get(device, [])
+	var calls := drill != null and drill.kind == "oop"
+	for k in game.controls:
+		(game.controls[k] as Controls).calls = calls   # in the alley-oop drill 1-4 / the d-pad are calls, as in a match
 	if "sb_reset" in p:
 		hand_back("key")
-	for i in ROLES.size():
-		if ["sb_heavy", "sb_medium", "sb_light"][i] in p:
-			set_class(ROLES[i])
-	if "sb_prev" in p or "sb_next" in p:
+	if drill == null:
+		for i in ROLES.size():
+			if ["sb_heavy", "sb_medium", "sb_light"][i] in p:
+				set_class(ROLES[i])
+	if "sb_prev" in p or "sb_next" in p or "sb_robot" in p:
 		set_class(ROLES[posmod(ROLES.find(me.role) + (-1 if "sb_prev" in p else 1), ROLES.size())])
-	if "sb_spot" in p:
-		next_spot()
-	if "sb_foes" in p:
-		set_foes((foes + 1) % FOE_NAMES.size())
+	if "sb_drill" in p:
+		set_drill((drill_index() + 1) % Drill.PICKS.size())
+	if drill != null:
+		if "sb_side" in p:
+			if drill.kind == "oop":
+				set_drill(Drill.index_of("oop", "finish" if drill.side == "throw" else "throw"))
+			else:
+				drill.new_round()
+		if "sb_level" in p and drill.kind == "oop":
+			set_rim(not drill.rim)
+	else:
+		if "sb_spot" in p:
+			next_spot()
+		if "sb_foes" in p:
+			set_foes((foes + 1) % FOE_NAMES.size())
 	if "sb_trail" in p:
 		trail_on = not trail_on
 		game.hud.toast("GUIDES %s" % ("ON" if trail_on else "OFF"), Color(0.9, 0.95, 1.0), 0.8)
 		_log({"do": "guides", "on": trail_on})
-	_hold_others()
+	if drill != null:
+		drill.before_step(_dt)
+	else:
+		_hold_others()
 
 
 ## One sim event (after Game's own handling).
 func on_event(e: Dictionary) -> void:
+	if drill != null:
+		drill.on_event(e)
+		if e.type in ["shot", "pass"] and e.who == me.id:
+			_thrown(e)   # (the trail of where it really flew; the drill has the words)
+		return
 	match e.type:
 		"shot", "pass":
 			if e.who == me.id:
@@ -183,6 +223,9 @@ func on_event(e: Dictionary) -> void:
 ## After Match.step and its events: the flight being judged, the hand-backs.
 func after_step(dt: float) -> void:
 	_track(dt)
+	if drill != null:
+		drill.after_step(dt)
+		return
 	if _goal_t >= 0.0:
 		_goal_t -= dt
 		if _goal_t < 0.0:
@@ -212,14 +255,19 @@ func frame(dt: float) -> void:
 	_trail.visible = trail_on and _trail_pts.size() > 1 and fade > 0.0
 	_trail_mat.albedo_color = Color(_trail_color, 0.85 * fade)
 	_draw_arc()
+	_draw_drill()
 	if me.role != _range_role or m.arm_of(me) != _range_arm:
 		_build_range()
 	_range.visible = trail_on
 	_range_label.visible = trail_on
+	game.hud.sandbox_keys(UiText.DRILL_KEYS.get(drill.kind, UiText.PRACTICE_KEYS) if drill != null
+			else UiText.PRACTICE_KEYS)
 	game.hud.update_sandbox(panel_text(), me.role, device)
 
 
 func panel_text() -> String:
+	if drill != null:
+		return "%s  %s (%s)\n%s" % [game.tags.get(me.id, "P1"), _name(me.role), CLASS_OF[me.role], drill.panel_lines()]
 	var t := tally
 	return "%s  %s (%s)  reach %d m standing\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
 			game.tags.get(me.id, "P1"), _name(me.role), CLASS_OF[me.role], roundi(reach_of(m.arm_of(me), me.size)),
@@ -235,6 +283,8 @@ static func _name(role: String) -> String:
 
 ## For the smoke line.
 func summary() -> String:
+	if drill != null:
+		return "sandbox %s, %s" % [me.role, drill.summary()]
 	return "sandbox %s, throws %d/%d, dunks %d/%d, opponents %s, spot %s" % [me.role, tally.throws_in, tally.throws,
 			tally.dunks_in, tally.dunks, FOE_NAMES[foes], spot_name()]
 
@@ -244,6 +294,9 @@ func summary() -> String:
 ## The ball back to you: at the practice spot if one is picked (you go there too, facing the hole's end), else where
 ## you stand (back on your feet first if you were down or in the air). A throw still being judged is dropped.
 func hand_back(why: String) -> void:
+	if drill != null:
+		drill.restart(why)   # the rep over again, from the drill's own spots
+		return
 	_goal_t = -1.0
 	_dead_t = 0.0
 	_fly.clear()
@@ -272,6 +325,8 @@ func set_class(role: String) -> void:
 	game.hud.toast("%s  %s" % [_name(role), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
 	_log({"do": "class", "role": role})
 	hand_back("class")
+	if drill != null:
+		_build_range()
 
 
 func next_spot() -> void:
@@ -372,6 +427,13 @@ func home_of(a: Athlete) -> Vector2:
 # --- judging a throw ---
 
 func _thrown(e: Dictionary) -> void:
+	if drill != null:
+		_fly = {"drill": true, "t": 0.0}   # (a drill judges its own throws: here only the trail)
+		_trail_pts = [me.throw_point()]
+		_trail_dirty = true
+		_trail_age = -1.0
+		_trail_color = FLYING
+		return
 	var from: Vector3 = e.get("from", me.throw_point())
 	var c := Arena.hole_center(Match.attack_side(me.team))
 	_fly = {"shot": e.type == "shot", "t": 0.0, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(),
@@ -394,6 +456,15 @@ func _track(dt: float) -> void:
 		return
 	_fly.t += dt
 	var b := m.ball
+	if _fly.has("drill"):
+		if b.holder == null and b.kind != "" and _fly.t < JUDGE_MAX:
+			if _trail_pts.size() < TRAIL_MAX:
+				_trail_pts.append(b.pos)
+				_trail_dirty = true
+		else:
+			_fly = {}
+			_trail_age = 0.0
+		return
 	if b.holder == null:
 		if _trail_pts.size() < TRAIL_MAX:
 			_trail_pts.append(b.pos)
@@ -607,6 +678,8 @@ func arc_now() -> Dictionary:
 	var pts: Array[Vector3] = []
 	if not (me.has_ball and me.charge >= 0.0 and m.aiming(me) and me.state == Athlete.State.RUN):
 		return {"points": pts, "in": false, "end": Vector3.ZERO}
+	if drill != null and not (drill.guide().lob as Array).is_empty():
+		return {"points": pts, "in": false, "end": Vector3.ZERO}   # (the called lob goes where the drill's guide says)
 	return arc_for(m, me)
 
 
@@ -772,3 +845,159 @@ func range_state() -> Dictionary:
 		verts = (_range.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
 	return {"role": _range_role, "verts": verts, "visible": _range.visible, "reach": reach_of(_range_arm, me.size),
 			"label": _range_label.text}
+
+
+# --- drills (scripts/drill.gd) ---
+
+## The drill going on as a Drill.PICKS index (0: free practice).
+func drill_index() -> int:
+	return 0 if drill == null else Drill.index_of(drill.kind, drill.side)
+
+
+## Starts the drill at Drill.PICKS index i (0: back to free practice, everyone where the opponents setting wants them).
+func set_drill(i: int) -> void:
+	var pick := Drill.pick_of(i)
+	if pick.is_empty():
+		if drill == null:
+			return
+		drill.stop()
+		drill = null
+		_log({"do": "drill", "drill": "free"})
+		game.hud.toast("FREE PRACTICE", Color(0.9, 0.95, 1.0), 1.2)
+		_place_others()
+		hand_back("drill")
+		return
+	var bmap := {}
+	for b in game.bots:
+		bmap[(b as Bot).me.id] = b
+	var rim := drill.rim if drill != null else foes != Foes.NONE
+	if drill == null:
+		drill = Drill.new(m, me, bmap, self)
+	drill.bots = bmap
+	drill.rim = rim
+	_goal_t = -1.0
+	_dead_t = 0.0
+	drill.start(pick[0], pick[1])
+	game.hud.toast(String(UiText.DRILL_NAMES[i]).to_upper(), Color(1.0, 0.85, 0.35), 1.4)
+
+
+## The alley-oop drill's rim defender on or off.
+func set_rim(on: bool) -> void:
+	if drill == null or drill.kind != "oop":
+		return
+	drill.set_rim(on)
+	game.hud.toast("RIM DEFENDER %s" % ("ON" if on else "OFF"), Color(0.9, 0.95, 1.0), 1.0)
+
+
+## Where the drill benches robot k (along the far end glass, as _place_others).
+func bench_at(k: int) -> Vector2:
+	return Vector2(BENCH_X[k % BENCH_X.size()], -Match.attack_side(me.team) * (Arena.BACK_Z - 1.0))
+
+
+func drill_say(w: String, detail: String, c: Color, secs: float) -> void:
+	word = w
+	game.hud.sandbox_word(w, detail, c, secs)
+
+
+func drill_toast(text: String) -> void:
+	game.hud.toast(text, Color(1.0, 0.85, 0.35), 1.4)
+
+
+func drill_log(d: Dictionary) -> void:
+	_log(d)
+
+
+func drill_view(id: int) -> void:
+	game.replace_robot_view(id)
+
+
+func drill_cam():
+	return game.split.cams.get(me.id)
+
+
+func _dots(c: Color, n: int, r: float) -> MultiMeshInstance3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = c
+	var dot := SphereMesh.new()
+	dot.radius = r
+	dot.height = r * 2.0
+	dot.radial_segments = 6
+	dot.rings = 3
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = dot
+	mm.instance_count = n
+	mm.visible_instance_count = 0
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = mm
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.top_level = true
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+func _ring(c: Color, r: float, w: float) -> MeshInstance3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = c
+	var t := TorusMesh.new()
+	t.inner_radius = r - w
+	t.outer_radius = r + w
+	t.rings = 48
+	t.ring_segments = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = t
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.top_level = true
+	mi.visible = false
+	add_child(mi)
+	return mi
+
+
+func _build_drill_guides() -> void:
+	_dl_path = _dots(Color(DRILL_PATH, 0.85), 200, ARC_DOT * 0.8)
+	_dl_lob = _dots(Color(ARC_COLOR, 0.9), 200, ARC_DOT)
+	_dl_at = _ring(Color(ARC_IN, 0.9), 0.75, 0.06)
+	_dl_reach = _ring(Color(RANGE_COLOR, 0.55), Match.DUNK_REACH, 0.05)
+
+
+const DRILL_PATH := Color(1.0, 0.78, 0.25)   # the cutter's path (where he'll be); the lob is ARC_COLOR, its catch ARC_IN
+
+
+## The drill's guides each frame (G hides them with the rest): the cutter's path, the lob, the catch ring, the reach
+## ring at the rim.
+func _draw_drill() -> void:
+	var gd := {} if drill == null or not trail_on else drill.guide()
+	for pair in [[_dl_path, gd.get("path", [])], [_dl_lob, gd.get("lob", [])]]:
+		var mi: MultiMeshInstance3D = pair[0]
+		var pts: Array = pair[1]
+		var n := mini(pts.size(), mi.multimesh.instance_count)
+		for i in n:
+			mi.multimesh.set_instance_transform(i, Transform3D(Basis(), pts[i]))
+		mi.multimesh.visible_instance_count = n
+		mi.visible = n > 1
+	var at: Vector3 = gd.get("at", Vector3.INF)
+	_dl_at.visible = at != Vector3.INF
+	if _dl_at.visible:
+		_dl_at.global_transform = Transform3D(Basis(), at)
+	_dl_reach.visible = gd.get("ring", false)
+	if _dl_reach.visible:
+		var c := Arena.hole_center(Match.attack_side(me.team))
+		_dl_reach.global_transform = Transform3D(Basis(), Vector3(c.x, Arena.HOLE_Y, c.z))
+
+
+## For tools: the drill (kind, side, rim, tally, word, rep state) and its guides as drawn.
+func drill_state() -> Dictionary:
+	if drill == null:
+		return {"kind": "free", "path": 0, "lob": 0, "at": false, "ring": false}
+	return {"kind": drill.kind, "side": drill.side, "rim": drill.rim, "tally": drill.tally.duplicate(true),
+			"word": drill.word, "state": String(drill.rep.get("state", "")), "pick": drill_index(),
+			"path": _dl_path.multimesh.visible_instance_count if _dl_path.visible else 0,
+			"lob": _dl_lob.multimesh.visible_instance_count if _dl_lob.visible else 0, "at": _dl_at.visible,
+			"ring": _dl_reach.visible}

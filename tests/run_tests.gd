@@ -89,6 +89,7 @@ func _init() -> void:
 	_inbound_bots()
 	_inbound_def_call()
 	_restart_modes()
+	_drills()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -5048,3 +5049,227 @@ func count_type(evs: Array[Dictionary], type: String) -> int:
 		if e.type == type:
 			n += 1
 	return n
+
+
+# --- practice drills (scripts/drill.gd) ---
+
+## Stands in for the Sandbox a drill reports to: keeps its log lines.
+class DrillHost:
+	var lines: Array = []
+	var said: Array = []
+
+	func drill_say(w: String, _detail: String, _c: Color, _secs: float) -> void:
+		said.append(w)
+
+	func drill_toast(_text: String) -> void:
+		pass
+
+	func drill_log(d: Dictionary) -> void:
+		lines.append(d)
+
+	func drill_view(_id: int) -> void:
+		pass
+
+	func results() -> Array:
+		return lines.filter(func(d): return d.get("do") == "result")
+
+
+## A practice match for a drill: the person on orange's `my_id`, a bot on every other robot.
+func drill_match(seed: int, my_id: int) -> Dictionary:
+	var m := Match.new(seed)
+	m.phase = Match.Phase.PLAY
+	var me := m.athletes[my_id]
+	me.human = true
+	var bots := {}
+	for a in m.athletes:
+		if a != me:
+			bots[a.id] = Bot.new(a, m, 0.8, seed + a.id)
+	var host := DrillHost.new()
+	var d := Drill.new(m, me, bots, host)
+	return {"m": m, "me": me, "bots": bots, "host": host, "d": d}
+
+
+## Runs a drill the way Game and Sandbox do each tick: the person's intent (each), the bots the drill runs, the drill's
+## before_step, the match, its events, after_step.
+func drill_play(x: Dictionary, seconds: float, each: Callable) -> Array[Dictionary]:
+	var m: Match = x.m
+	var d: Drill = x.d
+	var got: Array[Dictionary] = []
+	for i in int(seconds / DT):
+		m.hold_clock()
+		each.call(i)
+		for id in x.bots:
+			if d.runs(m.athletes[id]):
+				(x.bots[id] as Bot).update(DT)
+		d.before_step(DT)
+		m.step(DT)
+		for e in m.take_events():
+			if e.type == "catch":
+				e["air"] = not m.athletes[e.who].grounded
+			d.on_event(e)
+			got.append(e)
+		d.after_step(DT)
+	return got
+
+
+func _drills() -> void:
+	var at := Arena.hole_center(1)
+	ok(Drill.pick_of(0).is_empty() and Drill.pick_of(1) == ["oop", "throw"] and Drill.pick_of(2) == ["oop", "finish"]
+			and Drill.pick_of(3) == ["block", ""] and Drill.index_of("oop", "finish") == 2 and Drill.index_named("block") == 3,
+			"drills: the picks (free, oop throw, oop finish, block)")
+
+	# ALLEY-OOP, you throw: rep 1 the cutter goes by himself (no call), rep 2 you call LOB; both times the throw at him
+	# as he gets near is the lob: caught in the air, dunked: OOP!. Rep 3 a throw straight away (no play on: caught on
+	# the ground, TOO EARLY); rep 4 no throw at all (TOO LATE).
+	var x := drill_match(41, 1)
+	var m: Match = x.m
+	var me: Athlete = x.me
+	var d: Drill = x.d
+	var host: DrillHost = x.host
+	d.start("oop", "throw")
+	var c := d.partner
+	var st := {"down": false, "gone": false, "called": false}
+	var evs := drill_play(x, 34.0, func(i):
+		var n: int = d.tally.throw.reps
+		aim_at(me, c.center())
+		me.intent.call = ""
+		if not me.has_ball:
+			me.intent.shoot = false
+			st.down = false
+			st.gone = false
+			st.called = false
+			return
+		var p: Dictionary = Bot.book(m).play[0]
+		if n == 1 and not st.called and float(d.rep.get("t", 0.0)) > 0.5:
+			me.intent.call = "lob"
+			st.called = true
+		if n == 2:
+			me.intent.shoot = float(d.rep.get("t", 0.0)) > 0.3 and float(d.rep.get("t", 0.0)) < 0.5
+			return
+		if n >= 3:
+			me.intent.shoot = false
+			return
+		if not st.down and not p.is_empty() and Bot._hole_d(c.pos, 1) < 14.0:
+			st.down = true
+		if st.down and me.intent.pass_time > 0.0 and me.charge > 0.1:
+			st.gone = true
+		me.intent.shoot = st.down and not st.gone)
+	var words: Array = host.results().map(func(r): return r.word)
+	var auto_calls: Array = host.lines.filter(func(l): return l.get("do") == "call").map(func(l): return l.auto)
+	ok(words.size() >= 4 and words.slice(0, 4) == ["OOP!", "OOP!", "TOO EARLY", "TOO LATE"],
+			"oop drill, you throw: auto cut and called cut both OOP!, an early throw TOO EARLY, none TOO LATE (%s)" % [words])
+	ok(auto_calls.size() >= 2 and auto_calls[0] == true and auto_calls[1] == false,
+			"oop drill: the first cut went by itself, the second on your LOB (%s)" % [auto_calls])
+	ok(count(evs, "goal", func(e): return e.kind == "dunk" and e.by == c.id) >= 2 and d.tally.throw.oops >= 2
+			and c.role == "dasher", "oop drill: the cutter (a Vector) dunked them; tally oops %d / %d" % [d.tally.throw.oops,
+			d.tally.throw.reps])
+
+	# ALLEY-OOP, you finish: call LOB, run at the rim (on up the mound and off the lip), the bot Relay lobs it, catch it
+	# up there and dunk (Q when a dunk can start). Twice; then a rep with no dunk press (NO DUNK).
+	x = drill_match(43, 2)
+	m = x.m
+	me = x.me
+	d = x.d
+	host = x.host
+	d.start("oop", "finish")
+	var hole := at + Vector3(0, 1, 0)
+	evs = drill_play(x, 26.0, func(i):
+		var n: int = d.tally.finish.reps
+		var t: float = d.rep.get("t", 0.0)
+		me.intent.call = "lob" if t > 0.3 and t < 0.35 else ""
+		var to := Vector3(at.x - me.pos.x, 0, at.z - me.pos.z)
+		me.intent.move = to.normalized() if t > 0.5 and d.rep.get("state", "") != "wait" else Vector3.ZERO
+		me.intent.sprint = true
+		aim_at(me, hole)
+		me.intent.shoot = n < 2 and me.has_ball and m.can_dunk(me))
+	words = host.results().map(func(r): return r.word)
+	var lobs := count(evs, "pass", func(e): return e.who == d.partner.id and e.to == me.id and e.get("lob", false))
+	ok(words.size() >= 3 and words.slice(0, 3) == ["OOP!", "OOP!", "NO DUNK"] and d.partner.role != "crusher",
+			"oop drill, you finish: the bot passer lobs (%d lobs), you catch and dunk twice, then no press: NO DUNK (%s)" % [lobs,
+			words])
+	ok(d.tally.finish.oops == 2 and d.panel_lines().contains("Oops  2 / %d" % d.tally.finish.reps),
+			"oop drill: the panel keeps the tally (%s)" % d.panel_lines().get_slice("\n", 0))
+
+	# The rim defender (B): a Sentinel at the rim, run by its bot, in the rep; the reps still get judged.
+	x = drill_match(45, 1)
+	d = x.d
+	host = x.host
+	d.rim = true
+	d.start("oop", "throw")
+	var g := d.guard
+	me = x.me
+	var g0 := g.pos
+	drill_play(x, 9.0, func(i):
+		aim_at(x.me, d.partner.center())
+		x.me.intent.shoot = false)
+	var benched_ok: bool = not d.partner.benched and not g.benched and not x.me.benched
+	for a in (x.m as Match).athletes:
+		if a != x.me and a != d.partner and a != g:
+			benched_ok = benched_ok and a.benched
+	ok(benched_ok, "oop drill: the robots in the rep are in play, the rest benched (Athlete.benched)")
+	ok(g != null and g.role == "crusher" and g.team == 1 and d.runs(g) and Bot._hole_d(g0, 1) < 5.0
+			and host.results().size() >= 1, "oop drill: the rim defender is teal's Sentinel at the rim (%d results: %s)" % [
+			host.results().size(), host.results().map(func(r): return r.word)])
+
+	# The guides: where the cutter will be, and once the play's on, the lob to his catch point.
+	x = drill_match(47, 1)
+	d = x.d
+	d.start("oop", "throw")
+	var gd0: Dictionary = d.guide().duplicate()
+	drill_play(x, 0.1, func(i): x.me.intent.call = "lob" if i == 1 else "")
+	var box := {}
+	drill_play(x, 3.0, func(i):
+		if box.is_empty() and not (d.guide().lob as Array).is_empty():
+			box.merge(d.guide()))
+	var gd1 := box
+	ok((gd0.path as Array).size() > 20 and (gd0.lob as Array).is_empty() and not gd1.is_empty()
+			and (gd1.path as Array).size() > 10 and (gd1.lob as Array).size() > 5 and gd1.at != Vector3.INF
+			and (gd1.lob.back() as Vector3).distance_to(gd1.at) < 0.6,
+			"oop drill guides: the cut before the call (%d dots), the lob to the catch point after (%d dots)" % [
+			(gd0.path as Array).size(), (gd1.get("lob", []) as Array).size()])
+
+	# BLOCK: you (the Sentinel) defend your hole; the attacks come one at a time (a drive, a shooter, a dunker, an
+	# alley-oop). Chase the ball and hit it: stops. Everything gets a word; the level goes up as you stop them.
+	x = drill_match(49, 0)
+	m = x.m
+	me = x.me
+	d = x.d
+	host = x.host
+	d.start("block")
+	var waves := []
+	var carriers := []
+	evs = drill_play(x, 60.0, func(i):
+		me.intent.tackle = false
+		me.intent.move = Vector3.ZERO
+		var h := m.ball.holder
+		if h == null or h.team == me.team:
+			return
+		if waves.size() < d.tally.total.tries + 1 and float(d.rep.get("t", 9.0)) < 0.1:
+			waves.append(d.rep.wave)
+			carriers.append(h.role)
+		var to := Vector3(h.pos.x - me.pos.x, 0, h.pos.z - me.pos.z)
+		if Bot._hole_d(h.pos, -1) < 16.0:
+			me.intent.move = to.normalized()
+			me.intent.sprint = true
+			me.intent.tackle = to.length() < 2.2)
+	var res: Array = host.results()
+	var stops: Array = res.filter(func(r): return r.made)
+	var hows: Array = stops.map(func(r): return r.get("how", ""))
+	ok(res.size() >= 4 and stops.size() >= 1 and ("hit" in hows or "swat" in hows or "stuffed" in hows or "steal" in hows),
+			"block drill: attempts judged (%d), stops by your hits (%s)" % [res.size(), res.map(func(r): return r.word)])
+	ok(waves.slice(0, 4) == ["drive", "shot", "dunk", "oop"] and carriers.slice(0, 4) == ["crusher", "hopper", "dasher",
+			"hopper"], "block drill: the waves come round (%s, ball %s)" % [waves, carriers])
+	var lv_ok := true
+	for r in res:
+		lv_ok = lv_ok and int(r.level) <= 1 + (res.filter(func(q): return q.made and res.find(q) < res.find(r)).size()
+				/ Drill.STOPS_PER_LEVEL)
+	ok(lv_ok and int(d.tally.level) == clampi(1 + int(d.tally.stops) / Drill.STOPS_PER_LEVEL, 1, Drill.LEVEL_MAX),
+			"block drill: the level goes up with your stops (level %d at %d stops)" % [d.tally.level, d.tally.stops])
+	ok(count(evs, "call_start", func(e): return e.team == 1 and e.call == "lob") >= 1,
+			"block drill: the alley-oop attack is the attackers' own LOB call")
+	# A score in a drill doesn't bring the match's restart (the inbound chute by default, or a kickoff): the drill
+	# hands the ball out for its next attempt itself.
+	ok(m.restart == "inbound" and count(evs, "goal") >= 1 and count(evs, "chute_open") == 0
+			and count(evs, "kickoff", func(e): return e.t > 0.0) == 0,   # (t 0: the new match's own tip-off)
+			"block drill: scores (%d) bring no chute (%d) or kickoff: the next attack comes from the drill" % [
+			count(evs, "goal"), count(evs, "chute_open")])

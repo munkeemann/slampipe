@@ -19,7 +19,7 @@ const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), 
 const SCENES := ["front", "practice", "lobby", "lobby_picks", "settings", "developer", "howto", "rules", "controls",
 		"pause", "pause_controls", "over", "hud1", "hud1_card", "hud1_pass", "hud2", "hud4", "hud6", "replay", "practice_hud",
 		"practice_hud_pad", "join", "join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over",
-		"notice"]
+		"notice", "drill_oop", "drill_oop_pad", "drill_block_pad", "drill_pause"]
 const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
@@ -223,6 +223,19 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			_busy_hud(game)
 			game.split.visible = false
 			hud.show_replay(true, "+3 ORANGE  -  DUNK BY P1", Hud.team_color(0))
+		"drill_oop", "drill_oop_pad", "drill_block_pad", "drill_pause":
+			# The practice drills (scripts/drill.gd): their key strips (the longest), panel and words; the pause menu
+			# with the Drill and Rim defender rows.
+			game.start_practice("kb1" if scene == "drill_oop" else "pad0", "dasher", 1, 0,
+					3 if scene == "drill_block_pad" else 1)
+			_run(game, 1.0)
+			hud.hide_card()
+			if scene == "drill_pause":
+				game.pause()
+			else:
+				hud.sandbox_word("TOO EARLY", "he hadn't left the ground: lob it as he takes off", Color(1.0, 0.5, 0.35))
+				hud.toast("LEVEL 3", Color(0.9, 0.95, 1.0), 5.0)
+				_run(game, 0.1)
 		"practice_hud", "practice_hud_pad":
 			game.start_practice("kb1" if scene == "practice_hud" else "pad0", "crusher", 1, 0)
 			_run(game, 1.0)

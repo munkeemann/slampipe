@@ -121,6 +121,12 @@ extends Node
 ##                dist (m from the hole at the release), from, down (where it came down), along / side (m long + /
 ##                short -, right + / left - of the hole as seen from the throw), power, real, rim, reach (an aimed
 ##                throw past the arm's reach), by (who took it, BLOCKED), dir (a directional pass)}
+##              The drills (scripts/drill.gd): drill {drill: free / oop / block, side: throw / finish, rim}, rep {why:
+##                start / key / ..., side, rim, partner}, call {auto (the cutter went by himself), play, partner,
+##                bots}, throw {lob, play, up, to, ...}, attempt {n, wave: drive / shot / dunk / oop, level,
+##                attackers}, level {level}, round {round}, round_end {round, stops, tries}, and result {what: oop /
+##                block, word (OOP! / TOO EARLY / ... ; SWAT! / HIT! / ... / SCORED), detail, made, role, secs; an
+##                oop's side, rim, partner; a block's wave, level, how}
 ##            Ball hand-backs show as "give" events too.
 ##   quit     the game closed: how (window closed / exit), wall, date
 ## "wall" is real seconds since the log began.

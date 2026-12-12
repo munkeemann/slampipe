@@ -10,7 +10,9 @@ extends SceneTree
 ## Then a keyboard + mouse player (faked key events and mouse motion): the mouse turns the camera, W runs the way
 ## the camera faces, Q / E / R reach the intent.
 ## Half the cameras look about by themselves (auto_look), the other half are swept through every yaw and the whole
-## pitch range, so the boom meets the glass and the ramps from every side. Then the stamina bar under each crosshair
+## pitch range, so the boom meets the glass and the ramps from every side. The practice drills (scripts/drill.gd)
+## through real input: picked on practice setup and in the pause menu with a gamepad, played with its buttons and
+## the keyboard's (LOB, side, rim defender, the next drill), the key strip and panel following. Then the stamina bar under each crosshair
 ## (length by the role's tank, grey while winded) and the heavy's "shockwave" event (the effect on his robot, kicks
 ## for the cameras near it). Then the menus (scripts/view/menus.gd): front menu -> practice setup -> practice with the
 ## robot picked, the controls card at the first kickoff and on F1, the pause menu, the join screen's cards, and the
@@ -82,6 +84,7 @@ func _main() -> void:
 	await _check_directional()
 	await _check_def_call()
 	await _check_dir_practice()
+	await _check_drills()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -2323,3 +2326,152 @@ func controls_sandbox(game) -> bool:
 		if not (game.controls[k] as Controls).sandbox:
 			return false
 	return true
+
+
+# --- practice drills (scripts/drill.gd) ---
+
+## The drills through real input: a gamepad picks the alley-oop on practice setup (d-pad up to the Drill row, right,
+## down, A) and plays it with its buttons (d-pad up calls LOB, R3 switches side, d-pad down the rim defender); the
+## pause menu's Drill row switches to the block drill; then the keyboard takes over (Space) and V, 1, T, B and C do
+## the same. The strip and the panel follow, and the play log has the drill lines.
+func _check_drills() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var hud: Hud = game.hud
+	var log_dir := ProjectSettings.globalize_path("user://view_check_drills")
+	game.play_log.log_dir = log_dir
+	game.controls["pad0"] = Controls.new("pad0")   # (headless: no pad is connected; this one reads the faked buttons)
+	game.apply_settings()
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	await _pad(JOY_BUTTON_DPAD_UP)
+	var f_drill: String = menus.state().focus
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var picked: int = menus.state().practice.drill
+	var row: String = (menus._practice_rows.drill as UiOption).value_text()
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_start: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	var sb: Sandbox = game.sandbox
+	var ok: bool = sb != null and sb.drill != null and sb.drill.kind == "oop" and sb.drill.side == "throw" \
+			and sb.device == "pad0"
+	_report("drills: on practice setup a gamepad's d-pad up reaches the Drill row ('%s'), right picks '%s' (%d), down and A start it ('%s'): %s" % [
+			f_drill, row, picked, f_start, sb.drill_state() if sb != null else {}], f_drill == "drill" and picked == 1
+			and row == "Alley-oop: you throw" and f_start == "practice_start" and ok)
+	if not ok:
+		await _free_game(game)
+		return
+	var me: Athlete = sb.me
+	var m: Match = game.m
+	_sb_run(game, 0.5)
+	var hs: Dictionary = hud.sandbox_state()
+	_report("drills: the alley-oop's panel and the pad's key strip (%s; %s)" % [hs.panel.get_slice("\n", 1),
+			", ".join(hs.strip)], hs.panel.contains("Oops  0 / 0") and hs.strip_pad and hs.strip_visible
+			and _has_all(hs.strip, ["Call LOB", "D-pad up", "Switch side", "R3", "Rim defender", "D-pad down", "Back"])
+			and not "V" in hs.strip and me.has_ball and sb.drill.partner.role == "dasher")
+	# d-pad up: LOB (in practice too, here): the Vector cuts; the guides show his path, then the lob to his catch.
+	var path0: int = sb.drill_state().path
+	_pad_tap(game, JOY_BUTTON_DPAD_UP)
+	var lob := 0
+	var at := false
+	var on := false
+	for i in int(2.0 / DT):
+		game.step_tick(DT)
+		game.step_frame(DT)
+		var ds: Dictionary = sb.drill_state()
+		on = on or ds.state == "on"
+		if ds.lob > lob:
+			lob = ds.lob
+			at = ds.at
+	_report("drills: the pad's d-pad up calls LOB (play on %s, not by itself %s, robot still %s); the guides: the cut (%d dots), the lob (%d) and its catch ring (%s)" % [
+			on, not sb.drill.rep.get("auto", true), me.role, path0, lob, at], on and not sb.drill.rep.get("auto", true)
+			and me.role == "dasher" and path0 > 20 and lob > 5 and at)
+	_pad_tap(game, JOY_BUTTON_RIGHT_STICK)
+	var side1: String = sb.drill.side
+	var passer: String = sb.drill.partner.role
+	var ball_to: bool = m.ball.holder == sb.drill.partner
+	_pad_tap(game, JOY_BUTTON_DPAD_DOWN)
+	_sb_run(game, 0.3)
+	var g: Athlete = sb.drill.guard
+	_report("drills: R3 switches to you finish (%s, the %s has the ball: %s), d-pad down puts a Sentinel at the rim (%s, %.1f m out); the reach ring shows (%s)" % [
+			side1, passer, ball_to, sb.drill.rim, Bot._hole_d(g.pos, 1) if g != null else -1.0, sb.drill_state().ring],
+			side1 == "finish" and passer != "crusher" and ball_to and sb.drill.rim and g != null and Bot._hole_d(g.pos, 1) < 5.0
+			and sb.drill_state().ring and not me.has_ball)
+	# The pause menu (Start): its Drill and Rim defender rows; d-pad down to Drill, right: the block drill.
+	_pad_tap(game, JOY_BUTTON_START)
+	var paused: bool = game.mode == GAME.Mode.PAUSE and menus.state().screen == "pause"
+	var rows := [menus._pause_drill.visible, menus._pause_drill.value_text(), menus._pause_rim.visible,
+			menus._pause_rim.value_text()]
+	var f_0: String = menus.state().focus
+	var downs := 0
+	while menus.state().focus != "pause_drill" and downs < 8:
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+		downs += 1
+	var f_p: String = menus.state().focus
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var kind1: String = sb.drill.kind if sb.drill != null else "free"
+	var rim_row: bool = menus._pause_rim.visible
+	game.step_tick(DT)
+	_pad_tap(game, JOY_BUTTON_START)
+	_report("drills: Start pauses (%s) with the Drill row (%s) and the rim defender's; from '%s' down x%d is Drill ('%s'), right: %s (rim row gone %s); Start plays on (%s)" % [
+			paused, rows, f_0, downs, f_p, kind1, not rim_row, GAME.Mode.keys()[game.mode]], paused and rows == [true,
+			"Oop: you finish", true, "On"] and f_p == "pause_drill" and kind1 == "block" and not rim_row
+			and game.mode == GAME.Mode.MATCH)
+	_sb_run(game, 13.0)
+	hs = hud.sandbox_state()
+	var t: Dictionary = sb.drill.tally
+	_report("drills: the block drill runs (attempts %d, stops %d, the %s carries), its panel and strip (%s; %s)" % [
+			t.tries, t.stops, m.ball.holder.role if m.ball.holder != null else "-", hs.panel.get_slice("\n", 1),
+			", ".join(hs.strip)], int(t.tries) >= 1 and hs.panel.contains("Stops") and _has_all(hs.strip, ["Tackle", "New round",
+			"R3"]) and sb.drill.attackers.size() >= 1)
+	# The keyboard takes over (Space): V goes on round to free practice and back to the alley-oop; 1 is LOB there
+	# (not the heavy), T switches side, B the rim defender, C the next robot.
+	_sb_tap(game, KEY_SPACE)
+	_sb_tap(game, KEY_V)
+	var free_ok: bool = sb.drill == null and sb.device == "kb1"
+	game.step_frame(DT)
+	hs = hud.sandbox_state()
+	free_ok = free_ok and hs.panel.contains("Throws in") and _has_all(hs.strip, ["Spot", "T", "Drill", "V"]) \
+			and not hs.strip_pad
+	_sb_tap(game, KEY_V)
+	var oop_ok: bool = sb.drill != null and sb.drill.kind == "oop" and sb.drill.side == "throw" and me.has_ball
+	_sb_tap(game, KEY_1)
+	_sb_run(game, 0.2)
+	if sb.drill == null:
+		_report("drills: the keyboard's V reaches the alley-oop", false, "no drill")
+		await _free_game(game)
+		return
+	var called: bool = sb.drill.rep.state == "on" and me.role == "dasher"
+	_sb_tap(game, KEY_T)
+	var side2: String = sb.drill.side
+	var rim0: bool = sb.drill.rim
+	_sb_tap(game, KEY_B)
+	var rim1: bool = sb.drill.rim
+	_sb_tap(game, KEY_C)
+	var role2: String = me.role
+	_report("drills: the keyboard: V to free practice (%s) and back to the alley-oop (%s); 1 calls LOB, not the heavy (%s); T switches side (%s), B the rim defender (%s -> %s), C the robot (%s)" % [
+			free_ok, oop_ok, called, side2, rim0, rim1, role2], free_ok and oop_ok and called and side2 == "finish"
+			and rim1 != rim0 and role2 == "hopper" and sb.drill != null and sb.drill.kind == "oop")
+	# The play log: the drill lines.
+	var path: String = game.play_log.dir.path_join("log.jsonl")
+	game._enter_lobby()
+	game.step_tick(DT)
+	game.play_log.flush()
+	var drills := 0
+	var results := 0
+	var calls := 0
+	for line in FileAccess.get_file_as_string(path).split("\n", false):
+		var d = JSON.parse_string(line)
+		if d is Dictionary and d.get("log") == "sandbox":
+			drills += int(d.get("do") == "drill")
+			results += int(d.get("do") == "result" and d.get("what") in ["oop", "block"])
+			calls += int(d.get("do") == "call")
+	_report("drills: the play log has them (%d drill lines, %d results, %d calls)" % [drills, results, calls],
+			drills >= 5 and results >= 1 and calls >= 2, path)
+	await _free_game(game)
+	for f in DirAccess.get_directories_at(log_dir):
+		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
+		DirAccess.remove_absolute(log_dir.path_join(f))
+	DirAccess.remove_absolute(log_dir)

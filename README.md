@@ -197,7 +197,8 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
 - **Front menu**: the logo (see Logo), then Play, Practice, Watch bots, Host and Join (online, see Playing online),
   How to play and Rules (side by side, like Host and Join), Settings, Quit.
 - **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
-  (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
+  (none / dummies / bots), the starting spot and the drill (free practice, the alley-oop or block drills: see Drills),
+  then Start. The device that pressed Start plays.
 - **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
   team, up / down a spot, Q / E (LB / RB on a gamepad) steps your robot through Sentinel, Vector and Relay (you
   start on your spot's own robot, and a pick goes with you to another spot), Start / Enter plays, Back / B / Esc
@@ -205,7 +206,8 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
   empty cards, and every card shows the robot it will play, the bots' too (Picking robots, under Robots). Bot skill
   is the row under the cards (click, F3, or X on a gamepad). F2 watches six bots, P / Y goes to practice setup.
 - **Pause** (Esc / Start in a match): Resume, Controls, Settings, Leave to menu. Esc / Start / B resumes;
-  Backspace (or Back on a gamepad) leaves to the front menu.
+  Backspace (or Back on a gamepad) leaves to the front menu. In practice it also has a Drill row (and in the alley-oop
+  drill a Rim defender row): left / right switches.
 - **Final score**: Rematch (Enter / Start), Change teams (Esc / Back: the join screen), Main menu.
 - **How to play**: the game in a few short lines (scoring, throwing, power and fakes, hits, passing) and the
   robots; its Rules button opens the rules.
@@ -541,7 +543,8 @@ pass, the other team), and then the bots go back to calling their own (`scripts/
 "Your next pass" is any throw that isn't a shot: the crosshair on the floor, on the teammate or anywhere but at the
 hole you attack or up into the air toward it (right on another teammate it still goes to them). The play chooses where
 it goes and when it lands; how hard you held it doesn't matter. A shot is still a shot. Online, a joining PC's calls
-go to the host with its other presses. In practice 1-4 and the d-pad stay sandbox keys. Fake people (`--humans=N`,
+go to the host with its other presses. In practice 1-4 and the d-pad stay sandbox keys (but LOB works in the alley-oop
+drill, see Drills). Fake people (`--humans=N`,
 bots with cameras) never call. The play log records every call, whether the bots ran it, whether it did its job and
 whether it scored (see Play logs). Each call has its own chirp for the caller's team (Sound).
 
@@ -689,9 +692,11 @@ no loft: it goes exactly there.
 |--------------------------------------|-----------|----------------------|
 | ball back to you (to the spot)       | R         | Back                 |
 | robot: heavy / medium / light        | 1 / 2 / 3 | d-pad left / right   |
+| next robot                           | C         | d-pad left / right   |
 | next practice spot                   | T         | d-pad up             |
 | opponents: none / dummies / bots     | B         | d-pad down           |
 | guides (arc, reach line, trail)      | G         | B                    |
+| next drill (see Drills)              | V         | pause menu's Drill row |
 | pause menu (Leave to menu)           | Esc       | Start                |
 
 Spots: short 12 m, medium 22 m (at 100% Shot power only the Vector reaches it; at the default all three do), wide 14 m
@@ -702,6 +707,42 @@ tackle; they catch throws that hit them, get blown apart and walk back), or bots
 still no clock). Sandbox sessions are recorded like matches: the match line says `"mode": "sandbox"`, `sandbox`
 lines record each setting and every throw's result, and `tools/session_report.py` sums the practice up.
 `Godot_console --headless --path . -- --sandbox --humans=1 --quit-after=30` lets a bot play it (smoke test).
+
+### Drills
+
+Two drills in practice, picked on practice setup (the Drill row), in the pause menu, or with V (free practice, then
+Alley-oop: you throw, Alley-oop: you finish, Block, round again). `--sandbox --drill=oop|oop_finish|block` starts
+straight in one. The panel keeps the drill's tally, every attempt gets a word under the crosshair and a line saying
+why, and the key strip shows the drill's own keys. In a drill 1-3 aren't robots (C is: the next robot), T and B do
+the drill's own things, and R starts the rep or attempt again. G hides the guides.
+
+**Alley-oop.** An alley-oop is a lob to a teammate who's already in the air, caught up there and dunked before he
+lands (in a match: call LOB, 1 / d-pad up, see Calling plays). The drill has two sides, switched with T (R3):
+- *You throw*: you hold the ball at the top of the key and orange's Vector waits on the wing. Call LOB (1 / d-pad up;
+  in this drill the call works in practice) and he cuts at the rim and jets up off the mound; if you don't call it he
+  goes by himself after 3 s. Throw at him (Q / LT, the crosshair on him) as he gets close: the pass is the lob, led to
+  where he'll be. Guides show his cut (gold dots) and, once he's going, the lob from your hand to the ring where he'll
+  catch it.
+- *You finish*: a bot (the Relay, or the Vector if you're the Relay) holds the ball out front. Call LOB (1 / d-pad
+  up), run at the rim, get up (jump, jet) and it's lobbed to you: catch it in the air and dunk (Q / LT when the dunk
+  shows). The lob, its catch ring and your dunk reach round the rim are drawn.
+B (d-pad down) puts teal's Sentinel at the rim to swat it (on from the start when practice setup's opponents aren't
+none). Each rep says OOP! or why not: TOO EARLY (caught on the ground, or thrown before he went), TOO LATE (he came
+down first, or no throw), TOO SHORT (the lob didn't reach him), SWATTED, NO DUNK (caught up there but not dunked), ON
+THE GROUND, NO LOB, NO CATCH, DROPPED, MISSED, SHOT (at the hole, not to him). The tally is per side: `Oops 3 / 7`,
+with your streak.
+
+**Block.** You defend your own hole alone against rounds of ten attacks, one at a time: the big man (teal's Sentinel
+driving inside), a shooter (the Relay pulling up), a dunker (the Vector taking it to the rim) and an alley-oop (the
+Relay lobbing to the Vector, called like a person's LOB), round again. Stop them with what you have in a match: swats
+(jump at a shot or a dunk), hits, tackles, strips, steals, sacks, a block or an interception, or a contested shot that
+misses. Each attempt says what stopped it (SWAT!, STUFFED!, HIT!, STRIP!, STEAL!, SACK!, BLOCKED!, PICKED OFF!,
+CONTESTED!, BALL WON...) or why it scored, with a tip. Every second stop moves the level up (one attacker, then two on
+one, sharper bots, three on one); the panel has stops / tries, the round, the streak and the level. T starts a new
+round. A score in a drill brings no restart: the drill hands the ball out for the next attempt itself.
+
+The play log has a `sandbox` line for every drill pick (`"do": "drill"`), rep or attempt, call and result
+(`"what": "oop"` / `"block"`, with its word and detail).
 
 ## Rules worth knowing
 
@@ -993,7 +1034,8 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's Vector), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--shot-power=PCT`, `--pass-speed=PCT` (the two settings for this run, e.g.
 `--shot-power=150`), `--sacks=0|1`, `--blocks=0|1`, `--burst=0|1` (the contact rules for this run), `--jump-balls=off`,
-`--def-calls=off` (the DEFENCE tab's two switches),
+`--def-calls=off` (the DEFENCE tab's two switches), `--drill=oop|oop_finish|block` (with `--sandbox`: straight into
+a practice drill),
 `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
@@ -1021,6 +1063,13 @@ hatch open at the top of teal's paint, its steel leaves folded back, the light c
 halfway up with its seams lit teal, teal's Vector beside it to take it and orange's Vector waiting at the ring's edge.
 `docs/renders/inbound.png` is the pick-up 0.5 s on (`--shot=inbound --cam=close --after=0.5`): teal's Vector running it
 up the floor inside its shield (the teal capsule and bands), orange's Vector right on it, its lunge just turned away.
+The practice drills (`--shot=oop|oopfin|blockdrill --cam=close`, see `tools/scene_shot.gd`): `docs/renders/drill_oop.png`
+is the alley-oop, you throw, 0.45 s after LOB (`--shot=oop --who=2 --at=cut --after=0.45`): your Relay with the ball,
+the Vector cutting with his path in gold dots up the mound and the lob from your hand to the catch ring up there.
+`drill_oop_finish.png` you finish, 0.45 s after the Relay's lob (`--shot=oopfin --who=1 --at=lob --after=0.45`): the
+ball on its way, your Vector running at the rim under the catch ring and the dunk-reach ring round the rim.
+`drill_block.png` the block drill's first stop, 0.12 s on (`--shot=blockdrill --who=0 --after=0.12`): your Sentinel's
+hit has blown teal's driving Sentinel apart at the foot of the mound and the ball is yours.
 `docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
 the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).
 `arena_wide.png` and `player_view_wide.png` show the 64 x 44 m arena at kickoff (`--shot=play --after=1.5

@@ -249,6 +249,7 @@ var _sb_word_t := 0.0
 var _strip: PanelContainer
 var _strip_row: HBoxContainer
 var _strip_pad := false
+var _strip_keys: Array = UiText.PRACTICE_KEYS   # what the strip lists (a drill's own: sandbox_keys)
 
 
 func _build_sandbox(parent: Control) -> void:
@@ -308,7 +309,9 @@ func _fill_strip(pad: bool) -> void:
 	for c in _strip_row.get_children():
 		_strip_row.remove_child(c)
 		c.queue_free()
-	for k in UiText.PRACTICE_KEYS:
+	for k in _strip_keys:
+		if String(k[2] if pad else k[1]) == "":
+			continue   # (no key for this device: a pad picks drills in the pause menu)
 		_strip_row.add_child(UiTheme.prompt(k[0], "" if pad else k[1], k[2] if pad else ""))
 	_recentre(_strip, -12.0)
 
@@ -347,6 +350,13 @@ func update_sandbox(text: String, role: String = "", device: String = "") -> voi
 				(c.label as Label).remove_theme_color_override("font_color")
 	if device != "" and device.begins_with("pad") != _strip_pad:
 		_fill_strip(device.begins_with("pad"))
+
+
+## The key strip's list ([what, keyboard, gamepad] each): free practice's or a drill's (UiText.DRILL_KEYS).
+func sandbox_keys(keys: Array) -> void:
+	if keys != _strip_keys:
+		_strip_keys = keys
+		_fill_strip(_strip_pad)
 
 
 ## The practice panel's chip for the robot you are: a keycap, lit orange.

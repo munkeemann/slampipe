@@ -37,7 +37,12 @@ extends RefCounted
 ##   sb_spot   T                       d-pad up           next practice spot
 ##   sb_foes   B                       d-pad down         opponents: none, dummies, bots
 ##   sb_trail  G                       B                  the last throw's trail on / off
-## While `sandbox` is on the d-pad and 1-4 are sandbox keys, not calls.
+##   sb_robot  C                       -                  the next robot class
+##   sb_drill  V                       -                  the next drill (scripts/drill.gd; a pad: the pause menu)
+##   sb_side   T                       R3                 in a drill: the alley-oop's side / a new block round
+##   sb_level  B                       d-pad down         in a drill: the alley-oop's rim defender on / off
+## While `sandbox` is on the d-pad and 1-4 are sandbox keys, not calls (unless `calls`: the alley-oop drill, where
+## 1 / d-pad up is LOB as in a match and the drill keeps only that one).
 ## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; the
 ## throw goes along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's held state:
 ## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
@@ -63,7 +68,8 @@ var pad := -1
 var invert_y := false
 var mouse_sens := MOUSE_SENS    # radians per pixel (Game sets these three from Settings)
 var pad_sens := 1.0            # times the right stick's turn rates
-var sandbox := false           # practice mode: the d-pad and 1-4 are sandbox keys, not calls
+var sandbox := false           # practice mode: the d-pad and 1-4 are sandbox keys, not calls ...
+var calls := false             # ... except in a practice drill that wants them (Sandbox sets it)
 # The person's own try-out modes and their numbers (Settings' Developer page; Game sets them): fill() puts them in
 # every intent (Intent.dir_pass ...).
 var dir_pass := false
@@ -129,6 +135,10 @@ func held() -> Dictionary:
 		h.sb_spot = _key(KEY_T)
 		h.sb_foes = _key(KEY_B)
 		h.sb_trail = _key(KEY_G)
+		h.sb_robot = _key(KEY_C)
+		h.sb_drill = _key(KEY_V)
+		h.sb_side = _key(KEY_T)
+		h.sb_level = _key(KEY_B)
 		h.call_lob = _key(KEY_1) or _key(KEY_KP_1)
 		h.call_screen = _key(KEY_2) or _key(KEY_KP_2)
 		h.call_spread = _key(KEY_3) or _key(KEY_KP_3)
@@ -158,6 +168,8 @@ func held() -> Dictionary:
 		h.sb_spot = _btn(JOY_BUTTON_DPAD_UP)
 		h.sb_foes = _btn(JOY_BUTTON_DPAD_DOWN)
 		h.sb_trail = _btn(JOY_BUTTON_B)
+		h.sb_side = _btn(JOY_BUTTON_RIGHT_STICK)
+		h.sb_level = _btn(JOY_BUTTON_DPAD_DOWN)
 		h.cancel = _btn(JOY_BUTTON_B)
 		h.call_lob = _btn(JOY_BUTTON_DPAD_UP)
 		h.call_screen = _btn(JOY_BUTTON_DPAD_LEFT)
@@ -256,7 +268,7 @@ func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) 
 	it.contact_arc = contact_arc
 	it.def_calls = def_calls
 	it.call = ""
-	if not sandbox:
+	if not sandbox or calls:
 		for k in CALL_KEYS:
 			if k in pressed:
 				it.call = CALL_KEYS[k]
