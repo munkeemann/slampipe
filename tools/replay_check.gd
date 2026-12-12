@@ -474,6 +474,9 @@ func _check_sandbox() -> void:
 		if h != null:
 			h.has_ball = false
 			m.ball.holder = null
+		# The practice robot back out of the way first (its bot heads for the rim, where it could catch the drop).
+		var side := float(Match.attack_side(me.team))
+		me.spawn(hole.x, hole.z - side * 16.0, Vector3(0, 0, side))
 		m.ball.pos = hole + Vector3(0.2, 2.5, 0.0)
 		m.ball.prev_pos = m.ball.pos
 		m.ball.vel = Vector3(0, -6.0, 0)
