@@ -356,6 +356,13 @@ func _build_front() -> void:
 				var ob := _button(o[0], o[1], 185)
 				ob.focus_entered.connect(_front_focus.bind(o[0]))
 				row.add_child(ob)
+			# Left / right between the two (the nearest control to the right of Host is the wide button above).
+			var hb: Button = _buttons["host"]
+			var jb: Button = _buttons["join"]
+			hb.focus_neighbor_right = hb.get_path_to(jb)
+			hb.focus_neighbor_left = hb.get_path_to(hb)
+			jb.focus_neighbor_left = jb.get_path_to(hb)
+			jb.focus_neighbor_right = jb.get_path_to(jb)
 			col.add_child(row)
 			continue
 		var b := _button(it[0], it[1])

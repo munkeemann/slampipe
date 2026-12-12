@@ -4,15 +4,18 @@ exits 1 when anything failed.
 
     python tools/net_check.py [--godot=PATH] [--port=N] [--keep=DIR]     (or set GODOT to the Godot console exe)
 
-What runs (about a minute and a half):
-  host     --host --humans=2 --start-when=2 --net-test      two people on the host's couch (bots play them)
+What runs (under a minute):
+  host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20
+                                                            two people on the host's couch (bots play them); 20 s
+                                                            in, the ball is dropped into a hole (so there's a goal)
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal
                                                             two people on the client's couch; the first one's robot
                                                             sprints to its own end for 1.5 s once play starts
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
-The host starts once the client's two spots are taken; the client leaves 12 s after the first goal and the host stops
-6 s after that (--net-test). Both log "net: H ..." / "net: C ..." lines (positions every 10 host ticks, goals, who
-plays which robot), which this reads. --keep=DIR keeps the three logs there.
+  host2, client2 (the next port)                            a host that quits 14 s in, mid-match
+The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
+later) and the host stops 6 s after that (--net-test). They log "net: H ..." / "net: C ..." lines (positions every
+10 host ticks, goals, who plays which robot), which this reads. --keep=DIR keeps the logs there.
 
 Checks:
   connects          the client gets in (welcome) and the host lets it in (ok)
@@ -22,6 +25,9 @@ Checks:
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
   version           the other build is turned away with "update your game", and never gets a robot
+  host quit         (a second host and client on the next port) a host quitting mid-match sends the client back to
+                    its menu, told "The host closed the game."
+  errors            no engine or script errors in any of the games
   bandwidth         what the host sends one client, on average, in kB/s (must stay under 100)
 """
 import os
@@ -29,7 +35,6 @@ import re
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -52,16 +57,26 @@ def launch(godot, args, log_path):
     p = subprocess.Popen([godot, "--headless", "--path", ROOT, "--"] + args, stdout=f, stderr=subprocess.STDOUT,
                          cwd=ROOT)
     p._log = f
+    p._path = log_path
     return p
 
 
+def broken(path):
+    """The game couldn't load its scripts (it would never quit by itself)."""
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return "Failed to load script" in f.read()
+
+
 def finish(p, limit):
-    """Waits for a game to quit by itself; stops it after limit seconds (it's one this script started)."""
-    try:
-        p.wait(timeout=limit)
-    except subprocess.TimeoutExpired:
-        p.kill()
-        p.wait()
+    """Waits for a game to quit by itself; stops it after limit seconds, or once its scripts failed to load (it's one
+    this script started)."""
+    end = time.time() + limit
+    while p.poll() is None:
+        if time.time() > end or broken(p._path):
+            p.kill()
+            p.wait()
+            break
+        time.sleep(0.5)
     p._log.close()
     return p.returncode
 
@@ -106,9 +121,10 @@ def main():
     keep = arg("keep", "")
     out = keep or tempfile.mkdtemp(prefix="net_check_")
     os.makedirs(out, exist_ok=True)
-    host_log, client_log, stranger_log = (os.path.join(out, n) for n in ("host.log", "client.log", "stranger.log"))
+    host_log, client_log, stranger_log, host2_log, client2_log = (os.path.join(out, n) for n in (
+        "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
-    host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--port=%d" % port,
+    host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
                           "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
@@ -117,6 +133,13 @@ def main():
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
     finish(stranger, 60)
+    # Meanwhile on the next port: a host that quits mid-match while a client plays on.
+    host2 = launch(godot, ["--host", "--start-when=1", "--port=%d" % (port + 1), "--quit-after=14"], host2_log)
+    time.sleep(2.0)
+    client2 = launch(godot, ["--join=127.0.0.1", "--port=%d" % (port + 1), "--humans=1", "--quit-after=18"],
+                     client2_log)
+    finish(client2, 60)
+    finish(host2, 60)
     finish(client, LIMIT)
     finish(host, LIMIT)
     secs = time.time() - t0
@@ -137,7 +160,7 @@ def main():
 
     # robots
     start = find(H, r"match 1 start.*")
-    mine = [int(m.group(1)) for m in find_all(H, r"athlete (\d+) <- net%s:fake\d" % my_id)]
+    mine = [int(x) for l in H for x in re.findall(r"athlete (\d+) <- net%s:fake\d" % my_id, l)]
     cmine = find(C, r"match 1 start at tick \d+, my athletes \[([\d, ]*)\]")
     cl = [int(x) for x in cmine.group(1).split(",")] if cmine and cmine.group(1).strip() else []
     check("robots", len(mine) == 2 and sorted(mine) == sorted(cl),
@@ -173,7 +196,7 @@ def main():
             worst, where = d, "the ball at host tick %d" % k
         if hp[k][3] != cp[k][3] or hp[k][0] != cp[k][0]:
             score_bad += 1
-    check("mirror", len(common) >= 100 and worst <= TOL and score_bad == 0,
+    check("mirror", len(common) >= 60 and worst <= TOL and score_bad == 0,
           "%d host ticks compared, furthest apart %.3f m (%s), %d with another score or phase"
           % (len(common), worst, where or "-", score_bad))
 
@@ -215,6 +238,22 @@ def main():
     stranger_robot = h_refused and find(H, r"athlete \d+ <- net%s:" % h_refused.group(1))
     check("version", refused is not None and h_refused is not None and not stranger_robot,
           '"%s"' % refused.group(1) if refused else "the other build was not turned away")
+
+    # host quits
+    C2 = lines(client2_log, "C")
+    told = find(C2, r"lost: (.*)")
+    menu = find(C2, r"smoke: .*mode MENU")
+    played = find(C2, r"match 1 start")
+    check("host quit", played is not None and told is not None and "host closed" in told.group(1) and menu is not None,
+          'a host quitting mid-match: the client is back on its menu, told "%s"' % (told.group(1) if told else "-"))
+
+    # errors
+    bad = []
+    for name, path in (("host", host_log), ("client", client_log), ("stranger", stranger_log), ("host2", host2_log),
+                       ("client2", client2_log)):
+        with open(path, encoding="utf-8", errors="replace") as f:
+            bad += ["%s: %s" % (name, l.strip()) for l in f if "SCRIPT ERROR" in l or l.startswith("ERROR")]
+    check("errors", not bad, "no engine or script errors" if not bad else "%d, the first: %s" % (len(bad), bad[0]))
 
     # bandwidth
     hsum = find(H, r"(\d+) snapshots of (\d+) bytes on average, (\d+) bytes in (\d+) packets sent")

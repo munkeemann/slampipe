@@ -15,7 +15,9 @@ extends SceneTree
 ## for the cameras near it). Then the menus (scripts/view/menus.gd): front menu -> practice setup -> practice with the
 ## robot picked, the controls card at the first kickoff and on F1, the pause menu, the join screen's cards, and the
 ## settings: they reach the cameras and devices, are never saved under the headless display, and F11 / Alt+Enter ask
-## for the right window mode (a hook stands in for the DisplayServer). Prints PASS/FAIL lines and ALL PASS.
+## for the right window mode (a hook stands in for the DisplayServer). Online's menus with a gamepad: Host and Join on
+## the front menu, the join screen's keypad and Back, hosting (its join screen's line) and stopping (a real port,
+## nobody joins: tools/net_check.py plays online for real). Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -63,6 +65,7 @@ func _main() -> void:
 	await _check_sandbox()
 	await _check_menus()
 	await _check_join_screen()
+	await _check_online_menus()
 	await _check_settings()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
@@ -1093,6 +1096,50 @@ func _pad(button: JoyButton) -> void:
 		e.pressed = down
 		root.push_input(e)
 	await process_frame
+
+
+## Online's menus with a gamepad's d-pad and A / B: Host and Join side by side on the front menu, the join screen (the
+## address box in focus, the keypad typing into it, Esc back), then Host (the join screen opens on this PC's line, Stop
+## hosting closes it again).
+func _check_online_menus() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	for i in 3:
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_host: String = menus.state().focus
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var f_join: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	var st: Dictionary = menus.state()
+	_report("online: d-pad down x3 is Host ('%s'), right is Join ('%s'), A opens the join screen ('%s', focus '%s')" % [
+			f_host, f_join, st.screen, st.focus], f_host == "host" and f_join == "join" and st.screen == "join"
+			and st.focus == "join_addr")
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_key: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	await _pad(JOY_BUTTON_A)
+	var typed: String = menus._addr.text
+	game.step_tick(DT)   # (a menu press swallows the next tick's presses)
+	_sb_tap(game, KEY_ESCAPE)   # (B on a pad is the same "back", read from a real pad's state: none here)
+	st = menus.state()
+	_report("online: down reaches the keypad ('%s'), A types into the address ('%s'), Esc goes back to '%s'" % [f_key,
+			typed, st.screen], f_key.begins_with("key_") and typed.length() == 2 and typed.is_valid_int()
+			and st.screen == "front" and not game.net.online())
+	Settings.put("net_port", 7797)   # (headless: not saved) clear of a game someone may be hosting on 7777
+	menus.press("host")
+	game.step_tick(DT)
+	st = menus.state()
+	var line := String(st.online.get("line", ""))
+	_report("online: Host opens the join screen hosting ('%s', '%s')" % [st.screen, line], game.mode == GAME.Mode.LOBBY
+			and game.net.is_host() and line.begins_with("HOSTING") and line.contains("Port %d" % game.net.port))
+	menus.press("lobby_back")
+	game.step_tick(DT)
+	st = menus.state()
+	_report("online: Stop hosting goes back to the front menu ('%s'), not hosting" % st.screen,
+			st.screen == "front" and not game.net.online() and game.mode == GAME.Mode.MENU)
+	Settings.put("net_port", Settings.SPEC.net_port.def)
+	await _free_game(game)
 
 
 ## The front menu, practice setup into practice with the robot picked, the pause menu and the controls card.

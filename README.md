@@ -73,7 +73,8 @@ What goes over the network: the host sends each joining PC a snapshot of the mat
 changed: about 360 bytes each, some 25 kB/s with the packets' own headers), and the goals, hits and other events
 reliably; each joining PC sends its people's controls 60 times a second (under 3 kB/s). There's no prediction yet: on
 a joining PC your robot answers your stick after a round trip to the host and back, plus about 70 ms, the jitter
-buffer that keeps the picture smooth.
+buffer that keeps the picture smooth. Only the throw's power bar is counted on your own PC (how long you've held
+throw), so the power you let go at is the power the host throws with.
 
 ## The arena
 
@@ -461,9 +462,9 @@ lines record each setting and every throw's result, and `tools/session_report.py
   lobby across PCs, each joining PC's controls to the host (latest wins; quiet for half a second, away in the pause
   menu, or gone: a bot plays the robot), the host's snapshots and events out, and on a joining PC the jitter buffer
   that draws the host's match a few ticks behind (its own Match, never stepped: written from snapshots, so the
-  views, HUD, sounds and replays work as they do on the host). `snap.gd`: the snapshot codec (the match, ball, robots
-  and intents found by their properties, like the replay tape; only what changed lately, positions to the
-  millimetre). `game.gd` calls into it at a few points; the sim (`scripts/sim/`) doesn't know it exists.
+  views, HUD, sounds and replays work as they do on the host; only its own robots' throw wind-up is counted there).
+  `snap.gd`: the snapshot codec (the match, ball, robots and intents found by their properties, like the replay tape;
+  only what changed lately, positions to the millimetre). `game.gd` calls into it at a few points; the sim (`scripts/sim/`) doesn't know it exists.
 - `scripts/audio.gd`: music and sound effects (the Sound section above); `default_bus_layout.tres` its buses.
 - `scripts/view/`: what you see: arena, robots, ball, HUD; `camera_rig.gd` (broadcast camera), `player_cam.gd` (a
   person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
@@ -489,8 +490,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
-  then the menus, the pause menu, the join screen and the settings (the ticks a goal's replay holds the match are
-  left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  then the menus, the pause menu, the join screen, online's Host / Join menus with a gamepad and the settings (the
+  ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
@@ -512,7 +513,7 @@ Godot_console --headless --path . --script res://tools/replay_check.gd -- --x
 Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
-python tools/net_check.py [--keep=<dir>]                             (online play end to end, about 1.5 min)
+python tools/net_check.py [--keep=<dir>]                             (online play end to end, under a minute)
 Godot_console --headless --path . -- --host --humans=1 --start-when=1 --quit-after=60
 Godot_console --headless --path . -- --join=127.0.0.1 --humans=1 --quit-after=50
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
@@ -527,7 +528,8 @@ with none of them the game opens on the front menu (a smoke run then ends with `
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
 every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
-host stops 6 s after the last PC left), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
+host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
+goal counts), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
 `--leave-after=goal` (a client leaves then, or 12 s after the first goal). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 

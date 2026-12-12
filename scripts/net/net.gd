@@ -58,6 +58,7 @@ var verbose := false             # print what happens (command-line host / join,
 var test := false                # --net-test: the host's bots shoot straight (goals come sooner), the client runs a
 								 # scripted move, both print the robots every POS_EVERY ticks
 const POS_EVERY := 10
+const TICK := 1.0 / 60.0         # the sim's tick (physics_ticks_per_second)
 
 var _peer: ENetMultiplayerPeer
 var _connecting := -1.0          # client: seconds spent connecting (-1: not connecting)
@@ -98,6 +99,10 @@ var _test_move := {}             # client --net-test: {from, to, dir}
 var _leave_at := -1.0
 var _leave_goal := false         # --leave-after=goal: leave LEAVE_GOAL s after the first goal (its replay over)
 const LEAVE_GOAL := 12.0
+var _pending := []               # client: packets that came in with the host's disconnect (see _stash)
+const BYE_GAP := 100             # ms between a goodbye leaving and the connection closing (so it lands first)
+var _held := {}                  # client: athlete id -> ticks this PC has held throw (for its wind-up, see _own_charge)
+var _goal_at := -1.0             # --net-goal-at=SECONDS (a test host): drop the ball into a hole then, until one counts
 const ALONE_QUIT := 6.0          # --net-test host: quit this long after the last online PC left
 var _fakes_sent := false
 var bytes_sent := 0              # (tools) payload bytes and packets this PC sent, and snapshots
@@ -118,6 +123,8 @@ func _ready() -> void:
 			build = {"commit": a.substr(12), "build": ""}
 		elif a == "--net-test":
 			test = true
+		elif a.begins_with("--net-goal-at="):
+			_goal_at = float(a.substr(14))
 		elif a == "--leave-after=goal":
 			_leave_goal = true
 		elif a.begins_with("--leave-after="):
@@ -189,6 +196,7 @@ func join(addr: String, p: int) -> String:
 	if err != OK:
 		return "Couldn't find %s (%s). Check the address." % [a, error_string(err)]
 	_peer = peer
+	peer.peer_disconnected.connect(_stash)
 	role = Role.CLIENT
 	address = a
 	port = p
@@ -207,13 +215,21 @@ func stop(why: String = "The host left the game.") -> void:
 	if _peer == null:
 		role = Role.OFF
 		return
-	if role == Role.HOST:
-		_broadcast(Msg.BYE, {"why": why})
-	elif role == Role.CLIENT and _connecting < 0.0:
-		_send(1, Msg.BYE, {})
-	_peer.poll()   # out before the line goes
+	if _peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+		var said := false
+		if role == Role.HOST and not _peers.is_empty():
+			_broadcast(Msg.BYE, {"why": why})
+			said = true
+		elif role == Role.CLIENT and _connecting < 0.0:
+			_send(1, Msg.BYE, {})
+			said = true
+		if said:
+			# Out now, and a moment before the disconnect follows it (else the other end may get both at once and
+			# ENet drops the goodbye with the connection).
+			(_peer as ENetMultiplayerPeer).host.flush()
+			OS.delay_msec(BYE_GAP)
+		_peer.close()
 	_log("stopped")
-	_peer.close()
 	_peer = null
 	role = Role.OFF
 	my_id = 0
@@ -233,6 +249,8 @@ func _clear_mirror() -> void:
 	_latest = -1
 	_rt = -1
 	_cnt.clear()
+	_held.clear()
+	_pending.clear()
 
 
 func _set_status(s: String, bad: bool) -> void:
@@ -248,6 +266,18 @@ func begin_tick(dt: float) -> void:
 	if _peer == null:
 		return
 	_peer.poll()
+	if _peer == null:
+		return
+	# Packets first: a host's goodbye (why it went) comes just before its disconnect.
+	var got := _pending
+	_pending = []
+	if _peer.get_connection_status() != MultiplayerPeer.CONNECTION_DISCONNECTED:
+		while _peer.get_available_packet_count() > 0:
+			got.append([_peer.get_packet_peer(), _peer.get_packet()])
+	for g in got:
+		if _peer == null:
+			return
+		_on_packet(g[0], g[1])
 	if _peer == null:
 		return
 	if role == Role.CLIENT:
@@ -270,12 +300,10 @@ func begin_tick(dt: float) -> void:
 		if _leave_at > 0.0 and _t >= _leave_at:
 			_leave_at = -1.0
 			_log("leaving (--leave-after)" + summary())
+			if test and game._quit_after > 0.0:
+				game._quit_after = minf(game._quit_after, game._t + 2.0)   # a test run: nothing more to see here
 			game.enter_menu()
 			return
-	while _peer != null and _peer.get_available_packet_count() > 0:
-		var from := _peer.get_packet_peer()
-		var pkt := _peer.get_packet()
-		_on_packet(from, pkt)
 	if role == Role.HOST:
 		_host_status()
 		var now := Time.get_ticks_msec()
@@ -284,6 +312,12 @@ func begin_tick(dt: float) -> void:
 			if kick >= 0 and now >= kick and _peer != null:
 				_peers[id].kick = -1
 				_peer.disconnect_peer(id)
+
+
+## Client: the host's connection went. ENet drops what's still queued when it closes, so keep it for begin_tick.
+func _stash(_id: int) -> void:
+	while _peer != null and _peer.get_available_packet_count() > 0:
+		_pending.append([_peer.get_packet_peer(), _peer.get_packet()])
 
 
 func _fail(why: String) -> void:
@@ -615,6 +649,8 @@ func host_intents(dt: float) -> void:
 	if role != Role.HOST:
 		return
 	var m: Match = game.m
+	if test and _goal_at > 0.0 and m.time >= _goal_at and m.phase == Match.Phase.PLAY:
+		_test_goal(m)
 	var now := Time.get_ticks_msec()
 	for id in _remote:
 		var r: Dictionary = _remote[id]
@@ -800,6 +836,28 @@ func _on_snap(pkt: PackedByteArray) -> void:
 ## Client, each tick of a match: draws the next host tick into the mirror (game.m) and returns the events that came
 ## with it (and any that came late). advanced says whether a new tick was drawn (false: waiting for the host).
 func client_advance() -> Array[Dictionary]:
+	var out := _advance()
+	_own_charge()
+	return out
+
+
+## A client's own robots' wind-up as the host will have it when this PC's release gets there: the ticks this PC has
+## held throw (the host counts exactly those), not the host's charge from a round trip ago. The power bar, and the
+## --humans bots deciding when to let go, then match the throw the host makes.
+func _own_charge() -> void:
+	if role != Role.CLIENT or game.m == null:
+		return
+	for id in _held:
+		var h: int = _held[id]
+		var a: Athlete = game.m.athletes[id]
+		if h <= 1 or not a.has_ball or a.state != Athlete.State.RUN or not game.m.aiming(a):
+			continue
+		var c := (h - 1) * TICK   # the host's charge starts at 0 on the press's tick
+		if c < a.fake_time() - 0.0001:
+			a.charge = c
+
+
+func _advance() -> Array[Dictionary]:
 	advanced = false
 	var out: Array[Dictionary] = []
 	for e in _late:
@@ -903,6 +961,11 @@ func send_intents(away: bool) -> void:
 				c[3] = (c[3] + 1) & 255
 		_cnt[id] = c
 		var flags := (1 if it.sprint else 0) | (2 if it.shoot else 0) | (4 if away else 0)
+		var a: Athlete = game.m.athletes[id]
+		if it.shoot and not away and (int(_held.get(id, 0)) > 0 or a.has_ball):
+			_held[id] = int(_held.get(id, 0)) + 1   # (pressed without the ball it starts no wind-up)
+		else:
+			_held[id] = 0
 		b.put_u8(id)
 		b.put_u8(flags)
 		b.put_data(c)
@@ -941,6 +1004,27 @@ func _test_input(id: int, it: Intent) -> void:
 		it.tackle = false
 		it.ability = false
 		it.pass_ball = false
+
+
+## --net-goal-at: the ball dropped into orange's target hole from just above it, as a shot by orange's first robot
+## (like tools/replay_check.gd's practice drop), so a test run has a goal at a known time. Again 4 s later if a robot
+## got in the way.
+func _test_goal(m: Match) -> void:
+	if m.score[0] + m.score[1] > 0:
+		_goal_at = -1.0
+		return
+	_goal_at = m.time + 4.0
+	var h: Athlete = m.ball.holder
+	if h != null:
+		h.has_ball = false
+		m.ball.holder = null
+	var hole := Arena.hole_center(Match.attack_side(0))
+	m.ball.pos = hole + Vector3(0.2, 2.5, 0.0)
+	m.ball.prev_pos = m.ball.pos
+	m.ball.vel = Vector3(0, -6.0, 0)
+	m.ball.kind = "shot"
+	m.ball.thrower = m.athletes[0]
+	_log("test: ball dropped into orange's target hole at host tick %d" % (_tick + 1))
 
 
 func _log_pos(m: Match, k: int) -> void:
