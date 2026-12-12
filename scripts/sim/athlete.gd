@@ -77,6 +77,12 @@ const TRUCK_SLOW := 0.9        # speed kept through each defender he runs into
 const HAND_SIDE := 0.45        # x size: how far to the side of the body the carried ball sits
 const HAND_FWD := 0.3         # x size: and how far in front
 const HAND_UP := 1.15          # x size: at hand height (a throw leaves from here, centred: throw_point())
+## How each robot carries the ball, and where that puts it: (side, forward, up), x size, from its feet. "tuck": a
+## running back, the ball high and tight against the ribs (both hands over it in a TRUCK: "cover"); "cradle": the same
+## carry, looser, further from the body; "palm": out to the side at the hip, the hand on top, a basketball palmed.
+## Drawn by RobotView._grip_arms. The steal and strip rules don't read the spot, only its side (Match.ball_exposed).
+const CARRY := {"tuck": Vector3(0.36, 0.2, 1.2), "cover": Vector3(0.1, 0.45, 1.12), "cradle": Vector3(0.5, 0.3, 1.06),
+		"palm": Vector3(0.58, 0.42, 0.9)}
 const SWAP_TIME := 0.2         # a cross-over: the ball moves across in front of the body
 const WIND_TIME := 0.12        # winding up a throw brings the ball to the throwing position in this long
 const DOWN_TIME := 0.9         # in bits after a big hit
@@ -106,13 +112,13 @@ const JET_FORWARD := 4.0
 ## defence / offence: the melee button's move without / with the ball (see the top).
 const ROLES := {
 	"crusher": {"size": 1.2, "speed": 0.82, "sprint": 1.0, "accel": 0.5, "brake": 0.42, "grip": 0.45, "turn": 8.0,
-			"power": 1.6, "jump": 0.9, "stamina": 1.0, "anchor": true, "tuck": 0.15,
+			"power": 1.6, "jump": 0.9, "stamina": 1.0, "anchor": true, "tuck": 0.15, "carry": "tuck",
 			"arm": 18.0, "aoe": true, "ability": "slam", "cooldown": 12.0, "defence": "tackle", "offence": "truck"},
 	"dasher": {"size": 1.0, "speed": 1.0, "sprint": 1.0, "accel": 0.8, "brake": 0.75, "grip": 0.75, "turn": 12.0,
 			"power": 1.0, "jump": 1.15, "stamina": 1.0,
-			"arm": 23.0, "aoe": false, "tuck": 0.45, "ability": "jet", "cooldown": 3.0, "defence": "shoulder", "offence": "dash"},
+			"arm": 23.0, "aoe": false, "tuck": 0.45, "carry": "cradle", "ability": "jet", "cooldown": 3.0, "defence": "shoulder", "offence": "dash"},
 	"hopper": {"size": 0.85, "speed": 1.12, "sprint": 1.1, "accel": 1.15, "brake": 1.25, "grip": 1.2, "turn": 16.0,
-			"power": 0.65, "jump": 1.0, "stamina": 1.7, "release": 0.55, "pass": 1.3, "tuck": 0.0,
+			"power": 0.65, "jump": 1.0, "stamina": 1.7, "release": 0.55, "pass": 1.3, "tuck": 0.0, "carry": "palm",
 			"arm": 20.0, "aoe": false, "ability": "boost", "cooldown": 7.0, "defence": "swipe", "offence": "spin"},
 }
 
@@ -133,6 +139,7 @@ var stamina_mult := 1.0            # how long a full tank of sprint lasts, x STA
 var arm := 23.0                    # fastest throw, m/s: how far you can throw (the medium's arm)
 var aoe_tackle := false            # tackles hit everyone round you at once (the heavy's shoulders)
 var anchor := false                # owns the paint (the heavy): see Match.anchored
+var carry := "cradle"              # how it carries the ball (CARRY)
 var tuck := 0.0                    # how well it keeps the ball from a smaller robot's swipe (see Match.TUCKED)
 var power_time := POWER_TIME       # a person's throw reaches full power in this long (the light's quick release)
 var pass_pace := 1.0               # passes fly this much faster (the light's quick passes: flatter, sooner there)
@@ -201,6 +208,7 @@ func set_role(r: String) -> void:
 	anchor = d.get("anchor", false)
 	power_time = d.get("release", POWER_TIME)
 	tuck = d.get("tuck", 0.0)
+	carry = d.get("carry", "cradle")
 	pass_pace = d.get("pass", 1.0)
 	defence = d.defence
 	offence = d.offence
@@ -269,10 +277,16 @@ func hand() -> Vector3:
 		var f := 1.0 - swap_t / SWAP_TIME
 		s = lerpf(-ball_side, ball_side, f * f * (3.0 - 2.0 * f))
 		k = sin(PI * f)
-	var off := up * ((HAND_UP - 0.12 * k) * size) + _fwd() * ((HAND_FWD + 0.25 * k) * size) + right() * (HAND_SIDE * s * size)
+	var c: Vector3 = CARRY[carry_now()]
+	var off := up * ((c.z - 0.12 * k) * size) + _fwd() * ((c.y + 0.25 * k) * size) + right() * (c.x * s * size)
 	if state == State.SPIN:
 		off = off.rotated(up.normalized(), spin_angle())   # the ball goes round with the body
 	return pos + off
+
+
+## How it carries the ball right now (CARRY): a tucking robot covers it with both hands in a truck.
+func carry_now() -> String:
+	return "cover" if carry == "tuck" and state == State.TRUCK else carry
 
 
 ## How far round a spin the body is (radians about its up, + counter-clockwise seen from above); 0 when not spinning.

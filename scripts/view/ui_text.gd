@@ -8,7 +8,7 @@ extends RefCounted
 ## ball and with it (the practice cards show "<melee> With the ball: <melee_ball>").
 const ROBOTS := {
 	"crusher": {
-		"name": "SENTRY", "weight": "Heavy",
+		"name": "SENTINEL", "weight": "Heavy",
 		"line": "The centre: owns the paint round both holes.",
 		"good": ["Unmovable near a hole", "Swats dunks, hits hardest", "Slow to start and stop"],
 		"ability": "SLAM", "ability_text": "Ground pound: blows apart robots close by.",

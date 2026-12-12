@@ -13,7 +13,7 @@ import sys
 from collections import defaultdict
 
 ORDER = ["crusher", "dasher", "hopper", "mixed"]
-SHORT = {"crusher": "Sentry", "dasher": "Vector", "hopper": "Relay", "mixed": "Mixed"}
+SHORT = {"crusher": "Sentinel", "dasher": "Vector", "hopper": "Relay", "mixed": "Mixed"}
 BUCKETS = [(0, 6), (6, 12), (12, 18), (18, 99)]
 
 
