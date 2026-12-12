@@ -94,6 +94,7 @@ const HOOKS := {
 	"shockwave": ["shockwave"],
 	"bump": ["bump", "hold"], "strip": ["bump", "strip", "stuff"], "steal": ["steal", "stuff"], "clash": ["bump"],
 	"spin": ["spin"], "dash": ["dash"], "truck": ["truck"],
+	"lead_block": ["bump"], "pick_burst": ["boost"],   # the contact rules (a pancake is a "hit", a sack its hit's)
 	"ability": ["boost", "jet", "slam"],
 	"jump": ["jump"], "fake": ["fake"], "call": ["call"],
 	"play_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # a set play called (1-4 / the d-pad)
@@ -543,7 +544,7 @@ func event(e: Dictionary) -> void:
 				match String(e.get("move", "")):
 					"swipe":
 						play_at("swipe", who.pos, 0.0, randf_range(0.95, 1.1))
-					"shoulder":
+					"shoulder", "block":
 						play_at("lunge", who.pos, -2.0, randf_range(0.97, 1.05) * _pitch(who))
 					_:
 						play_at("lunge", who.pos, 0.0, randf_range(0.97, 1.03) * _pitch(who))
@@ -577,6 +578,13 @@ func event(e: Dictionary) -> void:
 				play_at("hold", on2.pos, -1.0, randf_range(0.97, 1.03) * _pitch(on2))   # a shoulder on a carrier who kept it
 		"clash":
 			play_at("bump", m.athletes[int(e.a)].pos, -5.0, 0.9)
+		"lead_block":
+			# a lead block takes hold: the two robots meet, lower and duller than a hit
+			var on3: Athlete = m.athletes[int(e.on)]
+			play_at("bump", on3.pos, -2.0, randf_range(0.82, 0.9) * _pitch(on3))
+		"pick_burst":
+			if who != null:
+				play_at("boost", who.pos, -3.0, 1.08)   # the interceptor's burst
 		"shockwave":
 			play_at("shockwave", e.get("pos", who.pos if who != null else Vector3.ZERO))
 		"spin", "dash", "truck":

@@ -2,7 +2,7 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -25,6 +25,10 @@ extends SceneTree
 ## carry: --who alone running across the camera with the ball, close and side on from the ball's side, --after s in.
 ## blowup: --who alone, blown apart by a hard hit; --after s later (in bits up to Athlete.DOWN_TIME, flying back
 ## together for GETUP_TIME after that, then whole again).
+## block: a lead block (Match.lead_blocks) on a drive: orange's light carries up the court behind orange's heavy, who
+## blocks the teal defender coming at it (--who if it's teal's, else the medium), --after s after it takes hold (the
+## pair tied up; teal's light gets a PANCAKE instead: flattened). sack: teal's medium winding up a throw, orange's
+## medium's shoulder from behind it: --after s after the SACK, the ball popping loose out of the wind-up.
 ## replay: the replay after a goal (scripts/view/replay.gd), from its own camera: the bots play, every tick goes on
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
@@ -32,7 +36,7 @@ extends SceneTree
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup"]
+		"blowup", "block", "sack"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -241,6 +245,64 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					"note": "%s %.2f s after the hit: %s, skin %s, %d of %d parts showing" % [me.role, _after_s,
 					Athlete.State.keys()[me.state], "showing" if v._skin != null and v._skin.is_visible_in_tree()
 					else "hidden", shown, v.piece_count()]}
+		"block":
+			var car := m.athletes[2]
+			var bk := m.athletes[0]
+			var df := m.athletes[who if who >= 3 else 4]
+			car.spawn(-1.2, -17.0, Vector3(0, 0, 1))
+			m.give_ball(car)
+			bk.spawn(0.6, -12.5, Vector3(0, 0, 1))
+			df.spawn(0.9, -2.0, Vector3(0, 0, -1))
+			var box := {"at": -1, "pressed": false, "pancake": false}
+			_stage(m, views, ballv, pc, bk.id, 240, func(i):
+				car.intent.move = Vector3(0, 0, 1)
+				car.intent.sprint = false   # (the light would run past its blocker)
+				bk.intent.move = Vector3(0, 0, 1)
+				bk.intent.sprint = true
+				df.intent.move = Vector3(car.pos.x - df.pos.x, 0, car.pos.z - df.pos.z).normalized()
+				df.intent.sprint = true
+				var gap := Vector2(df.pos.x - bk.pos.x, df.pos.z - bk.pos.z).length() - bk.radius() - df.radius()
+				bk.intent.tackle = not box.pressed and gap < 2.2
+				if bk.intent.tackle:
+					box.pressed = true,
+				func(i, evs):
+					for e in evs:
+						if e.type in ["lead_block", "pancake"] and box.at < 0:
+							box.at = i
+							box.pancake = e.type == "pancake"
+					return box.at >= 0 and i >= box.at + maxi(1, int(_after_s / DT)))
+			var mid := (bk.pos + df.pos) * 0.5
+			out = {"focus": mid, "cam_pos": mid + Vector3(6.2, 1.9, 1.2), "cam_look": mid + Vector3(0, 0.9, -0.6),
+					"note": "%s on the %s %s, %.2f s in (lock %.2f s left, %s)" % [bk.role, df.role,
+					("PANCAKE" if box.pancake else "BLOCK") if box.at >= 0 else "NEVER TOUCHED", _after_s, df.lock_t,
+					Athlete.State.keys()[df.state]]}
+		"sack":
+			var c := m.athletes[4]
+			var t := m.athletes[1]
+			c.spawn(0.0, 6.0, Vector3(0, 0, -1))
+			m.give_ball(c)
+			_stage(m, views, ballv, pc, 4, 14, func(_i): c.intent.shoot = true, none)
+			var bp := m.held_ball(c)
+			var off := Vector3(bp.x - c.pos.x, 0, bp.z - c.pos.z).normalized()
+			t.spawn(c.pos.x - off.x * 2.3, c.pos.z - off.z * 2.3, off)
+			var dir := Vector3(bp.x - t.pos.x, 0, bp.z - t.pos.z).normalized()
+			t.vel = dir * Athlete.SPRINT_SPEED
+			t.facing = dir
+			var box := {"at": -1}
+			_stage(m, views, ballv, pc, 4, 90, func(i):
+				c.intent.shoot = c.has_ball
+				t.intent.move = dir
+				t.intent.tackle = i == 0,
+				func(i, evs):
+					for e in evs:
+						if e.type == "sack" and box.at < 0:
+							box.at = i
+					return box.at >= 0 and i >= box.at + maxi(1, int(_after_s / DT)))
+			var mid := (c.pos + t.pos) * 0.5
+			out = {"focus": mid, "cam_pos": mid + Vector3(-5.6, 2.0, -2.4), "cam_look": mid + Vector3(0.3, 1.2, 0.4),
+					"note": "sack %s, %.2f s after: ball %.1f m up, the carrier %s (stagger %.2f s)" % [
+					"happened" if box.at >= 0 else "DID NOT HAPPEN", _after_s, m.ball.pos.y,
+					Athlete.State.keys()[c.state], c.stagger]}
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
 

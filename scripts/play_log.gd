@@ -14,6 +14,8 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
+##            rules (the contact rules, Match.rules(): sacks, sack_stagger, lead_blocks, block_lock, pancake_ratio,
+##            pick_burst, burst_time, burst_speed),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -35,6 +37,15 @@ extends Node
 ##              carrier whose body it hit; -1: it ran out at nothing)}.
 ##              spin {who, dir (where the run swings to), side (the hand the ball went to)}, dash {who, dir}, truck
 ##              {who, dir}: a press with the ball.
+##            The contact rules (Match.sacks, lead_blocks, pick_burst; each on to start, on the Developer page):
+##              "sack" {by, on, move (tackle / shoulder / swipe / slam), hard, by_role, on_role, at}: a hit on a
+##              carrier winding up a throw knocked the ball loose (after its own "hit" / "strip", which carry sack:
+##              true; a swipe's is a "strip" with move swipe). tackle with move block: the melee pressed off the ball
+##              while a teammate carries it, a lead block; "lead_block" {by, on, lock (s), speed, by_role, on_role,
+##              at}: it tied a defender up; "lead_block_end" {by, on, why (time / down / ball / turnover / apart /
+##              play / lost)}: they let go; "pancake" {by, on, impact, speed, by_role, on_role}: a much bigger blocker
+##              flattened him instead (after a hard "hit" with pancake: true). "pick_burst" {who, secs, x}: an
+##              interception's burst of speed.
 ##              hand {who, side (left / right), why (run: the court side it was running toward, for a second;
 ##              spin)}: the ball changed hands
 ##            Set plays a person called (1-4 / the d-pad; scripts/sim/bot.gd "people's calls"): "play_call" {who, call
@@ -48,7 +59,7 @@ extends Node
 ##            its job. A pass that was a called play's carries play: true.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
-##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
+##            / dash / truck / block: a lead block's lunge), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
 ##            the button, moving, not winded), w (winded)}, ball {p, v (speed), h (holder id, -1 loose), k (kind)}
 ##   in       an input edge of a robot with a camera, stamped with the tick it acts in (that tick's events have the
 ##            same t): k = throw (down: true on the press, false on the release), tackle, ability, jump, sprint (on;
@@ -169,7 +180,7 @@ func match_start(g: Node) -> void:
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
-			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
+			"rules": m.rules(), "music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()
 

@@ -33,7 +33,7 @@ const SPEC := {
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
 	# The Developer page (Menus.DEV_ROWS): try-outs to play with, each person's own (online too: they go with their
-	# intents). Off and the defaults are the game as it plays without them.
+	# intents). Off and the defaults are the game as it plays without them. Then the contact rules (below).
 	"dir_pass": {"section": "developer", "def": false,
 			"help": "Throw with the crosshair off the hoop: the pass goes the way the left stick points as you let go."},
 	"hoop_wedge": {"section": "developer", "def": Match.HOOP_WEDGE, "lo": 10.0, "hi": 45.0, "step": 1.0, "fmt": "±%d°",
@@ -44,6 +44,25 @@ const SPEC := {
 			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
 	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
 			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
+	# The contact rules (Match.RULES, same names): rules of the match, not one person's ("rule": the page's right-hand
+	# column). A match takes them as it starts (Game.contact_rules); online the host's, for everyone.
+	"sacks": {"section": "developer", "def": true, "rule": true,
+			"help": "Hit a robot winding up a throw and it's a SACK: the ball pops loose and it stays down longer."},
+	"sack_stagger": {"section": "developer", "def": Match.SACK_STAGGER, "lo": 1.0, "hi": 3.0, "step": 0.1, "fmt": "%.1fx",
+			"rule": true, "help": "How much longer a sacked robot stays down or staggered than after the same hit."},
+	"lead_blocks": {"section": "developer", "def": true, "rule": true,
+			"help": "Your team has the ball, you don't: melee is a BLOCK that ties a defender up. Much bigger and fast: PANCAKE."},
+	"block_lock": {"section": "developer", "def": Match.BLOCK_LOCK, "lo": 0.5, "hi": 2.0, "step": 0.1, "fmt": "%.1f s",
+			"rule": true, "help": "How long a block ties a defender up (a smaller blocker holds for less)."},
+	"pancake_ratio": {"section": "developer", "def": Match.PANCAKE_RATIO, "lo": 1.2, "hi": 3.0, "step": 0.1,
+			"fmt": "%.1fx", "rule": true,
+			"help": "A blocker this many times the defender's weight, coming in fast, flattens him. 2.0: the Sentinel on the Relay."},
+	"pick_burst": {"section": "developer", "def": true, "rule": true,
+			"help": "Pick off a pass and get a burst of speed to run it back."},
+	"burst_time": {"section": "developer", "def": Match.BURST_TIME, "lo": 0.5, "hi": 2.0, "step": 0.1, "fmt": "%.1f s",
+			"rule": true, "help": "How long a pick-six burst lasts."},
+	"burst_speed": {"section": "developer", "def": Match.BURST_SPEED, "lo": 1.1, "hi": 1.6, "step": 0.05, "fmt": "%.2fx",
+			"rule": true, "help": "A pick-six burst's top speed, x the robot's own."},
 }
 
 static var values := {}

@@ -41,13 +41,24 @@ const SETTING_COLUMNS := [
 # focus walks them; a new heading starts where the group changes. Each key lives in Settings.SPEC's "developer"
 # section with its default, range, step, how it reads (fmt) and a line of help (shown under the rows for the row in
 # focus). A new row: its SPEC entry and a line here.
+## Rows whose SPEC entry says "rule" (the contact rules: the match's, online the host's) go in the right-hand column;
+## the focus walks the left column, then the right.
 const DEV_ROWS := [
 	["PASSING", "dir_pass", "Directional passing"],
 	["PASSING", "hoop_wedge", "Hoop wedge (stays a shot)"],
 	["PASSING", "pass_cone", "Teammate cone"],
 	["TACKLES", "dir_tackle", "Directional tackles"],
 	["TACKLES", "contact_arc", "Contact arc"],
+	["SACKS", "sacks", "Sacks"],
+	["SACKS", "sack_stagger", "Sack stagger"],
+	["LEAD BLOCKS", "lead_blocks", "Lead blocks"],
+	["LEAD BLOCKS", "block_lock", "Block lock time"],
+	["LEAD BLOCKS", "pancake_ratio", "Pancake size ratio"],
+	["PICK-SIX", "pick_burst", "Pick-six burst"],
+	["PICK-SIX", "burst_time", "Burst time"],
+	["PICK-SIX", "burst_speed", "Burst speed"],
 ]
+const DEV_W := 600              # a Developer row's width (two columns of them)
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
 const LOGO_H := 200.0                         # its height there, in canvas units: the seven rows still fit at 16:9
@@ -811,15 +822,23 @@ func _build_developer() -> void:
 	var v := _screen("developer", 0.7)
 	var inner := UiTheme.vbox(6)
 	inner.add_child(_title("DEVELOPER"))
-	var note := _title("Try-outs. Off and the defaults are the game as it plays now. Each person's own, online too.",
-			"Small")
-	inner.add_child(note)
-	var col := UiTheme.vbox(6)
-	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	inner.add_child(col)
+	var cols := UiTheme.hbox(36)
+	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_child(cols)
+	var two: Array[VBoxContainer] = []
+	for caption in ["TRY-OUTS: each person's own, online too", "RULES: the match's (online, the host's for everyone)"]:
+		var col := UiTheme.vbox(6)
+		col.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		var cap := UiTheme.label(caption, "Small")
+		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(cap)
+		cols.add_child(col)
+		two.append(col)
 	var group := ""
 	var order: Array[Control] = []
 	for row in DEV_ROWS:
+		var key := String(row[1])
+		var col: VBoxContainer = two[1 if Settings.SPEC[key].get("rule", false) else 0]
 		if String(row[0]) != group:
 			group = row[0]
 			var head := MarginContainer.new()
@@ -827,8 +846,7 @@ func _build_developer() -> void:
 			head.add_theme_constant_override("margin_top", 4)
 			head.add_child(UiTheme.label(group, "Head"))
 			col.add_child(head)
-		var key := String(row[1])
-		var o := UiOption.new(row[2], key, 720)
+		var o := UiOption.new(row[2], key, DEV_W)
 		o.custom_minimum_size.y = 44
 		o.set_meta("id", "set_" + key)
 		o.stepped.connect(_setting_step.bind(key))
@@ -836,7 +854,7 @@ func _build_developer() -> void:
 		col.add_child(o)
 		_setting_rows[key] = o
 		order.append(o)
-	_dev_about = _para("", 760)
+	_dev_about = _para("", 1000)
 	_dev_about.theme_type_variation = "Small"
 	_dev_about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_dev_about.custom_minimum_size.y = 52   # two lines, so the page doesn't jump as the focus moves
@@ -868,7 +886,7 @@ func _dev_focus(key: String) -> void:
 	if _dev_about == null:
 		return
 	_dev_about.text = Settings.about(key) if key != "" \
-			else "Reset to defaults puts just these back. Saved as you change them, like the other settings."
+			else "Off and the defaults are the game as it plays now. Reset to defaults puts just these back. Saved as you change them, like the other settings."
 
 
 func _setting_step(dir: int, key: String) -> void:

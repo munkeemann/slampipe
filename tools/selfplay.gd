@@ -8,6 +8,9 @@ extends SceneTree
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
 ##   [--shot-power=120 --pass-speed=130]  the match's shot power and pass speed in % (the Settings; default
 ##   Match.SHOT_POWER / PASS_SPEED_X; 100 is the robots' own arms)
+##   [--sacks=0|1 --blocks=0|1 --burst=0|1] or [--contact=off|on]  the contact rules (Match: sacks, lead blocks, pick-six
+##   bursts; default on, as the Developer page starts); prints a "contact" block: points, turnovers and seconds per
+##   possession, and how often each rule came up, per game.
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
 ## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
@@ -26,6 +29,11 @@ func _init() -> void:
 	var skill := float(opts.skill)
 	var shot_power := float(opts.get("shot-power", Match.SHOT_POWER * 100.0)) / 100.0
 	var pass_speed := float(opts.get("pass-speed", Match.PASS_SPEED_X * 100.0)) / 100.0
+	var all_on := String(opts.get("contact", "on")) != "off"
+	var rules := {"sacks": opts.get("sacks", "1" if all_on else "0") != "0",
+			"lead_blocks": opts.get("blocks", "1" if all_on else "0") != "0",
+			"pick_burst": opts.get("burst", "1" if all_on else "0") != "0"}
+	var flow := {"turnovers": 0.0, "possessions": 0.0, "play_s": 0.0}
 	var skill2 := float(opts.get("skill2", opts.skill))
 	var teams = _team_roles(opts)
 	if teams == null:
@@ -48,6 +56,7 @@ func _init() -> void:
 		var m := Match.new(seed_value) if teams.is_empty() else Match.new(seed_value, teams)
 		m.shot_power = shot_power
 		m.pass_speed = pass_speed
+		m.set_rules(rules)
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))
@@ -78,6 +87,8 @@ func _init() -> void:
 				trace.append(row)
 		for k in m.stats:
 			total[k] = total.get(k, 0.0) + m.stats[k]
+		for k in flow:
+			flow[k] += tally.get(k)
 		total["possession_0"] = total.get("possession_0", 0.0) + m.possession[0]
 		total["possession_1"] = total.get("possession_1", 0.0) + m.possession[1]
 		points[0] += m.score[0]
@@ -151,6 +162,12 @@ func _init() -> void:
 			print("  %-16s %s" % ["%s x%d" % [k, int(n)], " ".join(cols.map(func(c): return "%12.2f" % (sum.get(c, 0.0) / sum.robots)))])
 	_print_positions(by_pos, games)
 	_print_plays(plays, games, not teams.is_empty())
+	print("--- contact (sacks %s, lead blocks %s, pick-six burst %s; per game)" % ["on" if rules.sacks else "off",
+			"on" if rules.lead_blocks else "off", "on" if rules.pick_burst else "off"])
+	print("  points %.2f  turnovers %.2f  s/possession %.2f  sacks %.2f  lead_blocks %.2f  pancakes %.2f  pick_bursts %.2f"
+			% [(points[0] + points[1]) / float(games), flow.turnovers / games, flow.play_s / maxf(flow.possessions, 1.0),
+			total.get("sacks", 0.0) / games, total.get("lead_blocks", 0.0) / games, total.get("pancakes", 0.0) / games,
+			total.get("pick_bursts", 0.0) / games])
 	quit()
 
 
@@ -268,6 +285,9 @@ class Tally:
 	var pending_pass := -1        # who threw the ball now in the air as a pass
 	var last_release := {}        # the last throw: {"kind": "shot"|"pass", "who", "i" (index in its shots)}
 	var first_goal := -1
+	var turnovers := 0.0          # the other team got the ball in play (a pass picked off, a steal, a strip, a loose ball)
+	var possessions := 0.0        # stretches of one team holding it (passes and loose balls inside one included)
+	var play_s := 0.0             # s in play
 
 	func _init(match_ref: Match) -> void:
 		m = match_ref
@@ -282,10 +302,15 @@ class Tally:
 	func tick(dt: float) -> void:
 		if m.phase != Match.Phase.PLAY:
 			poss_team = -1
+		if m.phase == Match.Phase.PLAY:
+			play_s += dt
 		if m.phase == Match.Phase.PLAY and m.ball.holder != null:
 			_add(m.ball.holder.id, "ball_s", dt)
 			var ht := m.ball.holder.team
 			if ht != poss_team:
+				possessions += 1.0
+				if poss_team >= 0:
+					turnovers += 1.0
 				poss_team = ht
 				poss_since = m.time
 			var settled := m.time - poss_since >= SETTLED

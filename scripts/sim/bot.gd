@@ -50,6 +50,11 @@ const PLAY_GAP := 2.0         # s: after a play ends, the next one waits this lo
 const SCORE_WINDOW := 5.0     # s: a goal this soon after a play did its job (the ball kept) is credited to it
 const PICK_TIME := 1.8        # s: a screener who hasn't knocked his man over by now rolls anyway
 const ROLL_R := 6.0           # m from the hole: where the screener rolls to
+const BLOCK_LOOK := 7.0       # m from our carrier: a defender in his way this close gets a lead block (Match.lead_blocks)
+const BLOCK_GO := 4.5         # m: the nearest of us goes to block him if it's this near (the guard a bit further)
+const BLOCK_DRIVE := 4.0      # m/s: only for a carrier going forward at least this fast (a drive or a return)
+const BLOCK_GAP := 3.0        # s: after one of us throws a lead block, the next of us waits this long (not all the time)
+const BLOCK_SIZE := 0.8       # a bot blocks only a defender up to 1/this its power (the light only the light)
 const BOMB_DONE_D := 36.0     # m from their hole: a bomb caught nearer than this is a completed go route
 const BOMB_TIME := 2.5        # s: a go route not thrown to by now is off
 const KICK_END := 7.5         # m from the hole: a drive that gets this far with no help is the driver's own (pull-up)
@@ -122,6 +127,9 @@ func update(dt: float) -> void:
 		tip_plan = -1
 		return
 	if me.is_down() or me.state == Athlete.State.DUNK:
+		return
+	if me.lock_t > 0.0:
+		_locked()   # tied up in a lead block (Match.lead_blocks): push
 		return
 	think_t -= dt
 	var think := think_t <= 0.0
@@ -261,6 +269,8 @@ func _is_light() -> bool:
 func _try_tackle(target: Athlete, think: bool) -> bool:
 	if me.tackle_cd > 0.0 or not target.can_be_hit():
 		return false
+	if m.lead_blocks and m.blocking(me):
+		return _try_block(target, think)   # our ball: the melee button is a lead block
 	if me.defence == "swipe":
 		return _try_swipe(target, think)
 	if me.defence == "shoulder" and target.has_ball:
@@ -288,11 +298,98 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 	# carrier right on top of them, whom a bump still slows.
 	if not hard:
 		var worth := target.has_ball and d < 1.6 and rng.randf() < 0.4
+		if not worth and m.sackable(target):
+			worth = true   # winding up a throw: even a bump is a sack (Match.sacks)
 		if not worth:
 			return false
 	me.intent.move = dir
 	me.intent.tackle = true
 	return true
+
+
+## A lead block (Match.lead_blocks, our ball, not mine): lunge into him when the block's short lunge reaches (not a
+## carrier, not one tied up already, not one much bigger than me (it'd hardly hold him); one of us blocking at a time,
+## BLOCK_GAP s apart).
+func _try_block(target: Athlete, think: bool) -> bool:
+	if not think or target.has_ball or target.lock_t > 0.0 or target.state == Athlete.State.DUNK \
+			or me.power < target.power * BLOCK_SIZE:
+		return false
+	var bk := book(m)
+	var last: Array = bk.get("blocked", [-INF, -INF])
+	if m.time - float(last[me.team]) < BLOCK_GAP:
+		return false
+	for t in _mates():
+		if t.lock_t > 0.0 or t.state == Athlete.State.BLOCK:
+			return false
+	var lead := _flat(target.center() + target.vel * 0.15 - me.center())
+	var d := lead.length()
+	if d < 0.01:
+		return false
+	var dir := lead / d
+	var reach := me.radius() + target.radius() + Match.BLOCK_REACH + me.block_speed(dir) * Athlete.BLOCK_TIME * 0.6
+	if not me.grounded or d > reach:
+		return false
+	me.intent.move = dir
+	me.intent.tackle = true
+	last[me.team] = m.time
+	bk["blocked"] = last
+	return true
+
+
+## Lead blocking (Match.lead_blocks) on a drive or a return (the carrier going forward, BLOCK_DRIVE): the defender in
+## his way (ahead of him, or closing on him fast, within BLOCK_LOOK) gets tied up by whichever of us is nearest the
+## spot between them, if that's me and it isn't far (BLOCK_GO; the guard's further). Not near their rim (the paint's
+## the plays' and the post's), not for a carrier who's going up. Returns whether I'm on it.
+func _lead_block(side: int, carrier: Athlete, _think: bool) -> bool:
+	if _hole_d(carrier.pos, side) < PAINT_R + 4.0 or carrier.charge >= 0.0 or not carrier.grounded:
+		return false
+	var run := _flat(carrier.vel)
+	if run.z * side < BLOCK_DRIVE:
+		return false
+	var ahead := run / run.length()
+	var best: Athlete = null
+	var best_d := INF
+	for o in _opponents():
+		if o.lock_t > 0.0 or not o.can_be_hit() or not o.grounded or me.power < o.power * BLOCK_SIZE:
+			continue
+		var rel := _flat(o.pos - carrier.pos)
+		var d := rel.length()
+		if d > BLOCK_LOOK or d < 0.5:
+			continue
+		var in_way := rel.dot(ahead) / d > 0.5
+		var closing := d < 5.0 and -_flat(o.vel).dot(rel / d) > 4.0
+		if (in_way or closing) and d < best_d:
+			best_d = d
+			best = o
+	if best == null:
+		return false
+	var spot := best.pos + _flat(carrier.pos - best.pos).normalized() * (best.radius() + me.radius())
+	var mine := _flat(spot - me.pos).length()
+	if mine > BLOCK_GO * (1.4 if position == "guard" else 1.0):
+		return false
+	for t in _mates():
+		if t != carrier and t.lock_t <= 0.0 and _flat(spot - t.pos).length() < mine - 0.3:
+			return false   # a mate's nearer: his job
+	doing = "block"
+	if _try_block(best, _think and rng.randf() < 0.25 + 0.5 * skill):
+		return true
+	_go(spot + _flat(best.vel) * 0.3, true, 0.0)
+	return true
+
+
+## Tied up in a lead block: the blocker drives his man away from our carrier (or the ball); the defender fights
+## toward it. Nothing else till it lets go.
+func _locked() -> void:
+	doing = "locked"
+	var o: Athlete = m.athletes[me.lock_with] if me.lock_with >= 0 and me.lock_with < m.athletes.size() else null
+	if o == null:
+		return
+	var goal := m.ball.holder.pos if m.ball.holder != null else m.ball.pos
+	var dir := _flat(o.pos - goal) if me.lock_lead else _flat(goal - me.pos)
+	if dir.length() < 0.1:
+		dir = _flat(o.pos - me.pos) if me.lock_lead else _flat(me.pos - o.pos)
+	me.intent.move = dir.normalized() if dir.length() > 0.01 else Vector3.ZERO
+	me.intent.sprint = me.stamina > 0.25
 
 
 ## Where to aim at a carrier's ball a moment from now, a little off by skill.
@@ -313,7 +410,8 @@ func _try_shoulder(target: Athlete, think: bool) -> bool:
 	if d > reach or not think or rng.randf() > 0.35 + 0.4 * skill:
 		return false
 	var dir := _at_ball(target, 0.12)
-	if not m.ball_exposed(me, target, dir, Match.SHOULDER_BEHIND) and not (d < 1.8 and rng.randf() < 0.3):
+	if not m.ball_exposed(me, target, dir, Match.SHOULDER_BEHIND) and not (d < 1.8 and rng.randf() < 0.3) \
+			and not m.sackable(target):
 		return false
 	me.intent.move = dir
 	me.intent.tackle = true
@@ -334,7 +432,7 @@ func _try_swipe(target: Athlete, think: bool) -> bool:
 	if rel.length() > 0.1 and rel.normalized().dot(_flat(target.facing).normalized()) < -0.5 and rng.randf() > 0.3 * skill:
 		return false
 	var dir := _at_ball(target, 0.1)
-	if not m.ball_exposed(me, target, dir):
+	if not m.ball_exposed(me, target, dir) and not m.sackable(target):
 		return false
 	me.intent.move = dir
 	me.intent.tackle = true
@@ -807,6 +905,8 @@ func _forward_mate(side: int) -> Athlete:
 # --- teammate has it ---
 
 func _support(side: int, carrier: Athlete, think: bool) -> void:
+	if m.lead_blocks and _lead_block(side, carrier, think):
+		return
 	# Flatten whoever is closing in on the carrier (the centre and the wing only when they're right there: they have a
 	# post to hold or a cut to make).
 	var help_r := 6.0 if position == "guard" else 4.0
@@ -1147,6 +1247,8 @@ func _play_check(bk: Dictionary, t: int, p: Dictionary, h: Athlete) -> void:
 			var tg: Athlete = m.athletes[p.target]
 			if p.phase == "pick":
 				var bumped := m.time - float(p.get("hit_t", -9.0)) < 0.5 and tg.stagger > 0.3
+				if m.lead_blocks and tg.lock_t > 0.0:
+					bumped = true   # tied up in the screener's lead block
 				if (tg.is_down() or bumped) and partner != null and _flat(tg.pos - partner.pos).length() < 4.5:
 					_play_done(bk, t, p)
 					p.phase = "roll"
@@ -1319,8 +1421,8 @@ func _set_pick(side: int, p: Dictionary) -> bool:
 		doing = "pick"
 		var close := _flat(tg.pos - me.pos).length() < me.radius() + tg.radius() + Match.TACKLE_REACH + 0.6
 		# (A light's swipe only takes a ball: it screens with its body, a called screen's last resort.)
-		if me.defence != "swipe" and (_try_tackle(tg, true) or (close and me.tackle_cd <= 0.0 and tg.can_be_hit()
-				and me.grounded)):
+		if (me.defence != "swipe" or (m.lead_blocks and m.blocking(me))) and (_try_tackle(tg, true)
+				or (close and me.tackle_cd <= 0.0 and tg.can_be_hit() and me.grounded)):
 			if not me.intent.tackle:
 				me.intent.move = _flat(tg.pos - me.pos).normalized()
 				me.intent.tackle = true

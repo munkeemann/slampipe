@@ -22,6 +22,7 @@ const BANNER_DY := -182.0       # the banner's top and the toast's, from the mid
 const BANNER_H := 100.0
 const TOAST_DY := -80.0
 const TOAST_H := 52.0
+const TOAST_SMALL := 0.7        # a small toast's size (toast(small))
 const SCORE_CLEAR := 104.0      # the score bar's bottom, from the top of the screen
 var _toast: Label
 var _toast_t := 0.0
@@ -198,9 +199,11 @@ func banner(text: String, color: Color, secs: float = 2.0) -> void:
 	_banner_t = secs
 
 
-func toast(text: String, color: Color = Color.WHITE, secs: float = 0.9) -> void:
+## small: a smaller word (TOAST_SMALL of the size), for the little ones (a lead block's BLOCK).
+func toast(text: String, color: Color = Color.WHITE, secs: float = 0.9, small: bool = false) -> void:
 	_toast.text = text
 	_toast.add_theme_color_override("font_color", color)
+	_toast.add_theme_font_size_override("font_size", roundi(UiTheme.F_TOAST * (TOAST_SMALL if small else 1.0)))
 	_toast_t = secs
 
 

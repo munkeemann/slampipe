@@ -261,12 +261,17 @@ on the right (down walks them in the order below). Saved as you change them to
 
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
-**DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs: rows of switches and sliders, each with a
-line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. Off and the defaults
-are the game as it plays now. The d-pad (or W / S) moves, left / right (A / D) changes a slider, A (Enter) flips a
-switch, B (Esc) goes back to Settings. Saved like the rest. They're each PC's own and each person plays by their own
-online too (a client's go to the host with its input). A new row is one entry in `Settings.SPEC` (section
-`developer`, with `lo`/`hi`/`step`, `fmt` and `help`) and one in `Menus.DEV_ROWS`.
+**DEVELOPER**, beside DEFAULTS under the columns, opens a page of two columns of switches and sliders, each with a
+line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. On the left the
+try-outs: off and the defaults are the game as it plays without them; they're each PC's own and each person plays by
+their own online too (a client's go to the host with its input). On the right the contact rules (football's sacks,
+lead blocks and pick-six bursts: see Rules worth knowing), on to start: rules of the match, so online the host's are
+everyone's (they go out with the match's START, like Shot power, and a change on the host counts from its next match);
+each switched off is the game exactly as it played before it (bot matches with all three off are byte-identical to
+the game without them, same seed). The d-pad (or W / S) walks down the left column then the right, left / right (A /
+D) changes a slider, A (Enter) flips a switch, B (Esc) goes back to Settings. Saved like the rest. A new row is one
+entry in `Settings.SPEC` (section `developer`, with `lo`/`hi`/`step`, `fmt` and `help`; `rule` puts it in the right
+column) and one in `Menus.DEV_ROWS`.
 
 | Developer | Values |
 |-----------|--------|
@@ -275,6 +280,18 @@ online too (a client's go to the host with its input). A new row is one entry in
 | Teammate cone | ±10° to ±60° in 5° steps (±30°): how far off the stick's way a teammate can be and still get the pass (`Match.PASS_CONE`) |
 | Directional tackles | Off / On (Controls above) |
 | Contact arc | ±30° to ±90° in 5° steps (±90°): with Directional tackles, how far off the lunge's way the ball can be and the shoulder or swipe still gets it (`Match.CONTACT_ARC`; off it's 35°, `Match.MELEE_CONE`) |
+| Sacks | On / Off: a hit on a robot winding up a throw is a SACK (`Match.sacks`) |
+| Sack stagger | 1.0x to 3.0x in 0.1 steps (1.5x): how much longer a sacked robot stays down or staggered than after the same hit (`Match.SACK_STAGGER`) |
+| Lead blocks | On / Off: off the ball while your team has it, melee is a BLOCK (`Match.lead_blocks`) |
+| Block lock time | 0.5 to 2.0 s in 0.1 steps (1.0 s): how long a block ties a defender up, for a blocker his size or bigger (`Match.BLOCK_LOCK`) |
+| Pancake size ratio | 1.2x to 3.0x in 0.1 steps (2.0x): a blocker this many times the defender's power, closing at 6 m/s or more, flattens him (`Match.PANCAKE_RATIO`; the Sentinel is 2.5x the Relay, 1.6x the Vector) |
+| Pick-six burst | On / Off: an interception gives a burst of speed (`Match.pick_burst`) |
+| Burst time | 0.5 to 2.0 s in 0.1 steps (1.0 s) (`Match.BURST_TIME`) |
+| Burst speed | 1.1x to 1.6x in 0.05 steps (1.30x): top speed during the burst, x the robot's own (`Match.BURST_SPEED`) |
+
+The contact rules are flags too, for one run: `--sacks=0|1`, `--blocks=0|1`, `--burst=0|1`; `tools/selfplay.gd`
+takes the same three and `--contact=off` (all three), and prints a contact block (points, turnovers and seconds per
+possession, sacks, lead blocks, pancakes, pick-six bursts per game).
 
 Shot power and Pass speed are the match's (`Match.shot_power`, `pass_speed`, defaults `Match.SHOT_POWER` and
 `PASS_SPEED_X`): a match takes them from the settings as it starts (`Game.ball_power`), so tools and tests set them on
@@ -305,7 +322,8 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | a person holding a throw | `charge`, a hum whose pitch follows the power meter up and back down; `fake` when it runs out |
 | the ball hitting something | `ball_floor`, `ball_ramp`, `ball_glass` or `rim` (the metal clank), louder the harder it hits |
 | catch / pickup, the ball handed back | `catch` / `pickup` |
-| a steal (STOLEN!) or an interception (PICKED OFF!) | `steal` |
+| a steal (STOLEN!) or an interception (PICKED OFF!) | `steal`; the interception's pick-six burst `boost` too |
+| a lead block taking hold (BLOCK) | `bump`, lower; a PANCAKE is a hard hit's sounds |
 | a really sharp cut (75 degrees or more from 8 m/s) or a stop from a full sprint | `skrrt` (at most one per robot every 1.6 s, one from anyone every 0.4 s, only within about 26 m) |
 | DASH / SPIN / TRUCK | `dash` (whoosh) / `spin` (whirl) / `truck` (heavy stomps and rumble) |
 | BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (two metal fists hitting the floor) |
@@ -575,7 +593,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
   Weight helps (Sentinels hit harder, Relays go down easier) and anyone in the air is easier to flatten.
   - Hard enough: the target blows apart and the ball comes loose.
   - Not hard enough: a bump. Both robots are knocked aside and the target staggers and has to start any throw
-    again, but stays on its feet with the ball.
+    again, but stays on its feet with the ball (unless it was winding up: a sack, below).
 - The melee button is each robot's own move: without the ball the heavy tackles, the medium lowers a shoulder and the
   light swipes at the ball; with it the heavy trucks, the medium dashes and the light spins (the table above).
 - The ball rides in one hand, out to the side and a little in front. It goes to the hand on the side you're cutting
@@ -592,6 +610,24 @@ lines record each setting and every throw's result, and `tools/session_report.py
   behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
   and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
+- Three rules from football (each on to start, each a switch on Settings > Developer with its numbers; the match's,
+  online the host's):
+  - **Sacks.** Any defensive melee that lands on a carrier winding up a throw (the charge, or a locked-in dunk's
+    windmill) is a SACK: the heavy's tackle, the medium's shoulder, the light's swipe on the body, and the slam. The
+    ball pops loose whatever the side and hold-on rules say, the carrier stays down (or staggered) 1.5x as long, and
+    SACKED! comes up. A light's swipe that takes the ball as ever is still a steal. A heavy in his paint keeps his
+    protection there. A "sack" event (after the hit's own), counted as `sacks`.
+  - **Lead blocks.** Your team has the ball and you don't: the melee button is a BLOCK instead of your defensive
+    move, a short lunge (0.3 s, the run-up plus 3 m/s). Touching an opponent (not the carrier) ties the two of you
+    together for 1 s (a smaller blocker holds for less: x the power ratio, so the Relay on the Sentinel holds 0.4
+    s): neither can move freely or use the melee button, and the pair slides the way the stronger push goes (each
+    robot's stick x its top speed x its power). It lets go on time, at a turnover, a knock-down or anyone getting the
+    ball. A blocker 2x the defender's power or more coming in at 6 m/s or faster flattens him instead: a PANCAKE (a
+    normal knock-down; the Sentinel on the Relay). "BLOCK" in small letters, "PANCAKE!" big. Bots use it: on a drive
+    or a return the nearest of them to a defender in the carrier's way goes and blocks him (one of them at a time,
+    3 s apart, never a much bigger robot), and the screens of their set plays are blocks too.
+  - **Pick-six burst.** Catching the other team's pass (an interception, PICKED OFF!) gives a 1 s burst at 1.3x top
+    speed (and quicker acceleration), with a trail of glowing after-images: run it back.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
   (the heavy's tackle), by getting at the ball (the shoulder or swipe, from its side), or by a swat (the paint, Size).
 - People's throws follow their crosshair (above; with Directional passing on, one pressed off the hoop goes the left
@@ -735,7 +771,7 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
 
 ```
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
-Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130]
+Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130] [--contact=off]
 Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
@@ -756,7 +792,8 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's Vector), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--shot-power=PCT`, `--pass-speed=PCT` (the two settings for this run, e.g.
-`--shot-power=150`), `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
+`--shot-power=150`), `--sacks=0|1`, `--blocks=0|1`, `--burst=0|1` (the contact rules for this run),
+`--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions

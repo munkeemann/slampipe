@@ -69,6 +69,7 @@ func _init() -> void:
 	_dir_receiver()
 	_dir_passes()
 	_dir_tackles()
+	_contact_rules()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2375,11 +2376,13 @@ func _bot_positions() -> void:
 func _bot_plays() -> void:
 	var at := Arena.hole_center(1)
 	# Pick and roll: orange's guard 17 m out, teal's medium on it; orange's heavy comes out, flattens him, and rolls.
+	# (Without lead blocks, as before them; with them, see _pnr_blocks.)
 	var flattened := 0
 	var rolled := 0
 	var done := 0
 	for k in 4:
 		var m := fresh()
+		m.lead_blocks = false
 		var g: Athlete = m.athletes[2]
 		g.spawn(-3.0 + k * 1.0, at.z - 17.0, Vector3(0, 0, 1))
 		give(m, g)
@@ -2766,7 +2769,8 @@ func _called_plays() -> void:
 		if k == 0:
 			ok(not cs.is_empty() and cs.play == "pnr" and cs.partner == cen.id, "SCREEN: the Sentinel sets it (%s)" % cs)
 		var hits := count(evs, "hit", func(e): return e.by == cen.id and e.on == man.id) \
-				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id)
+				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id) \
+				+ count(evs, "lead_block", func(e): return e.by == cen.id and e.on == man.id)   # (lead blocks: tied up)
 		hit += 1 if hits > 0 else 0
 		rolled += 1 if st.rolling and count(evs, "pass", func(e): return e.who == me.id and e.to == cen.id \
 				and e.get("play", false)) > 0 else 0
@@ -2798,7 +2802,8 @@ func _called_plays() -> void:
 		var cs := find(evs, "call_start")
 		var good: bool = not cs.is_empty() and cs.partner == cen.id and cs.handler == car.id
 		var hits := count(evs, "hit", func(e): return e.by == cen.id and e.on == man.id) \
-				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id)
+				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id) \
+				+ count(evs, "lead_block", func(e): return e.by == cen.id and e.on == man.id)   # (lead blocks: tied up)
 		freed += 1 if good and hits > 0 else 0
 	ok(freed >= 3, "SCREEN off the ball: the bot screens the caller's man (%d of 4)" % freed)
 
@@ -3299,3 +3304,391 @@ func _dir_tackles() -> void:
 	var sh_far := dir_melee(true, 1, 4, -1.6, 1.0, right)
 	ok(find(sh_far.events, "strip").is_empty() and not find(sh_far.events, "bump").is_empty() and (sh_far.c as Athlete).has_ball,
 			"on, into the carrier with the ball on the far side: a bump, the ball kept (contact with the body, not the ball)")
+
+
+# --- the contact rules (Match: sacks, lead blocks, pick-six bursts) ---
+
+## The football contact rules, each on to start, each off the game as before them.
+func _contact_rules() -> void:
+	_sacks()
+	_lead_blocks()
+	_pick_six()
+	_contact_off()
+
+
+## A teal carrier `cid` at the origin facing +x, the ball in its right hand (+z), winding up a throw for WIND_TICKS
+## first (a held throw button: a bot's charge; the ball comes round in front of it) when `wind`; then orange's `hid`
+## comes in from `ang` degrees round from where the ball is (0: the ball's side, 180: right behind it), `dist` m out,
+## at `sp` m/s aimed at the ball (at_ball) or the body, its melee pressed on the first tick. Sacks on or off.
+## Returns {events, carrier, hitter, m, wound, down_t (the longest down timer seen), stagger (the most)}.
+const WIND_TICKS := 12
+
+
+func sack_at(cid: int, hid: int, ang: float, wind: bool, sacks: bool, sp: float, at_ball: bool = true,
+		z0: float = 0.0, dist: float = 2.3) -> Dictionary:
+	var m := fresh()
+	m.sacks = sacks
+	var c := m.athletes[cid]
+	var t := m.athletes[hid]
+	c.spawn(0.0, z0, Vector3(1, 0, 0))
+	m.give_ball(c)
+	c.ball_side = 1.0
+	for i in WIND_TICKS:
+		c.intent.shoot = wind
+		m.step(DT)
+	m.take_events()
+	var bp := m.held_ball(c)
+	var off := Vector3(bp.x - c.pos.x, 0, bp.z - c.pos.z).normalized().rotated(Vector3.UP, deg_to_rad(ang))
+	var aim := bp if at_ball else c.center()
+	t.spawn(c.pos.x + off.x * dist, c.pos.z + off.z * dist, -off)
+	var dir := Vector3(aim.x - t.pos.x, 0, aim.z - t.pos.z).normalized()
+	t.vel = dir * sp
+	t.facing = dir
+	var box := {"down_t": 0.0, "stagger": 0.0, "wound": c.charge >= 0.0}
+	var evs := run(m, 0.5, func(i):
+		c.intent.shoot = wind and c.has_ball
+		t.intent.move = dir
+		t.intent.tackle = i == 0
+		if c.state == Athlete.State.DOWN:
+			box.down_t = maxf(box.down_t, c.timer)
+		box.stagger = maxf(box.stagger, c.stagger))
+	return {"events": evs, "carrier": c, "hitter": t, "m": m, "wound": box.wound, "down_t": box.down_t,
+			"stagger": box.stagger}
+
+
+## Sacks: any defensive hit on a carrier winding up a throw knocks the ball loose (through a tuck, through the heavy's
+## hold-on) and keeps the carrier down or staggered sack_stagger x as long; not a heavy in the paint; off, as before.
+func _sacks() -> void:
+	# Through a tuck: the medium's shoulder from right behind the ball (the body between: else a bump that keeps it).
+	for spec in [[true, true], [false, true], [true, false]]:   # [winding up, sacks]
+		var at := sack_at(4, 1, 180.0, spec[0], spec[1], Athlete.SPRINT_SPEED)
+		var c: Athlete = at.carrier
+		var sk := find(at.events, "sack")
+		if spec[0] and spec[1]:
+			ok(at.wound and not sk.is_empty() and sk.by == 1 and sk.on == 4 and sk.move == "shoulder" and not c.has_ball
+					and (at.m as Match).ball.holder != c and find(at.events, "strip").get("sack", false),
+					"SACK: a shoulder from behind a carrier winding up knocks it loose through the body (%s)" % sk)
+			ok(c.state == Athlete.State.RUN and at.stagger >= Match.BUMP_STAGGER * Match.SACK_STAGGER - 0.02
+					and int((at.m as Match).stats.get("sacks", 0)) == 1,
+					"... the carrier staggered sack_stagger x a bump's (%.2f s), a sack counted" % at.stagger)
+		else:
+			ok(sk.is_empty() and c.has_ball and not find(at.events, "bump").is_empty() and at.stagger < Match.BUMP_STAGGER + 0.02,
+					"%s, the same shoulder only bumps: the ball kept" % ("sacks off and winding up" if spec[0] else "not winding up"))
+	# The light's swipe at a medium's ball from the side (the medium's tuck: today it isn't held toward the light
+	# enough, so the swipe runs on into the body and whiffs): a sack.
+	for sacks in [true, false]:
+		var at := sack_at(4, 2, 90.0, true, sacks, 6.0, true, 0.0, 1.9)
+		var c: Athlete = at.carrier
+		var l: Athlete = at.hitter
+		if sacks:
+			ok(not find(at.events, "sack").is_empty() and find(at.events, "sack").move == "swipe" and find(at.events, "whiff").is_empty()
+					and find(at.events, "steal").is_empty() and not c.has_ball and l.state == Athlete.State.RUN,
+					"SACK: a light's swipe that finds a medium's tucked wind-up knocks the ball out through the tuck")
+		else:
+			ok(find(at.events, "sack").is_empty() and find(at.events, "steal").is_empty() and c.has_ball,
+					"sacks off: the same swipe gets nothing through the tuck, as before")
+	# Through the heavy's hold-on: a medium's shoulder from 120 degrees round from the ball (the heavy holds on unless
+	# it's held toward the shoulder).
+	for sacks in [true, false]:
+		var at := sack_at(3, 1, 120.0, true, sacks, Athlete.SPRINT_SPEED)
+		var c: Athlete = at.carrier
+		if sacks:
+			ok(not find(at.events, "sack").is_empty() and not c.has_ball,
+					"SACK: a heavy winding up doesn't hold on through the medium's shoulder: the ball pops")
+		else:
+			ok(find(at.events, "sack").is_empty() and c.has_ball and not find(at.events, "bump").is_empty(),
+					"sacks off: the heavy holds on through the same shoulder, as before")
+	# The heavy's tackle from behind: a sack too, and the carrier is down sack_stagger x as long.
+	var tk := sack_at(4, 0, 180.0, true, true, 8.0, false, 0.0, 2.4)
+	var th := find(tk.events, "hit")
+	var tc: Athlete = tk.carrier
+	ok(not find(tk.events, "sack").is_empty() and th.get("sack", false) and th.get("fumble", false) and not tc.has_ball,
+			"SACK: the heavy's tackle on a carrier winding up: the ball loose (%s)" % th)
+	if th.get("hard", false):
+		ok(tk.down_t >= Athlete.DOWN_TIME * Match.SACK_STAGGER - 2.0 * DT,
+				"... and he's down sack_stagger x as long (%.2f s, normally %.2f)" % [tk.down_t, Athlete.DOWN_TIME])
+	else:
+		ok(tk.stagger >= Match.SHOVE_STAGGER * Match.SACK_STAGGER - 0.02,
+				"... and staggered sack_stagger x as long (%.2f s)" % tk.stagger)
+	# A soft hit (today it only breaks the wind-up): the ball pops, the stagger sack_stagger x a shove's.
+	for sacks in [true, false]:
+		var soft := fresh()
+		soft.sacks = sacks
+		var sh := soft.athletes[0]
+		var sc := soft.athletes[4]
+		sc.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		soft.give_ball(sc)
+		sc.charge = 0.2
+		sh.spawn(0.0, -1.5, Vector3(0, 0, 1))
+		soft._land(sh, sc, Vector3(0, 0, 1), 3.0, false)
+		var sev := soft.take_events()
+		if sacks:
+			ok(not sc.has_ball and soft.ball.holder == null and not sc.is_down()
+					and sc.stagger >= Match.SHOVE_STAGGER * Match.SACK_STAGGER - 0.01 and not find(sev, "sack").is_empty(),
+					"SACK: even a soft hit on a carrier winding up pops the ball (stagger %.2f s)" % sc.stagger)
+		else:
+			ok(sc.has_ball and sc.charge < 0.0 and find(sev, "sack").is_empty() and sc.stagger < Match.SHOVE_STAGGER + 0.01,
+					"sacks off: the soft hit only breaks the wind-up, the ball kept, as before")
+	# The light's swipe on the body from behind (the ball out of reach in front): a sack, not a whiff; off, a whiff.
+	for sacks in [true, false]:
+		var at := sack_at(4, 2, 180.0, true, sacks, 6.0, false, 0.0, 2.0)
+		var c: Athlete = at.carrier
+		if sacks:
+			ok(not find(at.events, "sack").is_empty() and find(at.events, "whiff").is_empty() and not c.has_ball
+					and find(at.events, "steal").is_empty(),
+					"SACK: a swipe that reaches the body of a carrier winding up knocks the ball out of the wind-up")
+		else:
+			ok(find(at.events, "sack").is_empty() and not find(at.events, "whiff").is_empty() and c.has_ball,
+					"sacks off: the same swipe whiffs on the body, as before")
+	# The heavy's slam: in its reach but not right on top (a bump today), a carrier winding up is sacked.
+	var sl := fresh()
+	var hv := sl.athletes[0]
+	var wc := sl.athletes[4]
+	hv.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	wc.spawn(0.0, 3.0, Vector3(0, 0, -1))
+	sl.give_ball(wc)
+	var sevs := run(sl, 0.3, func(i):
+		wc.intent.shoot = wc.has_ball
+		hv.intent.ability = i == 2)
+	ok(not find(sevs, "sack").is_empty() and find(sevs, "sack").move == "slam" and not wc.has_ball and not wc.is_down(),
+			"SACK: the heavy's slam knocks the ball out of a wind-up in its reach (%s)" % find(sevs, "sack"))
+	# Not a heavy in his paint: he keeps his protection (a shoulder from the ball's side, a tackle at a run).
+	var zin := 36.0
+	for hid in [1, 0]:
+		var at := sack_at(3, hid, 90.0 if hid == 1 else 180.0, true, true, Athlete.SPRINT_SPEED, hid == 1, zin)
+		ok(Match.in_paint((at.carrier as Athlete).pos) and find(at.events, "sack").is_empty() and (at.carrier as Athlete).has_ball,
+				"no sack on a heavy winding up in the paint: the %s can't knock it loose there" % ("shoulder" if hid == 1 else "tackle"))
+	# Winding up: the charge, or a locked-in dunk's windmill; not the dunk itself, not without the ball.
+	var wm := fresh()
+	var w := wm.athletes[1]
+	give(wm, w)
+	w.charge = -1.0
+	w.dunk_lock = 0.1
+	var locked := Match.winding_up(w)
+	w.dunk_lock = -1.0
+	var idle := Match.winding_up(w)
+	w.charge = 0.3
+	var charging := Match.winding_up(w)
+	w.state = Athlete.State.DUNK
+	var dunking := Match.winding_up(w)
+	ok(locked and charging and not idle and not dunking, "winding up: a charge or a locked-in dunk (not idle, not the dunk)")
+
+
+## Orange's `bid` comes up behind teal's `did` (at the origin, facing it) from `gap` m at `sp` m/s, its melee pressed on
+## the first tick, while orange's carrier (the medium, or the light when the medium blocks) stands far off. The
+## defender pushes back at it (-z) and keeps pressing its own melee. Lead blocks on or off. Returns {events, m,
+## blocker, defender, start, end (ticks of the lock), z0, z1 (the defender's z then), tackle_in, tackle_after, down}.
+func block_at(bid: int, did: int, sp: float, blocks: bool, gap: float = 2.2) -> Dictionary:
+	var m := fresh()
+	m.lead_blocks = blocks
+	var car := m.athletes[2 if bid == 1 else 1]
+	car.spawn(-14.0, -20.0, Vector3(0, 0, 1))
+	give(m, car)
+	var b := m.athletes[bid]
+	var d := m.athletes[did]
+	d.spawn(0.0, 0.0, Vector3(0, 0, -1))
+	b.spawn(0.0, -gap, Vector3(0, 0, 1))
+	b.vel = Vector3(0, 0, sp)
+	var box := {"start": -1, "end": -1, "z0": 0.0, "z1": 0.0, "tackle_in": 0, "tackle_after": 0, "down": false}
+	var got: Array[Dictionary] = []
+	for i in int(2.0 / DT):
+		b.intent.move = Vector3(0, 0, 1)
+		b.intent.tackle = i == 0
+		d.intent.move = Vector3(0, 0, -1)
+		d.intent.tackle = box.start >= 0 and i % 6 == 3
+		m.step(DT)
+		box.down = box.down or d.is_down()
+		for e in m.take_events():
+			got.append(e)
+			if e.type == "lead_block":
+				box.start = i
+				box.z0 = d.pos.z
+			elif e.type == "lead_block_end":
+				box.end = i
+				box.z1 = d.pos.z
+			elif e.type == "tackle" and e.who == d.id:
+				if box.start >= 0 and box.end < 0:
+					box.tackle_in += 1
+				elif box.end >= 0:
+					box.tackle_after += 1
+	box.merge({"events": got, "m": m, "blocker": b, "defender": d})
+	return box
+
+
+## Lead blocks: our ball, not mine: the melee button is a block; touching ties the defender up block_lock s (less for
+## a smaller blocker), unable to tackle or move freely; the pair slides the stronger push's way; a much bigger
+## blocker at speed pancakes; off, the tackle as before.
+func _lead_blocks() -> void:
+	var at := block_at(0, 4, 6.0, true)
+	var lb := find(at.events, "lead_block")
+	var b: Athlete = at.blocker
+	var d: Athlete = at.defender
+	ok(not find(at.events, "tackle").is_empty() and find(at.events, "tackle").move == "block"
+			and not lb.is_empty() and lb.by == 0 and lb.on == 4 and absf(float(lb.lock) - Match.BLOCK_LOCK) < 0.01,
+			"BLOCK: off the ball with our team carrying, the heavy's melee is a lead block that ties the medium up (%s)" % lb)
+	ok(at.tackle_in == 0 and at.tackle_after > 0,
+			"... the tied-up defender's melee does nothing (%d tackles while tied up), and works once it lets go (%d)" % [
+			int(at.tackle_in), int(at.tackle_after)])
+	var secs := (int(at.end) - int(at.start)) * DT
+	ok(at.end > 0 and absf(secs - Match.BLOCK_LOCK) < 0.05 and find(at.events, "lead_block_end").why == "time"
+			and b.lock_t == 0.0 and d.lock_t == 0.0 and b.lock_with == -1 and d.lock_with == -1,
+			"... and it lets go on time (%.2f s, block_lock %.2f)" % [secs, Match.BLOCK_LOCK])
+	ok(float(at.z1) - float(at.z0) > 0.3,
+			"... the pair slides the stronger push's way: the heavy drives the medium back %.2f m" % (float(at.z1) - float(at.z0)))
+	ok(int((at.m as Match).stats.get("lead_blocks", 0)) == 1, "... a lead block counted")
+	# The light on the heavy: only a short hold (x the power ratio).
+	var lh := block_at(2, 3, 6.0, true)
+	var want := Match.BLOCK_LOCK * clampf(Athlete.ROLES.hopper.power / Athlete.ROLES.crusher.power, Match.BLOCK_HOLD_MIN, 1.0)
+	var lsecs := (int(lh.end) - int(lh.start)) * DT
+	ok(not find(lh.events, "lead_block").is_empty() and absf(lsecs - want) < 0.05 and find(lh.events, "pancake").is_empty()
+			and not lh.down,
+			"the light on the heavy only holds him briefly (%.2f s, want %.2f): small-on-big never pancakes" % [lsecs, want])
+	# Big on small at speed: a pancake (flattened like a hard hit); too slow, a lock.
+	var pc := block_at(0, 5, 9.0, true)
+	var pv := find(pc.events, "pancake")
+	ok(not pv.is_empty() and pc.down and find(pc.events, "lead_block").is_empty()
+			and find(pc.events, "hit").get("pancake", false) and (pc.defender as Athlete).lock_t == 0.0,
+			"PANCAKE: the heavy coming in fast on the light flattens him (%s)" % pv)
+	var slow := block_at(0, 5, 1.0, true, 1.6)
+	ok(find(slow.events, "pancake").is_empty() and not find(slow.events, "lead_block").is_empty(),
+			"the heavy on the light, too slow to pancake: a lock instead")
+	var mid := block_at(0, 4, 9.0, true)
+	ok(find(mid.events, "pancake").is_empty() and not find(mid.events, "lead_block").is_empty(),
+			"the heavy on the medium at speed: not big enough to pancake (ratio %.2f < %.1f): a lock" % [
+			Athlete.ROLES.crusher.power / Athlete.ROLES.dasher.power, Match.PANCAKE_RATIO])
+	# Off: the same press is the heavy's tackle, as before.
+	var off := block_at(0, 4, 6.0, false)
+	ok(find(off.events, "tackle").get("move", "") == "tackle" and find(off.events, "lead_block").is_empty()
+			and not find(off.events, "hit").is_empty() and (off.defender as Athlete).lock_t == 0.0,
+			"lead blocks off: the same press is the heavy's tackle, as before")
+	# Only with our ball and not mine: the carrier's press is his own move, the other team's ball a defence.
+	var m := fresh()
+	give(m, m.athletes[1])
+	var mine := m.blocking(m.athletes[0])
+	var carrier := m.blocking(m.athletes[1])
+	var theirs := m.blocking(m.athletes[4])
+	park_ball(m)
+	m.athletes[1].has_ball = false
+	var loose := m.blocking(m.athletes[0])
+	ok(mine and not carrier and not theirs and not loose,
+			"a block only off the ball with our team carrying it (not the carrier, not theirs, not a loose ball)")
+	# A tied-up pair lets go when the other team gets the ball.
+	var m3 := fresh()
+	var car3 := m3.athletes[1]
+	car3.spawn(-14.0, -20.0, Vector3(0, 0, 1))
+	give(m3, car3)
+	var b3 := m3.athletes[0]
+	var d3 := m3.athletes[4]
+	d3.spawn(0.0, 0.0, Vector3(0, 0, -1))
+	b3.spawn(0.0, -2.2, Vector3(0, 0, 1))
+	b3.vel = Vector3(0, 0, 6.0)
+	var ev3 := run(m3, 0.4, func(i):
+		b3.intent.move = Vector3(0, 0, 1)
+		b3.intent.tackle = i == 0
+		if i == 20:
+			car3.has_ball = false
+			m3.ball.holder = m3.athletes[5]
+			m3.athletes[5].has_ball = true)
+	ok(not find(ev3, "lead_block").is_empty() and find(ev3, "lead_block_end").get("why", "") == "turnover" and d3.lock_t == 0.0,
+			"a lead block lets go at once when the other team gets the ball")
+
+
+## Pick-six burst: an interception (catching the other team's pass) gives burst_time s at burst_speed x top speed;
+## a catch from a teammate doesn't; off, no burst.
+func _pick_six() -> void:
+	var ran := {}
+	for rule in [true, false]:
+		var m := fresh()
+		m.pick_burst = rule
+		var a := m.athletes[0]
+		var r := m.athletes[2]
+		var d := m.athletes[4]
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		r.spawn(0.0, 14.0, Vector3(0, 0, -1))
+		d.spawn(0.0, 7.0, Vector3(0, 0, -1))
+		give(m, a)
+		var evs := run(m, 2.5, func(i):
+			d.intent.jump = i == 8
+			a.intent.pass_ball = i == 1)
+		var ic := find(evs, "intercept")
+		var pb := find(evs, "pick_burst")
+		ok(not ic.is_empty() and d.has_ball, "(pick-six %s) the defender picks the pass off" % ("on" if rule else "off"))
+		if rule:
+			ok(not pb.is_empty() and pb.who == d.id and absf(float(pb.secs) - Match.BURST_TIME) < 0.01
+					and absf(float(pb.x) - Match.BURST_SPEED) < 0.01 and int(m.stats.get("pick_bursts", 0)) == 1,
+					"PICK-SIX: an interception starts a burst (%s)" % pb)
+			ok(d.burst_t == 0.0, "... that runs out after burst_time")
+		else:
+			ok(pb.is_empty() and d.burst_t == 0.0, "pick-six burst off: no burst, as before")
+	# How much faster: the same picked-off pass, the interceptor sprinting off (-x) for 0.75 s after landing with it.
+	for rule in [true, false]:
+		var m := fresh()
+		m.pick_burst = rule
+		var a := m.athletes[0]
+		var r := m.athletes[2]
+		var d := m.athletes[4]
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		r.spawn(0.0, 14.0, Vector3(0, 0, -1))
+		d.spawn(0.0, 7.0, Vector3(0, 0, -1))
+		give(m, a)
+		var box := {"at": -1, "x0": 0.0, "x1": 0.0, "top": 0.0}
+		for i in int(2.5 / DT):
+			d.intent.jump = i == 8
+			a.intent.pass_ball = i == 1
+			var caught: bool = box.at >= 0
+			d.intent.move = Vector3(-1, 0, 0) if caught else Vector3.ZERO
+			d.intent.sprint = caught
+			m.step(DT)
+			if box.at < 0 and d.has_ball and d.grounded:
+				box.at = i
+				box.x0 = d.pos.x
+				box.top = d.top_speed()
+			if box.at >= 0 and i == int(box.at) + 45:
+				box.x1 = d.pos.x
+			m.take_events()
+		ran[rule] = [box.x0 - box.x1, box.top]
+	ok(ran[true][0] > ran[false][0] + 0.8 and absf(ran[true][1] / ran[false][1] - Match.BURST_SPEED) < 0.02,
+			"PICK-SIX: the burst runs it back faster (%.1f m in 0.75 s against %.1f; top speed x%.2f)" % [ran[true][0],
+			ran[false][0], ran[true][1] / ran[false][1]])
+	# A teammate's catch: no burst.
+	var m := fresh()
+	var a := m.athletes[0]
+	var r := m.athletes[2]
+	a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	r.spawn(0.0, 10.0, Vector3(0, 0, -1))
+	give(m, a)
+	var evs := run(m, 1.5, func(i): a.intent.pass_ball = i == 1)
+	ok(not find(evs, "catch").is_empty() and r.has_ball and find(evs, "pick_burst").is_empty() and r.burst_t == 0.0,
+			"no burst for a teammate's catch: only an interception")
+
+
+## Off, the game as before: a bot match with all three off has none of their events, nobody blocks or bursts; the
+## rules travel as {name: value} (Net's START) and set back.
+func _contact_off() -> void:
+	var m := Match.new(11)
+	m.set_rules({"sacks": false, "lead_blocks": false, "pick_burst": false})
+	var bots: Array[Bot] = []
+	for a in m.athletes:
+		bots.append(Bot.new(a, m, 0.6, 11))
+	var bad := []
+	var odd := 0
+	for i in int(90.0 / DT):
+		for b in bots:
+			b.update(DT)
+		m.step(DT)
+		for a in m.athletes:
+			if a.state == Athlete.State.BLOCK or a.lock_t > 0.0 or a.burst_t > 0.0:
+				odd += 1
+		for e in m.take_events():
+			if e.type in ["sack", "lead_block", "lead_block_end", "pancake", "pick_burst"] or e.has("sack") \
+					or e.get("move", "") == "block":
+				bad.append(e.type)
+	ok(bad.is_empty() and odd == 0, "all three off: 90 s of bots with none of their events (%s) or states (%d)" % [bad, odd])
+	var r := m.rules()
+	ok(r.size() == Match.RULES.size() and r.sacks == false and r.lead_blocks == false and r.pick_burst == false
+			and is_equal_approx(float(r.block_lock), Match.BLOCK_LOCK), "rules(): every rule by name (%s)" % r)
+	var m2 := Match.new(12)
+	m2.set_rules({"sacks": 0, "block_lock": 1.5, "burst_speed": "1.2"})
+	ok(m2.sacks == false and is_equal_approx(m2.block_lock, 1.5) and is_equal_approx(m2.burst_speed, 1.2)
+			and m2.lead_blocks and m2.pick_burst and is_equal_approx(m2.sack_stagger, Match.SACK_STAGGER),
+			"set_rules(): sets the ones given (as the right types), keeps the rest")

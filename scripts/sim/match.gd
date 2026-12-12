@@ -148,6 +148,34 @@ const PASS_CONE := 30.0         # degrees: a teammate within this of the stick's
 const DIR_PASS_NEAR := 8.0      # m: with nobody that way, a flat pass along the stick reaches this far at no power...
 const DIR_PASS_FAR := 26.0      # ...and this far at full power (chest high where it gets to)
 const CONTACT_ARC := 90.0       # degrees: a directional lunge's path reaches a ball this far round either side of it
+# Contact rules from football (the user's "do the rest of your ideas too"), each a rule of the match (Settings'
+# Developer page; online the host's, Net's START), each on to start; off, the game plays exactly as before them.
+#   Sacks: any defensive melee that lands on a carrier winding up a throw (winding_up: the charge, or a locked-in
+#     dunk's windmill) knocks the ball loose whatever the tuck and hold-on rules say, and the carrier stays down or
+#     staggered SACK_STAGGER x as long. A "sack" event (SACKED!). A heavy in the paint keeps his protection.
+#   Lead blocks: without the ball while your team has it, the melee button is a BLOCK (Athlete.start_block, _block): a
+#     short lunge; touching an opponent ties the two together for BLOCK_LOCK s (less for a smaller blocker: x the
+#     power ratio, at least BLOCK_HOLD_MIN of it), in which neither can act and the pair slides the way the stronger
+#     push goes (power and speed). A blocker PANCAKE_RATIO x the defender's power or more, coming in at PANCAKE_SPEED,
+#     flattens him instead (a pancake: a normal knock-down). "lead_block", "pancake", "lead_block_end" events.
+#   Pick-six burst: catching the other team's pass ("intercept") gives BURST_TIME s at BURST_SPEED x top speed (and
+#     quicker to get going): run it back. A "pick_burst" event.
+const SACK_STAGGER := 1.5       # x the hit's usual down time or stagger
+const SHOVE_STAGGER := 0.45     # a shove's stagger (Athlete.shove), what a swipe's sack staggers by
+const BLOCK_LOCK := 1.0         # s a block ties a defender up (a blocker his size or bigger)
+const BLOCK_HOLD_MIN := 0.3     # a smaller blocker holds that share of it at least (the power ratio, down to this)
+const BLOCK_REACH := 0.35       # m on top of both bodies' radii: a block lunge touches
+const PANCAKE_RATIO := 2.0      # a blocker this many times the defender's power (the heavy on the light) ...
+const PANCAKE_SPEED := 6.0      # ... closing at this (m/s) or more flattens him
+const BLOCK_DRAG := 0.5         # a locked pair slides at this share of the stronger push
+const BLOCK_EASE := 10.0        # m/s per s: how quickly the pair's slide follows the pushes
+const BLOCK_APART := 1.5        # m beyond touching: a pair pulled this far apart (a hit) is let go
+const BLOCK_SPACE := 0.45       # m between the two bodies of a tied-up pair: arms' length, hands on each other
+const BURST_TIME := 1.0
+const BURST_SPEED := 1.3
+## The contact rules' settings, by name: the Match var, the Settings key and START's (Net) are all the same word.
+const RULES := ["sacks", "sack_stagger", "lead_blocks", "block_lock", "pancake_ratio", "pick_burst", "burst_time",
+		"burst_speed"]
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -166,6 +194,15 @@ var possession := [0.0, 0.0]
 var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
 var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
 var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
+# The contact rules (see SACK_STAGGER): Game sets them from the Developer page as a match starts (online the host's).
+var sacks := true
+var sack_stagger := SACK_STAGGER
+var lead_blocks := true
+var block_lock := BLOCK_LOCK
+var pancake_ratio := PANCAKE_RATIO
+var pick_burst := true
+var burst_time := BURST_TIME
+var burst_speed := BURST_SPEED
 
 
 static func attack_side(team: int) -> int:
@@ -384,6 +421,7 @@ func step(dt: float) -> void:
 				_count("lip_launches")
 	_hands(dt)
 	_contacts()
+	_lead_blocks(dt)
 	_swats()
 	_ball_step(dt)
 
@@ -431,6 +469,8 @@ func _actions(dt: float) -> void:
 			if a.charge >= 0.0 and not a.has_ball:
 				a.charge = -1.0
 			continue
+		if a.lock_t > 0.0:
+			continue   # tied up in a lead block: no moves at all until it lets go (_lead_blocks)
 		if it.jump and a.grounded:
 			a.jump()
 			_event({"type": "jump", "who": a.id})
@@ -632,6 +672,8 @@ func _aim(a: Athlete, move: Vector3) -> Vector3:
 ## is turned with the camera, so that's relative to the crosshair). The heavy's area tackle and the medium's shoulder
 ## are the same lunge (state TACKLE); the light's is a swipe at the ball.
 func _defence(a: Athlete) -> bool:
+	if lead_blocks and blocking(a):
+		return _block(a)
 	var dir := _move_dir(a) if a.intent.dir_tackle and aiming(a) else _aim_dir(a)
 	if a.defence == "swipe":
 		a.start_swipe(dir)
@@ -1421,18 +1463,28 @@ func use_ability(a: Athlete) -> void:
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
+				var sack := sackable(o)
 				var hard := off.length() <= SLAM_HARD_R and not anchored(o)
 				if hard:
 					o.knock_down(dir.normalized(), SLAM_IMPACT)
+					if sack:
+						o.timer = Athlete.DOWN_TIME * sack_stagger
 					if had:
 						_fumble(o, dir.normalized())
 						_count("fumbles")
 					_count("slam_hits")
 				else:
 					o.shove(Vector3(dir.x, 0, dir.z).normalized(), SLAM_IMPACT * 0.6)
+					if sack:
+						_sack_pop(a, o, Vector3(dir.x, 0, dir.z).normalized())
 					_count("slam_bumps")
-				_event({"type": "hit", "by": a.id, "on": o.id, "hard": hard, "impact": SLAM_IMPACT, "fumble": had and hard,
-						"stuffed": false, "slam": true})
+				var e := {"type": "hit", "by": a.id, "on": o.id, "hard": hard, "impact": SLAM_IMPACT,
+						"fumble": had and (hard or sack), "stuffed": false, "slam": true}
+				if sack:
+					e["sack"] = true
+				_event(e)
+				if sack:
+					_sack_event(a, o, "slam", hard)
 	a.ability_cd = a.ability_cooldown
 	_count("ability_" + a.ability)
 	_event({"type": "ability", "who": a.id, "ability": a.ability})
@@ -1661,6 +1713,7 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var wall := anchored(b)
 	if wall:
 		hard = false                      # and nothing flattens him there
+	var sack := sackable(b)               # winding up a throw: a sack (not a heavy in his paint: wall)
 	var was_dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
 	var av := Vector3(a.vel.x, 0, a.vel.z)
@@ -1670,6 +1723,8 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var from_angle := rad_to_deg(bv.angle_to(Vector3(dir.x, 0, dir.z))) if bv.length() > 0.5 else -1.0
 	if hard:
 		b.knock_down(dir, impact)
+		if sack:
+			b.timer = Athlete.DOWN_TIME * sack_stagger
 		if had_ball:
 			if paint_hit:
 				_pop_to(a, b)
@@ -1692,14 +1747,20 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 		# A bump: knocked aside and the wind-up broken (start the throw again), but still on your feet with the ball.
 		b.shove(dir, impact)
 		b.charge = -1.0
+		if sack:
+			_sack_pop(a, b, dir)
 		_count("soft_hits")
 		_count("soft_by_" + a.role + ("_aoe" if aoe else ""))
-	var e := {"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and hard,
+	var e := {"type": "hit", "by": a.id, "on": b.id, "hard": hard, "impact": impact, "fumble": had_ball and (hard or sack),
 			"stuffed": was_dunking and hard, "aoe": aoe, "speed": av.length(), "angle": angle,
 			"sprint": a.intent.sprint, "by_role": a.role, "on_role": b.role, "charge_lost": winding,
 			"from_angle": from_angle, "paint": paint_hit, "wall": wall}
 	e.merge(extra)
+	if sack:
+		e["sack"] = true
 	_event(e)
+	if sack:
+		_sack_event(a, b, "tackle", hard)
 	return hard
 
 
@@ -1711,15 +1772,18 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	var dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
 	var wall := anchored(b)
+	var sack := sackable(b)   # winding up a throw: it comes loose whatever the side and hold-on rules say
 	var strip := had and not wall and b.state != Athlete.State.TRUCK \
-			and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND if b.power < a.power * HOLDS_ON or dunking else -HOLDS_SIDE,
-					_melee_cone(a))
+			and (sack or ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND if b.power < a.power * HOLDS_ON or dunking
+					else -HOLDS_SIDE, _melee_cone(a)))
 	var bp := held_ball(b) if had else b.center()
 	if wall:
 		b.shove(dir, maxf(impact, BUMP_IMPACT) * PAINT_PUSH)   # a heavy in his paint: a shoulder just bounces off
 	else:
 		b.shove(dir, maxf(impact, BUMP_IMPACT))
 		b.stagger = maxf(b.stagger, BUMP_STAGGER)
+		if sack:
+			b.stagger = BUMP_STAGGER * sack_stagger
 		b.charge = -1.0
 	if strip:
 		var kick := Vector3(a.tackle_dir.x, 0, a.tackle_dir.z).normalized() * STRIP_SPEED
@@ -1734,9 +1798,14 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	else:
 		_count("bumps")
 	var av := Vector3(a.vel.x, 0, a.vel.z)
-	_event({"type": "strip" if strip else "bump", "by": a.id, "on": b.id, "impact": impact, "move": "shoulder",
+	var e := {"type": "strip" if strip else "bump", "by": a.id, "on": b.id, "impact": impact, "move": "shoulder",
 			"ball": had, "dir": a.tackle_dir, "at": bp, "stuffed": strip and dunking, "charge_lost": winding,
-			"speed": av.length(), "by_role": a.role, "on_role": b.role})
+			"speed": av.length(), "by_role": a.role, "on_role": b.role}
+	if sack:
+		e["sack"] = true
+	_event(e)
+	if sack:
+		_sack_event(a, b, "shoulder", false)
 	return strip
 
 
@@ -1762,6 +1831,9 @@ func _swipes() -> void:
 				_steal(a, b)
 				break
 			if (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
+				if sackable(b):
+					_swipe_sack(a, b)   # on the body of a carrier winding up a throw: a sack, not a whiff
+					break
 				a.state = Athlete.State.RUN
 				a.timer = 0.0
 				a.stagger = Athlete.SWIPE_MISS
@@ -1874,6 +1946,258 @@ func _fumble(b: Athlete, dir: Vector3) -> void:
 	b.grab_cd = 0.8
 
 
+# --- contact rules: sacks, lead blocks, pick-six bursts (see SACK_STAGGER) ---
+
+## The match's contact rules as {name: value} (RULES): Net's START, the play log.
+func rules() -> Dictionary:
+	var out := {}
+	for k in RULES:
+		out[k] = get(k)
+	return out
+
+
+## Sets the contact rules from {name: value} (RULES; a missing one keeps its value): Game, from the Developer page's
+## settings or, online, the host's START.
+func set_rules(d: Dictionary) -> void:
+	for k in RULES:
+		if d.has(k):
+			var v: Variant = d[k]
+			set(k, bool(v) if get(k) is bool else float(v))
+
+
+## b has the ball and is winding up a throw: a person's or a bot's charge, or a person's locked-in dunk (its windmill,
+## Athlete.dunk_lock). Not the dunk itself (that's stuffed, as ever).
+static func winding_up(b: Athlete) -> bool:
+	return b.has_ball and (b.charge >= 0.0 or b.dunk_lock >= 0.0) and b.state != Athlete.State.DUNK
+
+
+## A defensive hit landing on b now is a sack: sacks on, b winding up, and not a heavy in the paint (he keeps that).
+func sackable(b: Athlete) -> bool:
+	return sacks and winding_up(b) and not anchored(b)
+
+
+## A sacked carrier still on its feet (bumped by a tackle, a shoulder or a slam): the ball pops loose along the hit,
+## the stagger runs sack_stagger x as long, and the hitter doesn't get first touch (STRIP_GRAB).
+func _sack_pop(a: Athlete, b: Athlete, dir: Vector3) -> void:
+	b.stagger = maxf(b.stagger, SHOVE_STAGGER) * sack_stagger
+	b.charge = -1.0
+	b.dunk_lock = -1.0
+	if b.has_ball:
+		_fumble(b, dir)
+		_count("fumbles")
+	b.tackle_cd = maxf(b.tackle_cd, LOST_CD)
+	a.grab_cd = maxf(a.grab_cd, STRIP_GRAB)
+
+
+## A light's swipe reaching the body of a carrier winding up (sackable): the ball knocked out of the wind-up along the
+## swipe, the carrier staggered, the light on its feet (no whiff). A "strip" with move swipe, then the sack.
+func _swipe_sack(a: Athlete, b: Athlete) -> void:
+	var bp := held_ball(b)
+	var winding := b.charge >= 0.0
+	var dir := Vector3(a.tackle_dir.x, 0, a.tackle_dir.z)
+	dir = dir.normalized() if dir.length_squared() > 1e-6 else Vector3(b.pos.x - a.pos.x, 0, b.pos.z - a.pos.z).normalized()
+	_release(b, bp, dir * STRIP_SPEED * 0.8 + Vector3.UP * STRIP_UP + Vector3(rng.randf_range(-1, 1), 0,
+			rng.randf_range(-1, 1)), "fumble")
+	b.grab_cd = 0.8
+	b.tackle_cd = maxf(b.tackle_cd, LOST_CD)
+	b.stagger = maxf(b.stagger, SHOVE_STAGGER * sack_stagger)
+	b.dunk_lock = -1.0
+	a.state = Athlete.State.RUN
+	a.timer = 0.0
+	a.hit_someone = true
+	a.vel *= 0.5
+	a.grab_cd = maxf(a.grab_cd, STRIP_GRAB)
+	_count("strips")
+	_count("fumbles")
+	_event({"type": "strip", "by": a.id, "on": b.id, "impact": 0.0, "move": "swipe", "ball": true, "dir": a.tackle_dir,
+			"at": bp, "stuffed": false, "charge_lost": winding, "speed": Vector3(a.vel.x, 0, a.vel.z).length(),
+			"by_role": a.role, "on_role": b.role, "sack": true})
+	_sack_event(a, b, "swipe", false)
+
+
+## A sack happened (after its hit / strip event): the count and a "sack" event (SACKED! on screen).
+func _sack_event(a: Athlete, b: Athlete, move: String, hard: bool) -> void:
+	_count("sacks")
+	_event({"type": "sack", "by": a.id, "on": b.id, "move": move, "hard": hard, "by_role": a.role, "on_role": b.role,
+			"at": b.center()})
+
+
+## a is on the team with the ball, in play, and hasn't got it: with lead_blocks its melee button is a block.
+func blocking(a: Athlete) -> bool:
+	return phase == Phase.PLAY and ball.holder != null and ball.holder.team == a.team and not a.has_ball
+
+
+## The melee button as a lead block: a short lunge where the person aims (with directional tackles, the stick's way)
+## or where a bot pushes. A "tackle" event with move "block".
+func _block(a: Athlete) -> bool:
+	var dir := _move_dir(a) if a.intent.dir_tackle and aiming(a) else _aim_dir(a)
+	a.start_block(dir)
+	_count("block_tries")
+	_event({"type": "tackle", "who": a.id, "move": "block", "dir": dir})
+	return true
+
+
+## Lead blocks, each tick after the other contact. A block lunge that touches an opponent (not one with the ball, down,
+## dunking or tied up already; the nearest) ties him up or pancakes him (_engage). Every tied-up pair slides as its
+## pushes say until its time is up, or a hit, the ball or the end of play breaks it up (_hold_pair). Runs whatever the
+## rule says (a pair tied up as it was turned off still lets go); with nobody blocking it changes nothing.
+func _lead_blocks(dt: float) -> void:
+	for a in athletes:
+		if a.state != Athlete.State.BLOCK:
+			continue
+		var best: Athlete = null
+		var best_d := INF
+		for b in athletes:
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or b.lock_t > 0.0 or b.has_ball:
+				continue
+			var d := b.center() - a.center()
+			var flat := Vector2(d.x, d.z).length()
+			if flat > a.radius() + b.radius() + BLOCK_REACH or absf(d.y) > 1.5:
+				continue
+			if flat < best_d:
+				best_d = flat
+				best = b
+		if best != null:
+			_engage(a, best)
+	for a in athletes:
+		if a.lock_t <= 0.0:
+			continue
+		if a.lock_lead:
+			_hold_pair(a, dt)
+		else:
+			var lead: Athlete = athletes[a.lock_with] if a.lock_with >= 0 and a.lock_with < athletes.size() else null
+			if lead == null or lead.lock_with != a.id or not lead.lock_lead:
+				a.lock_t = 0.0   # (its blocker was reset under it: a restart, practice moving robots)
+				a.lock_with = -1
+
+
+## A block lunge (a) touches b: a blocker pancake_ratio x b's power or more, closing at PANCAKE_SPEED, flattens him
+## (_pancake); else the two are tied up for block_lock s, less for a smaller blocker (x the power ratio, down to
+## BLOCK_HOLD_MIN of it), b's own lunge smothered. A "lead_block" event.
+func _engage(a: Athlete, b: Athlete) -> void:
+	var n := Vector3(b.pos.x - a.pos.x, 0, b.pos.z - a.pos.z)
+	n = n.normalized() if n.length() > 0.01 else Vector3(a.tackle_dir.x, 0, a.tackle_dir.z).normalized()
+	var ratio := a.power / b.power
+	var closing := a.vel.dot(n) - maxf(b.vel.dot(n), 0.0)
+	a.state = Athlete.State.RUN
+	a.timer = 0.0
+	a.hit_someone = true
+	if ratio >= pancake_ratio - 0.001 and closing >= PANCAKE_SPEED:
+		_pancake(a, b, n, closing)
+		return
+	if b.lunging() or b.state == Athlete.State.BLOCK:
+		b.state = Athlete.State.RUN
+		b.timer = 0.0
+	var t := block_lock * clampf(ratio, BLOCK_HOLD_MIN, 1.0)
+	a.lock_t = t
+	b.lock_t = t
+	a.lock_with = b.id
+	b.lock_with = a.id
+	a.lock_lead = true
+	b.lock_lead = false
+	a.facing = n
+	b.facing = -n
+	_count("lead_blocks")
+	_event({"type": "lead_block", "by": a.id, "on": b.id, "lock": t, "speed": closing, "by_role": a.role,
+			"on_role": b.role, "at": (a.center() + b.center()) * 0.5})
+
+
+## A pancake: the defender flattened like any hard hit (blown apart, back up a second later); a "hit" with pancake: true
+## (the sounds and shake of one), then a "pancake" event (PANCAKE! on screen).
+func _pancake(a: Athlete, b: Athlete, n: Vector3, closing: float) -> void:
+	var impact := maxf(hit_impact(a, b, n), HARD_HIT)
+	b.knock_down((n + Vector3.UP * 0.2).normalized(), impact)
+	a.vel *= 0.6
+	a.stagger = maxf(a.stagger, 0.1)
+	_count("pancakes")
+	_event({"type": "hit", "by": a.id, "on": b.id, "hard": true, "impact": impact, "fumble": false, "stuffed": false,
+			"aoe": false, "speed": closing, "angle": -1.0, "sprint": a.intent.sprint, "by_role": a.role,
+			"on_role": b.role, "charge_lost": false, "from_angle": -1.0, "paint": false, "wall": false, "pancake": true})
+	_event({"type": "pancake", "by": a.id, "on": b.id, "impact": impact, "speed": closing, "by_role": a.role,
+			"on_role": b.role})
+
+
+## One tied-up pair a tick (a the blocker): let go when its time is up, the play stops, either is down or dunking or
+## gets the ball, the other team gets the ball, or something pulls them apart; else they slide as one, from the
+## momentum they had toward the pushes (each robot's stick x its top speed x its power; BLOCK_DRAG of it), facing each
+## other and kept at arms' length (BLOCK_SPACE between the bodies).
+func _hold_pair(a: Athlete, dt: float) -> void:
+	var b: Athlete = athletes[a.lock_with] if a.lock_with >= 0 and a.lock_with < athletes.size() else null
+	var why := ""
+	if b == null or b.lock_with != a.id:
+		why = "lost"
+	elif phase != Phase.PLAY:
+		why = "play"
+	elif a.is_down() or b.is_down() or a.state == Athlete.State.DUNK or b.state == Athlete.State.DUNK:
+		why = "down"
+	elif a.has_ball or b.has_ball:
+		why = "ball"
+	elif ball.holder != null and ball.holder.team != a.team:
+		why = "turnover"
+	elif Vector2(b.pos.x - a.pos.x, b.pos.z - a.pos.z).length() > a.radius() + b.radius() + BLOCK_APART:
+		why = "apart"
+	else:
+		a.lock_t = maxf(a.lock_t - dt, 0.0)
+		b.lock_t = a.lock_t
+		if a.lock_t <= 0.0:
+			why = "time"
+	if why != "":
+		_unlock(a, b, why)
+		return
+	var pa := a.power
+	var pb := b.power
+	var cur := (Vector3(a.vel.x, 0, a.vel.z) * pa + Vector3(b.vel.x, 0, b.vel.z) * pb) / (pa + pb)
+	var want := (_push(a) * pa + _push(b) * pb) / (pa + pb) * BLOCK_DRAG
+	var v := cur.move_toward(want, BLOCK_EASE * dt)
+	for x: Athlete in [a, b]:
+		if x.grounded:
+			x.set_ground_vel(v, v.length())
+		else:
+			x.vel.x = v.x
+			x.vel.z = v.z
+	var d := Vector3(b.pos.x - a.pos.x, 0, b.pos.z - a.pos.z)
+	var dist := d.length()
+	if dist > 0.01:
+		var n := d / dist
+		a.facing = n
+		b.facing = -n
+		var gap := dist - (a.radius() + b.radius() + BLOCK_SPACE)
+		if absf(gap) > 0.02:
+			var wa := pb / (pa + pb)
+			var k := minf(1.0, 10.0 * dt)
+			a.nudge(n * gap * wa * k)
+			b.nudge(-n * gap * (1.0 - wa) * k)
+
+
+## Which way and how hard a tied-up robot pushes: its stick (or a bot's move) x its top speed, flat.
+static func _push(x: Athlete) -> Vector3:
+	var mv := Vector3(x.intent.move.x, 0, x.intent.move.z)
+	if mv.length() > 1.0:
+		mv = mv.normalized()
+	return mv * x.top_speed()
+
+
+## A pair let go: both free at once. A "lead_block_end" event (why: time / down / ball / turnover / apart / play / lost).
+func _unlock(a: Athlete, b: Athlete, why: String) -> void:
+	a.lock_t = 0.0
+	a.lock_with = -1
+	a.lock_lead = false
+	if b != null and b.lock_with == a.id:
+		b.lock_t = 0.0
+		b.lock_with = -1
+		b.lock_lead = false
+	_event({"type": "lead_block_end", "by": a.id, "on": b.id if b != null else -1, "why": why})
+
+
+## An interception (pick_burst on): burst_time s at burst_speed x top speed to run it back (Athlete.burst_t). A
+## "pick_burst" event.
+func _pick_burst(a: Athlete) -> void:
+	a.burst_t = burst_time
+	a.burst_k = burst_speed
+	_count("pick_bursts")
+	_event({"type": "pick_burst", "who": a.id, "secs": burst_time, "x": burst_speed})
+
+
 # --- the ball ---
 
 func _ball_step(dt: float) -> void:
@@ -1950,6 +2274,8 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
+	if how == "intercept" and pick_burst:
+		_pick_burst(best)
 	if ball.tipoff:
 		# The first hand on the tip-off: caught on its way down, before it ever hit the floor.
 		ball.tipoff = false

@@ -16,7 +16,7 @@ extends RefCounted
 ## On the ground an athlete slides over Arena's surface: pos sits on the ground and vel lies along it (so running up
 ## a mound and off its lip needs no physics engine). In the air it is a point under gravity. pos is always the feet.
 
-enum State { RUN, TACKLE, SPIN, DOWN, GETUP, DUNK, SWIPE, DASH, TRUCK }
+enum State { RUN, TACKLE, SPIN, DOWN, GETUP, DUNK, SWIPE, DASH, TRUCK, BLOCK }
 
 const GRAVITY := 24.0
 const RUN_SPEED := 8.0
@@ -80,6 +80,16 @@ const TRUCK_SPEED := 8.6       # (his sprint is 9.4, 8.0 carrying) x TRUCK_TIME 
 const TRUCK_TURN := 1.05       # rad/s: 60 degrees a second
 const TRUCK_COOLDOWN := 2.0
 const TRUCK_SLOW := 0.9        # speed kept through each defender he runs into
+# A lead block (Match.lead_blocks: the melee button without the ball while your team has it, state BLOCK): a short
+# lunge on top of the run-up; touching an opponent ties the two together (lock_t, Match._lead_blocks). A miss leaves
+# you a little off balance.
+const BLOCK_TIME := 0.3
+const BLOCK_KICK := 3.0
+const BLOCK_MIN := 4.0
+const BLOCK_MAX := 12.0
+const BLOCK_COOLDOWN := 1.3
+const BLOCK_MISS := 0.35
+const BURST_ACCEL := 2.0      # a pick-six burst (Match.pick_burst) speeds up acceleration this x its top-speed gain
 # The ball hand.
 const HAND_SIDE := 0.45        # x size: how far to the side of the body the carried ball sits
 const HAND_FWD := 0.3         # x size: and how far in front
@@ -205,6 +215,12 @@ var spin_in := 0.0                 # spin: the speed it came in at
 var spin_out := 0.0                # and goes out at
 var truck_hits: Array[int] = []    # truck: who it has run into already
 var whiffed := false               # a swipe just ran out with nothing (Match reads and clears it)
+# Contact rules (Match: sacks, lead blocks, pick-six bursts; off, these stay at rest).
+var lock_t := 0.0                  # s left tied up in a lead block (both robots of the pair; Match runs it)
+var lock_with := -1                # who with (athlete id), -1 when not
+var lock_lead := false             # the blocker of the pair (the other is the defender he tied up)
+var burst_t := 0.0                 # s left of a pick-six burst (an interception): top speed x burst_k
+var burst_k := 1.0
 
 
 func set_role(r: String) -> void:
@@ -255,6 +271,10 @@ func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	hand_t = 0.0
 	swap_t = 0.0
 	whiffed = false
+	lock_t = 0.0
+	lock_with = -1
+	lock_lead = false
+	burst_t = 0.0
 
 
 func radius() -> float:
@@ -393,6 +413,8 @@ func top_speed() -> float:
 		sp = BOOST_SPEED
 	if has_ball:
 		sp *= CARRY_SPEED
+	if burst_t > 0.0:
+		sp *= burst_k   # a pick-six burst (Match.pick_burst)
 	return sp
 
 
@@ -550,6 +572,28 @@ func start_truck(dir: Vector3) -> void:
 	set_ground_vel(dir, move_speed)
 
 
+## A lead block (Match._block): a short lunge the way dir points, on top of the run-up.
+func start_block(dir: Vector3) -> void:
+	state = State.BLOCK
+	timer = BLOCK_TIME
+	tackle_cd = BLOCK_COOLDOWN
+	tackle_dir = dir
+	facing = dir
+	hit_someone = false
+	charge = -1.0
+	var sp := block_speed(dir)
+	if grounded:
+		set_ground_vel(dir, sp)
+	else:
+		vel.x = dir.x * sp * 0.7
+		vel.z = dir.z * sp * 0.7
+
+
+## How fast a lead block thrown this way lunges: the run-up its way plus a small kick.
+func block_speed(dir: Vector3) -> float:
+	return clampf(_run_along(dir) + BLOCK_KICK, BLOCK_MIN, BLOCK_MAX)
+
+
 ## A big hit: off your feet, flung along dir, down for a second.
 func knock_down(dir: Vector3, impact: float) -> void:
 	state = State.DOWN
@@ -608,6 +652,7 @@ func tick(dt: float) -> void:
 	stagger = maxf(stagger - dt, 0.0)
 	ability_cd = maxf(ability_cd - dt, 0.0)
 	ability_t = maxf(ability_t - dt, 0.0)
+	burst_t = maxf(burst_t - dt, 0.0)
 	if ability_t <= 0.0:
 		boost_dir = Vector3.ZERO
 	if state != State.RUN and state != State.DUNK:
@@ -621,6 +666,9 @@ func tick(dt: float) -> void:
 					state = State.RUN
 					stagger = SWIPE_MISS
 					whiffed = true
+				State.BLOCK:
+					state = State.RUN
+					stagger = BLOCK_MISS
 				State.SPIN, State.TRUCK:
 					state = State.RUN
 				State.DASH:
@@ -652,7 +700,7 @@ func tick(dt: float) -> void:
 
 
 func _control() -> float:
-	if state != State.RUN:
+	if state != State.RUN or lock_t > 0.0:   # (tied up in a lead block: Match moves the pair)
 		return 0.0
 	return 0.35 if stagger > 0.0 else 1.0
 
@@ -694,6 +742,8 @@ func _move_ground(dt: float) -> void:
 		# or backwards); speed across it bleeds off at GRIP. Heavier robots have less of all three: they carry on.
 		# On a slope "the way you want to go" is the stick's direction laid along the ground.
 		var boost := 1.6 if boosting() else 1.0
+		if burst_t > 0.0:
+			boost = maxf(boost, 1.0 + (burst_k - 1.0) * BURST_ACCEL)   # a pick-six burst gets going quicker too
 		var dir := along_ground(want)
 		var target := minf(Vector2(want.x, want.z).length(), 1.0) * top_speed()
 		var par := v.dot(dir)
@@ -707,10 +757,12 @@ func _move_ground(dt: float) -> void:
 	else:
 		var brake := BRAKE * brake_mult
 		match state:
-			State.TACKLE, State.SWIPE:
+			State.TACKLE, State.SWIPE, State.BLOCK:
 				brake = 3.0
 			State.DOWN, State.GETUP:
 				brake = 16.0
+		if lock_t > 0.0:
+			brake = 0.0                  # a locked pair slides as Match drives it
 		brake *= (1.0 - steep) * hold    # no grip to stand still on the steep part
 		v = v.move_toward(Vector3.ZERO, brake * dt)
 	# Downhill pull on a slope: gravity's share along the ground.

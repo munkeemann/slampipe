@@ -1800,13 +1800,39 @@ func _check_developer() -> void:
 			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
 			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
 			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
+	# The contact rules (the right-hand column, after the try-outs): A flips each switch off, right steps each number
+	# up one; the match on takes them at once (Game.contact_rules).
+	var rule_keys := []
+	for r in Menus.DEV_ROWS:
+		if Settings.SPEC[r[1]].get("rule", false):
+			rule_keys.append(String(r[1]))
+	var rule_walk := []
+	for k in rule_keys:
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+		rule_walk.append(menus.state().focus)
+		await _pad(JOY_BUTTON_A if Settings.SPEC[k].def is bool else JOY_BUTTON_DPAD_RIGHT)
+	var rules_ok := rule_walk == rule_keys.map(func(k): return "set_" + k)
+	var got := []
+	for k in rule_keys:
+		var sp: Dictionary = Settings.SPEC[k]
+		var want_v: Variant = (not sp.def) if sp.def is bool else snappedf(float(sp.def) + float(sp.step), 0.01)
+		rules_ok = rules_ok and Settings.val(k) == want_v
+		if game.m != null:
+			rules_ok = rules_ok and game.m.get(k) == want_v
+		got.append("%s %s" % [k, (menus._setting_rows[k] as UiOption).value_text()])
+	_report("developer: the contact rules' column follows the try-outs (%s); A flips, right steps, and the match on takes them (%s; match %s)" % [
+			", ".join(rule_walk), ", ".join(got), Net.rules_text(game.m.rules()) if game.m != null else "none"], rules_ok
+			and rule_keys.size() == 8)
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true
 	for k in Settings.keys_in("developer"):
 		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
-	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f)" % [
+	if game.m != null:
+		reset_ok = reset_ok and game.m.sacks and game.m.lead_blocks and game.m.pick_burst \
+				and game.m.block_lock == Match.BLOCK_LOCK
+	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; the match's rules too)" % [
 			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge], f_btn == "dev_reset" and reset_ok
 			and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
 			and Settings.saves == 0)

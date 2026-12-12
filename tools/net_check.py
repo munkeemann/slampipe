@@ -6,11 +6,13 @@ exits 1 when anything failed.
 
 What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
+           --sacks=0 --burst=0
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal);
-                                                            the host's own shot power and pass speed
+                                                            the host's own shot power and pass speed, and contact
+                                                            rules (sacks and the pick-six burst off, lead blocks on)
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher --shot-power=110
-           --pass-speed=190
+           --pass-speed=190 --sacks=1 --blocks=0 --burst=1
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
@@ -31,6 +33,8 @@ Checks:
                     match (the bots filled round it), and the client's match has the host's line-ups
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
+  rules             the host's contact rules (Settings > Developer: sacks, lead blocks, pick-six burst and their
+                    numbers) are the client's match's too, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   modes             a person's own try-out modes (Settings > Developer: directional passing and tackles, and their
                     hoop wedge, teammate cone and contact arc) reach the host in their input
@@ -151,11 +155,12 @@ def main():
         "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
-                          "--shot-power=150", "--pass-speed=170", "--quit-after=%d" % (LIMIT - 20)], host_log)
+                          "--shot-power=150", "--pass-speed=170", "--sacks=0", "--burst=0",
+                          "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
-                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190",
-                            "--quit-after=%d" % (LIMIT - 30)], client_log)
+                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190", "--sacks=1", "--blocks=0",
+                            "--burst=1", "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
@@ -217,6 +222,14 @@ def main():
     check("ball", hv == (1.5, 1.7) and cv == hv,
           "host's match: shot power %s, pass speed %s; the client's (its own settings 1.1, 1.9): %s, %s"
           % (hv[0] if hv else "?", hv[1] if hv else "?", cv[0] if cv else "?", cv[1] if cv else "?"))
+
+    # contact rules: the host's, on the client too (its own settings the other way round)
+    hr = find(H, r"match 1 start, seed .*; rules (.*)$")
+    cr = find(C, r"match 1 start at tick .*; rules (.*)$")
+    want = "sacks off, lead blocks on, pick-six burst off"
+    check("rules", hr is not None and cr is not None and hr.group(1).startswith(want) and cr.group(1) == hr.group(1),
+          "host's match: %s; the client's (its own: sacks on, lead blocks off, pick-six burst on): %s"
+          % (hr.group(1) if hr else "?", cr.group(1) if cr else "?"))
 
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
