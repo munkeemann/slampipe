@@ -28,6 +28,12 @@ extends Node
 ## from the replay's camera (no distance), pitched down with its speed: REPLAY_PITCH at the slowest, so the hits,
 ## the swish and the dunk come out deep and drawn out in the slow motion. replay(true) whooshes it in.
 ##
+## A few sounds hang on what the match looked like at that moment, not just on the event: a contested shot (a
+## defender close enough to widen it), a carrier who kept the ball through a soft hit, an alley-oop (a pass caught in
+## the air and dunked). event() notes what it saw in the event itself ("sfx_contest", "sfx_held", "sfx_oop"; see
+## _noted) the first time it hears it, before Game tapes the event for the replay and a host sends it to its clients,
+## so the replay and every online PC play the same sounds without looking at a match that has moved on.
+##
 ## Headless runs stay silent: everything runs and plays counts every sound that would start, but no player starts
 ## (a sound still playing when a smoke run quits would outlive it). tools/sound_check.gd sets headless_play to start
 ## them anyway, on the dummy audio driver.
@@ -50,16 +56,23 @@ const SOUNDS := {
 	"jump": {"db": -7.0, "max": 2, "pv": 0.06, "dv": 1.5}, "step": {"db": -15.0, "max": 2, "pv": 0.08, "dv": 2.0},
 	"reassemble": {"db": -5.0, "max": 3, "pv": 0.04, "dv": 1.0},
 	"bump": {"db": -2.0, "max": 3, "pv": 0.05, "dv": 1.5}, "swipe": {"db": -3.0, "max": 3, "pv": 0.05, "dv": 1.5},
+	"lunge": {"db": -5.0, "max": 3, "pv": 0.05, "dv": 1.5}, "whiff": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.0},
+	"stuff": {"db": 0.0, "max": 2, "pv": 0.03, "dv": 0.5}, "strip": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"steal": {"db": -2.0, "max": 2, "pv": 0.05, "dv": 1.5}, "hold": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.5},
 	"tackle": {"db": 0.0, "max": 3, "pv": 0.04, "dv": 1.0}, "blowup": {"db": 0.0, "max": 3, "pv": 0.04, "dv": 1.0},
 	"slam": {"db": 0.0, "max": 2, "pv": 0.03, "dv": 0.5}, "shockwave": {"db": -1.0, "max": 2, "pv": 0.03, "dv": 0.5},
 	"throw": {"db": -3.0, "max": 2, "pv": 0.05, "dv": 1.5}, "shot": {"db": -2.0, "max": 2, "pv": 0.04, "dv": 1.0},
+	"contest": {"db": -4.0, "max": 2, "pv": 0.04, "dv": 1.0},
 	"charge": {"db": -6.0, "max": 6}, "fake": {"db": -3.0, "max": 2}, "call": {"db": -4.0, "max": 2, "pv": 0.03},
-	"whistle": {"db": -3.0, "max": 1}, "goal": {"db": -2.0, "max": 1}, "dunk": {"db": -1.0, "max": 1},
+	"whistle": {"db": -3.0, "max": 1}, "goal": {"db": -2.0, "max": 1}, "dunk": {"db": -1.0, "max": 1}, "oop": {"db": -3.0, "max": 1},
 	"buzzer": {"db": -2.0, "max": 1}, "banner": {"db": -5.0, "max": 1},
 	"ui_move": {"db": -4.0, "max": 2}, "ui_accept": {"db": -3.0, "max": 2}, "ui_back": {"db": -3.0, "max": 2},
+	# the d-pad play calls (LOB, SCREEN, SPREAD, GO LONG): ready for them, not on any event yet (HOOKS "@playcall")
+	"call_lob": {"db": -4.0, "max": 2}, "call_screen": {"db": -4.0, "max": 2}, "call_spread": {"db": -4.0, "max": 2},
+	"call_long": {"db": -4.0, "max": 2},
 }
 ## Game-wide sounds: on the SFX bus, never ducked (everything else plays on World, which a score ducks).
-const GLOBAL := ["swish", "goal", "dunk", "whistle", "buzzer", "banner", "ui_move", "ui_accept", "ui_back"]
+const GLOBAL := ["swish", "goal", "dunk", "oop", "whistle", "buzzer", "banner", "ui_move", "ui_accept", "ui_back"]
 const VARIANTS := 3            # <name>.wav, <name>-2.wav, <name>-3.wav
 
 ## What plays when: sim event type -> the sounds it can start (event()); "@..." are read off the sim each tick
@@ -67,15 +80,15 @@ const VARIANTS := 3            # <name>.wav, <name>-2.wav, <name>-3.wav
 ## here, and every sound is used.
 const HOOKS := {
 	"kickoff": ["whistle"], "tipoff_count": ["ui_move"], "tipoff_drop": ["whistle"],
-	"goal": ["swish", "goal", "dunk"],
+	"goal": ["swish", "goal", "dunk", "oop"],
 	"over": ["buzzer", "banner"],
 	"overtime": ["banner"],
-	"pass": ["throw"], "shot": ["shot"], "dunk_start": ["throw"],
-	"catch": ["catch"], "pickup": ["pickup"], "give": ["pickup"], "intercept": ["catch"], "block": ["catch", "bump"],
-	"tackle": ["swipe", "dash"],
-	"hit": ["tackle", "blowup", "bump"],
+	"pass": ["throw"], "shot": ["shot", "contest"], "dunk_start": ["throw"],
+	"catch": ["catch"], "pickup": ["pickup"], "give": ["pickup"], "intercept": ["steal"], "block": ["catch", "stuff"],
+	"tackle": ["swipe", "lunge"], "whiff": ["whiff", "hold"],
+	"hit": ["tackle", "blowup", "bump", "stuff", "hold"],
 	"shockwave": ["shockwave"],
-	"bump": ["bump"], "strip": ["bump", "swipe"], "steal": ["catch"], "clash": ["bump"],
+	"bump": ["bump", "hold"], "strip": ["bump", "strip", "stuff"], "steal": ["steal", "stuff"], "clash": ["bump"],
 	"spin": ["spin"], "dash": ["dash"], "truck": ["truck"],
 	"ability": ["boost", "jet", "slam"],
 	"jump": ["jump"], "fake": ["fake"], "call": ["call"],
@@ -83,6 +96,7 @@ const HOOKS := {
 	"@skrrt": ["skrrt"], "@launch": ["launch"], "@land": ["land"], "@step": ["step"], "@reassemble": ["reassemble"],
 	"@charge": ["charge"], "@start": ["banner"],
 	"@ui": ["ui_move", "ui_accept", "ui_back"],
+	"@playcall": ["call_lob", "call_screen", "call_spread", "call_long"],   # the d-pad play calls: no event yet
 }
 
 const VOICES := 24             # one-shot players
@@ -116,6 +130,11 @@ const DROP_AIR := 1.1
 const CADENCE := {"crusher": 1.5, "dasher": 1.7, "hopper": 1.9}   # strides a second, + 0.05 per m/s
 const STEP_SPRINT := 7.5       # m/s: faster than this (and sprinting) to be heard
 const PITCH := {"crusher": 0.82, "dasher": 1.0, "hopper": 1.18}
+const OOP_SECS := 2.0          # an alley-oop: the goal within this long of starting the dunk from a catch in the air
+# a contested shot: heard from Match.contest() CONTEST_MIN (a defender about the shooter's size; not a smaller one on
+# a bigger shooter), quiet there and full from CONTEST_FULL (a much bigger robot, a Sentinel in his paint)
+const CONTEST_MIN := 1.25
+const CONTEST_FULL := 2.0
 
 static var current: Node = null    # the one playing (Menus calls Audio.ui through it)
 static var headless_play := false  # tools: start the players under the headless display too
@@ -155,6 +174,8 @@ var _ball_v := Vector3.ZERO
 var _ball_p := Vector3.ZERO
 var _ball_free := false
 var _ball_t := -1.0                # _sim_t of the last bounce sound
+var _air_catch := {}               # athlete id -> true: caught a pass in the air and hasn't landed since
+var _oops := {}                    # athlete id -> _sim_t it started a dunk from such a catch (an alley-oop on the way)
 
 
 func _ready() -> void:
@@ -457,6 +478,13 @@ func event(e: Dictionary) -> void:
 			duck()
 			play("swish")
 			play("dunk" if e.get("kind", "") == "dunk" else "goal")
+			# an alley-oop: the dunker caught a pass in the air and dunked it before coming down
+			var oop: bool = e.get("kind", "") == "dunk" and _sim_t - float(_oops.get(int(e.get("by", -1)), -99.0)) < OOP_SECS
+			if _noted(e, "sfx_oop", func() -> bool: return oop, false):
+				play("oop")
+			if not _replaying:
+				_oops.clear()
+				_air_catch.clear()
 		"over":
 			play("buzzer")
 			_after(1.1, "banner")
@@ -469,13 +497,30 @@ func event(e: Dictionary) -> void:
 				var nm := "shot" if e.type == "shot" else "throw"
 				play_at(nm, who.pos, lerpf(-7.0, 0.0, f), lerpf(0.92, 1.12, f) * randf_range(0.97, 1.03))
 				_jumped[who.id] = true   # a dunk leaves the ground on purpose
-		"catch", "intercept", "steal":
+				# a defender close enough to widen the shot (Match.contest): his hand in the shooter's face, louder and
+				# lower the more he widens it (a bigger robot, a Sentinel in his paint)
+				if e.type == "shot":
+					var k := float(_noted(e, "sfx_contest", func() -> float: return m.contest(who), 1.0))
+					if k >= CONTEST_MIN:
+						var c := clampf((k - CONTEST_MIN) / (CONTEST_FULL - CONTEST_MIN), 0.0, 1.0)
+						play_at("contest", who.pos, lerpf(-7.0, 0.0, c), lerpf(1.06, 0.94, c) * randf_range(0.97, 1.03))
+				if e.type == "dunk_start" and not _replaying and _air_catch.has(who.id):
+					_oops[who.id] = _sim_t
+		"catch":
 			if who != null:
 				play_at("catch", who.pos, 0.0, randf_range(0.95, 1.05))
+				if not _replaying and not who.grounded:
+					_air_catch[who.id] = true
+		"intercept", "steal":
+			# a turnover: snatched out of the air or out of a carrier's hands
+			if who != null:
+				play_at("steal", who.pos, 0.0, randf_range(0.95, 1.05))
+				if e.get("stuffed", false):
+					play_at("stuff", who.pos, -2.0, 1.05)
 		"block":
 			if who != null:
-				play_at("catch", who.pos, 0.0, 0.9)
-				play_at("bump", who.pos, -4.0, 1.1)
+				play_at("catch", who.pos, -3.0, 0.9)
+				play_at("stuff", who.pos, -3.0, 1.1)
 		"pickup", "give":
 			if who != null:
 				play_at("pickup", who.pos, 0.0, randf_range(0.95, 1.08))
@@ -485,22 +530,37 @@ func event(e: Dictionary) -> void:
 					"swipe":
 						play_at("swipe", who.pos, 0.0, randf_range(0.95, 1.1))
 					"shoulder":
-						play_at("dash", who.pos, -6.0, 0.85)
+						play_at("lunge", who.pos, -2.0, randf_range(0.97, 1.05) * _pitch(who))
 					_:
-						play_at("dash", who.pos, -4.0, 0.7)
+						play_at("lunge", who.pos, 0.0, randf_range(0.97, 1.03) * _pitch(who))
+		"whiff":
+			if who != null:
+				play_at("whiff", who.pos, 0.0, randf_range(0.95, 1.05))
+				# it reached the carrier but not the ball (on the far side, or tucked by a bigger robot): he kept it
+				if int(e.get("on", -1)) >= 0:
+					var kept: Athlete = m.athletes[int(e.on)]
+					play_at("hold", kept.pos, -3.0, randf_range(0.97, 1.03) * _pitch(kept))
 		"hit":
 			var on: Athlete = m.athletes[int(e.on)]
 			if bool(e.get("hard", false)):
-				if not bool(e.get("slam", false)):
+				if e.get("stuffed", false):
+					play_at("stuff", on.pos, 0.0, randf_range(0.97, 1.03))   # STUFFED: the dunk swatted
+				elif not bool(e.get("slam", false)):
 					play_at("tackle", on.pos, 0.0, randf_range(0.92, 1.05) * _pitch(on))
 				play_at("blowup", on.pos, 0.0, randf_range(0.94, 1.06))
 			else:
 				play_at("bump", on.pos, -1.0, randf_range(0.9, 1.05) * _pitch(on))
+				# knocked aside (or a Sentinel in his paint leaning into it) and still holding the ball
+				if _noted(e, "sfx_held", func() -> bool: return on.has_ball, false):
+					play_at("hold", on.pos, -1.0, randf_range(0.97, 1.03) * _pitch(on))
 		"bump", "strip":
 			var on2: Athlete = m.athletes[int(e.on)]
 			play_at("bump", on2.pos, 0.0, randf_range(0.95, 1.05) * _pitch(on2))
 			if e.type == "strip":
-				play_at("swipe", on2.pos, -2.0, 1.2)
+				# the ball knocked loose; STUFFED if it was on its way into a dunk
+				play_at("stuff" if e.get("stuffed", false) else "strip", on2.pos, -1.0, randf_range(0.96, 1.04))
+			elif e.get("ball", false):
+				play_at("hold", on2.pos, -1.0, randf_range(0.97, 1.03) * _pitch(on2))   # a shoulder on a carrier who kept it
 		"clash":
 			play_at("bump", m.athletes[int(e.a)].pos, -5.0, 0.9)
 		"shockwave":
@@ -525,6 +585,16 @@ func event(e: Dictionary) -> void:
 		"call":
 			if who != null:
 				play_at("call", who.pos, 0.0, _pitch(who))
+
+
+## What this event noted under `key` the first time it was heard; else live() (what the match shows right now), noted
+## in the event for the replay's copy and the clients. A replay never looks at the match: `none` if it wasn't noted.
+func _noted(e: Dictionary, key: String, live: Callable, none: Variant) -> Variant:
+	if not e.has(key):
+		if _replaying:
+			return none
+		e[key] = live.call()
+	return e[key]
 
 
 # --- read off the sim every tick ---
@@ -567,6 +637,8 @@ func _new_match(m: Match) -> void:
 		_was_state.append(Athlete.State.RUN)
 		_stride.append(0.0)
 	_ball_free = false
+	_air_catch.clear()
+	_oops.clear()
 	_stop_hums()
 	play("banner")
 
@@ -603,6 +675,7 @@ func _robot(a: Athlete, dt: float) -> void:
 		_air[i] = float(_air[i]) + dt
 		_fall[i] = maxf(float(_fall[i]), -a.vel.y)
 	elif not _was_ground[i]:
+		_air_catch.erase(i)   # down without dunking it: no alley-oop
 		var fall := float(_fall[i])
 		var drop := maxf(DROP_V, Athlete.JUMP_V * a.jump_mult * DROP_JUMP)
 		if (fall >= drop or float(_air[i]) >= DROP_AIR) and not a.is_down():
