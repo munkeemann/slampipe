@@ -1487,6 +1487,46 @@
    "rate": 44100,
    "seconds": 1.2,
    "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "4": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "5": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "6": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "7": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
+  },
+  "8": {
+   "cost": "7",
+   "format": "pcm_44100",
+   "inf": 0.65,
+   "rate": 44100,
+   "seconds": 1.2,
+   "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble. Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
   }
  },
  "spin": {
