@@ -3258,6 +3258,33 @@ func _dir_passes() -> void:
 	var late := dir_throw(true, func(i): return stick_at(45.0) if i >= 12 else stick_at(-45.0))
 	ok((late.left as Athlete).has_ball and not (late.right as Athlete).has_ball,
 			"the stick is read at the release: right while winding up, left as it's let go: the left teammate")
+	# The stick let go with the throw (the user's 12 Dec log): pushed 90 degrees right (+z here, nobody that way) while
+	# it winds up, then back in the middle a moment before it's let go, or springing back past the middle as it is:
+	# still the push (Match.pass_stick), the ball leaving exactly that way. Let go well before: the crosshair, as ever.
+	var right90 := Vector3(0, 0, 1)
+	var cases := [["back in the middle 0.1 s before", func(i): return stick_at(-90.0) if i < 7 else Vector2.ZERO, true],
+			["springing back past the middle as it's let go", func(i): return stick_at(-90.0) if i < 13 else stick_at(90.0) * 0.45, true],
+			["springing back on its way, a tick in the middle first", func(i): return stick_at(-90.0) if i < 11 else (Vector2.ZERO if i == 11 else stick_at(90.0) * 0.4), true],
+			["let go 0.2 s before", func(i): return stick_at(-90.0) if i < 1 else Vector2.ZERO, false]]
+	for c in cases:
+		var g := dir_throw(true, c[1], {"setup": func(_m, a: Athlete, _l, _r): a.stick_age = 9.0})
+		var ge := dir_pass_event(g.events)
+		var gv: Vector3 = ge.get("v", Vector3.ZERO)
+		var g_off := rad_to_deg(Vector3(gv.x, 0, gv.z).angle_to(right90)) if not ge.is_empty() else -1.0
+		if c[2]:
+			ok(not ge.is_empty() and g_off < 0.5 and absf(float(ge.get("stick_hd", 99.0)) - 0.0) < 0.5
+					and absf(float(ge.get("hd", 99.0)) - 0.0) < 0.5 and float(ge.get("late", -1.0)) >= 0.0,
+					"the stick %s: still a directional pass the way it was pushed (%.2f degrees off; late %.3f s)" % [c[0], g_off,
+					ge.get("late", -1.0)])
+		else:
+			ok(ge.is_empty() and not find(g.events, "pass").is_empty(),
+					"the stick %s: the crosshair decides, as ever (no directional pass)" % c[0])
+	# A teammate practice keeps out of play (Athlete.benched: on the far deck, never catching) isn't a mark: the stick
+	# right at them is a flat pass along it.
+	var bench := dir_throw(true, left45, {"setup": func(_m, _a, l: Athlete, _r): l.benched = true})
+	var be := dir_pass_event(bench.events)
+	ok(not be.is_empty() and int(be.get("to", 0)) == -1,
+			"a benched teammate (practice) that way isn't passed to: a flat pass along the stick (%s)" % str(be.get("to")))
 	# Nobody that way (90 degrees right of the crosshair is +z here): a flat pass along the stick, further the longer
 	# it's held, chest high DIR_PASS_NEAR to DIR_PASS_FAR m out.
 	var reach := {}
