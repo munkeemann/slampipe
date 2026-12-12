@@ -177,6 +177,7 @@ var stamina := 1.0
 var winded := false
 var has_ball := false
 var charge := -1.0                 # seconds a throw has been held; -1 when not charging (a person's power: Match.throw_power)
+var throw_pass := false            # a person's wind-up is a directional pass (Intent.dir_pass, off the hoop when pressed)
 var air_time := 0.0
 var dunk_side := 0
 var dunk_t := 0.0

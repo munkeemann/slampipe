@@ -8,6 +8,9 @@ extends Control
 ## it goes grey while the robot is winded.
 ## Holding the ball with the crosshair on open air, a small ring above the crosshair marks the way a held throw
 ## leaves (Match.LOFT higher: aim the crosshair lower than the arc you want, and the camera stays up).
+## Winding up a directional pass (Settings' Developer page: Match.dir_pass_way), a short arrow on the floor from the
+## robot's feet shows the way the ball will go: the one help a pass gets, since there the stick aims it, not the
+## crosshair.
 ## Their ability's name with a thin cooldown bar sits in a corner: under the tag (top left) when the screen is split,
 ## bottom left on a full screen. Ready is gold; cooling down is grey with the seconds left.
 ## A set play called on their team (1-4 / the d-pad) shows as a word for a moment: LOB, SCREEN, SPREAD or GO LONG,
@@ -28,6 +31,8 @@ const POWER_DOWN := Color(1.0, 0.5, 0.32)   # the power bar on its way back down
 const CALL_SIDE := 40.0        # the called play's word: its left edge this far right of the crosshair (canvas px at
 const CALL_W := 300.0          # scale 1), in a box this wide, level with the crosshair
 const CALL_FADE := 0.35        # s: it fades out over its last this-long
+const ARROW_FROM := 0.9        # m from the robot's feet along the floor: where the directional pass's arrow starts ...
+const ARROW_TO := 3.4          # ... and where its head is
 
 var cam: Camera3D
 var athlete_id := -1
@@ -49,6 +54,7 @@ var _role := ""
 var _tag_name := ""
 var reticle := 0.0             # where the crosshair is: this fraction of the way from the middle up to the top (PlayerCam)
 var loft_at := Vector2(-1, -1)  # the held throw's way out on this overlay (Match.LOFT over the crosshair); off: < 0
+var pass_arrow := PackedVector2Array()   # a directional pass's arrow on this overlay: [tail, head]; off: empty
 var _top_inset := 0.0          # the tag starts this far down (SplitScreen: the score panel is over this cell's corner)
 
 
@@ -219,6 +225,13 @@ func _draw() -> void:
 	if loft_at.x >= 0.0:
 		draw_arc(loft_at, 6.0 * k, 0.0, TAU, 20, SHADOW, 4.0 * k)
 		draw_arc(loft_at, 6.0 * k, 0.0, TAU, 20, color, 1.8 * k)
+	# A directional pass's way: an arrow from the robot (with an outline, like the crosshair).
+	if pass_arrow.size() == 2:
+		for pass_i in 2:
+			var col := SHADOW if pass_i == 0 else color
+			var wid := (6.0 if pass_i == 0 else 3.0) * k
+			for seg in _arrow_lines():
+				draw_line(seg[0], seg[1], col, wid)
 	# The throw's power while it's held: a plain bar under the crosshair (how hard, not whether it's right).
 	if power >= 0.0:
 		var w := 90.0 * k
@@ -253,6 +266,24 @@ func set_loft(at: Vector2) -> void:
 	if not at.is_equal_approx(loft_at):
 		loft_at = at
 		queue_redraw()
+
+
+## Called every frame: the directional pass's arrow, [tail, head] on this overlay (empty: none).
+func set_pass_arrow(pts: PackedVector2Array) -> void:
+	if pts.size() != pass_arrow.size() or (pts.size() == 2 and not (pts[0].is_equal_approx(pass_arrow[0])
+			and pts[1].is_equal_approx(pass_arrow[1]))):
+		pass_arrow = pts
+		queue_redraw()
+
+
+## The arrow's three strokes: the shaft and the two sides of its head (empty without an arrow).
+func _arrow_lines() -> Array:
+	if pass_arrow.size() != 2 or pass_arrow[0].distance_to(pass_arrow[1]) < 1.0:
+		return []
+	var t := pass_arrow[0]
+	var h := pass_arrow[1]
+	var back := (t - h).normalized() * minf(18.0 * _scale(), t.distance_to(h) * 0.5)
+	return [[t, h], [h, h + back.rotated(0.5)], [h, h + back.rotated(-0.5)]]
 
 
 ## For tools: the power bar now (-1: hidden).
@@ -315,6 +346,8 @@ func mock_shapes() -> Array:
 		out.append({"line": [c + dir * gap, c + dir * (gap + tick)], "color": color, "width": 2.4 * k})
 	if loft_at.x >= 0.0:
 		out.append({"rect": Rect2(loft_at - Vector2(6, 6) * k, Vector2(12, 12) * k), "color": color, "outline": 1.8 * k})
+	for seg in _arrow_lines():
+		out.append({"line": [seg[0], seg[1]], "color": color, "width": 3.0 * k})
 	if power >= 0.0:
 		var w := 90.0 * k
 		var r := Rect2(c + Vector2(-w * 0.5, 34.0 * k), Vector2(w, 6.0 * k))

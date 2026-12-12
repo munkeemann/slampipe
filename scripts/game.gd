@@ -205,6 +205,11 @@ func apply_settings() -> void:
 		c.mouse_sens = Controls.MOUSE_SENS * float(Settings.val("mouse_sens"))
 		c.pad_sens = float(Settings.val("pad_sens"))
 		c.invert_y = bool(Settings.val("invert_y"))
+		c.dir_pass = bool(Settings.val("dir_pass"))
+		c.dir_tackle = bool(Settings.val("dir_tackle"))
+		c.wedge = float(Settings.val("hoop_wedge"))
+		c.pass_cone = float(Settings.val("pass_cone"))
+		c.contact_arc = float(Settings.val("contact_arc"))
 	PlayerCam.fov_scale = float(Settings.val("fov")) / PlayerCam.HFOV
 	split.refit()
 	hud.set_hints(bool(Settings.val("hints")))
