@@ -60,7 +60,7 @@ var _first := true
 func _ready() -> void:
 	_rng.seed = 7919 + athlete_id   # shake is part of the aim ray: keep runs repeatable
 	near = 0.1
-	far = 400.0
+	far = ArenaView.VIEW_FAR   # out to the city's horizon
 	fit_aspect(16.0 / 9.0)
 
 
