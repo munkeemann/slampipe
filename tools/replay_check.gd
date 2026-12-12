@@ -183,7 +183,7 @@ func _run_to_replay(game, secs: float, track: Dictionary) -> Dictionary:
 		var row := []
 		for a in m.athletes:
 			row.append([a.pos, a.state, a.has_ball, a.ball_side, a.swap_t, a.charge, a.grounded])
-		track[m.time] = {"a": row, "b": m.ball.pos, "h": m.ball.holder.id if m.ball.holder else -1}
+		track[m.time] = {"a": row, "b": m.ball.pos, "bp": m.ball.prev_pos, "h": m.ball.holder.id if m.ball.holder else -1}
 		game.step_frame(DT)
 	return {"ok": false}
 
@@ -326,7 +326,9 @@ func _check_match(n: int) -> void:
 				seen["ball in the %s hand" % ("right" if g.ball_side > 0 else "left")] = true
 			if views[i].is_exploded():
 				seen["blown apart (view)"] = true
-		var bwant: Vector3 = (r0.b as Vector3).lerp(r1.b, f)
+		# (From where the ball started the later tick, as every ball view draws it: that's the tick before's position,
+		# unless it was moved between ticks, like _drop_in's ball into the hole.)
+		var bwant: Vector3 = (r1.bp as Vector3).lerp(r1.b, f)
 		var gb := rp.ghost_ball()
 		if gb.holder != null:
 			bwant += gb.holder.carry_point() - gb.holder.ball_point()   # drawn in the holder's carry (Athlete.CARRY)
