@@ -12,7 +12,7 @@ What runs (under a minute):
                                                             two people on the client's couch; the first one's robot
                                                             sprints to its own end for 1.5 s once play starts
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
-  host2, client2 (the next port)                            a host that quits 14 s in, mid-match
+  host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
 The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
 later) and the host stops 6 s after that (--net-test). They log "net: H ..." / "net: C ..." lines (positions every
 10 host ticks, goals, who plays which robot), which this reads. --keep=DIR keeps the logs there.
@@ -25,8 +25,10 @@ Checks:
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
   version           the other build is turned away with "update your game", and never gets a robot
-  host quit         (a second host and client on the next port) a host quitting mid-match sends the client back to
-                    its menu, told "The host closed the game."
+  rematch           (a second host and client on the next port) the host's rematch starts on the client too, with
+                    its robot, and its picture matches the host's
+  host quit         then the host quitting mid-match sends the client back to its menu, told "The host closed the
+                    game."
   errors            no engine or script errors in any of the games
   bandwidth         what the host sends one client, on average, in kB/s (must stay under 100)
 """
@@ -133,11 +135,12 @@ def main():
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
     finish(stranger, 60)
-    # Meanwhile on the next port: a host that quits mid-match while a client plays on.
-    host2 = launch(godot, ["--host", "--start-when=1", "--port=%d" % (port + 1), "--quit-after=14"], host2_log)
+    # Meanwhile on the next port: a host that starts a rematch 5 s into the match, then quits while a client plays on.
+    host2 = launch(godot, ["--host", "--start-when=1", "--net-test", "--net-rematch-at=5", "--port=%d" % (port + 1),
+                           "--quit-after=16"], host2_log)
     time.sleep(2.0)
-    client2 = launch(godot, ["--join=127.0.0.1", "--port=%d" % (port + 1), "--humans=1", "--quit-after=18"],
-                     client2_log)
+    client2 = launch(godot, ["--join=127.0.0.1", "--port=%d" % (port + 1), "--humans=1", "--net-test",
+                             "--quit-after=20"], client2_log)
     finish(client2, 60)
     finish(host2, 60)
     finish(client, LIMIT)
@@ -239,8 +242,22 @@ def main():
     check("version", refused is not None and h_refused is not None and not stranger_robot,
           '"%s"' % refused.group(1) if refused else "the other build was not turned away")
 
+    # rematch
+    H2, C2 = lines(host2_log, "H"), lines(client2_log, "C")
+    m2 = find(C2, r"match 2 start at tick (\d+), my athletes \[([\d, ]*)\]")
+    hp2, cp2 = positions(H2), positions(C2)
+    after = sorted(k for k in set(hp2) & set(cp2) if m2 and k > int(m2.group(1)))
+    worst2 = 0.0
+    for k in after:
+        for i in range(6):
+            worst2 = max(worst2, max(abs(a - b) for a, b in zip(hp2[k][1][i], cp2[k][1][i])))
+    check("rematch", find(H2, r"test: rematch") is not None and m2 is not None and m2.group(2).strip() != ""
+          and len(after) >= 20 and worst2 <= TOL,
+          "the host's rematch reached the client (%s), %d host ticks of it compared, furthest apart %.3f m"
+          % ("match 2 at host tick %s, its athletes [%s]" % (m2.group(1), m2.group(2)) if m2 else "no match 2",
+             len(after), worst2))
+
     # host quits
-    C2 = lines(client2_log, "C")
     told = find(C2, r"lost: (.*)")
     menu = find(C2, r"smoke: .*mode MENU")
     played = find(C2, r"match 1 start")

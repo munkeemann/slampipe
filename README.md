@@ -71,7 +71,7 @@ Tailscale network as a public one).
 
 What goes over the network: the host sends each joining PC a snapshot of the match 60 times a second (only what
 changed: about 360 bytes each, some 25 kB/s with the packets' own headers), and the goals, hits and other events
-reliably; each joining PC sends its people's controls 60 times a second (under 3 kB/s). There's no prediction yet: on
+reliably; each joining PC sends its people's controls 60 times a second (about 5 kB/s with the headers). There's no prediction yet: on
 a joining PC your robot answers your stick after a round trip to the host and back, plus about 70 ms, the jitter
 buffer that keeps the picture smooth. Only the throw's power bar is counted on your own PC (how long you've held
 throw), so the power you let go at is the power the host throws with.
@@ -529,7 +529,7 @@ Online: `--host` (host from the start: the join screen, with the `--humans` peop
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
 every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
 host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
-goal counts), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
+goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
 `--leave-after=goal` (a client leaves then, or 12 s after the first goal). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 

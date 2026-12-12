@@ -24,7 +24,8 @@ extends Node3D
 ##                           --join=ADDRESS[:PORT]   join one (its join screen, then the host's)
 ##                           --port=N    the port for both (else the Online port setting, 7777)
 ##                           --start-when=N   (host) start the match once N spots are taken from other PCs
-##                           --net-test, --net-goal-at=S, --net-build=X, --leave-after=S|goal   (tools/net_check.py)
+##                           --net-test, --net-goal-at=S, --net-rematch-at=S, --net-build=X, --leave-after=S|goal
+##                                       (tools/net_check.py)
 ## Online (scripts/net/net.gd): the host runs everything as above; a joined PC's devices are "net<peer>:<dev>" in its
 ## joined list and their robots get their intents from the network (Net.host_intents). A client mirrors the host's
 ## match (Net.client_advance) instead of stepping its own, and sends its people's intents (Net.send_intents).
