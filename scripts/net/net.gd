@@ -109,6 +109,7 @@ var _test_move := {}             # client --net-test: {id, from, to, calls}
 var _leave_at := -1.0
 var _leave_goal := false         # --leave-after=goal: leave LEAVE_GOAL s after the first goal (its replay over)
 const LEAVE_GOAL := 12.0
+const LEAVE_CALL_WAIT := 15.0    # --net-test client: up to this much longer, for its test call (_test_call_wait)
 var _pending := []               # client: packets that came in with the host's disconnect (see _stash)
 const BYE_GAP := 100             # ms between a goodbye leaving and the connection closing (so it lands first)
 var _held := {}                  # client: athlete id -> ticks this PC has held throw (for its wind-up, see _own_charge)
@@ -315,7 +316,7 @@ func begin_tick(dt: float) -> void:
 		elif st == MultiplayerPeer.CONNECTION_DISCONNECTED:
 			_lost("The connection to the host dropped.")
 			return
-		if _leave_at > 0.0 and _t >= _leave_at:
+		if _leave_at > 0.0 and _t >= _leave_at and not _test_call_wait():
 			_leave_at = -1.0
 			_log("leaving (--leave-after)" + summary())
 			if test and game._quit_after > 0.0:
@@ -1077,6 +1078,13 @@ func _test_input(id: int, it: Intent) -> void:
 		_test_move.calls = int(_test_move.calls) + 1
 		_test_move.next = _rt + 30
 		_log("test: athlete %d calls SPREAD at host tick %d" % [id, _rt])
+
+
+## --net-test: a client that hasn't made its test call yet (its team hasn't had the ball in play since) stays up to
+## LEAVE_CALL_WAIT s past its leave time for it: after a goal against it, its team restarts with the ball.
+func _test_call_wait() -> bool:
+	return test and not _test_move.is_empty() and int(_test_move.get("calls", 0)) == 0 \
+			and _t < _leave_at + LEAVE_CALL_WAIT
 
 
 ## --net-goal-at: the ball dropped into orange's target hole from just above it, as a shot by orange's first robot

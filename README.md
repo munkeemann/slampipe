@@ -674,10 +674,11 @@ Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays o
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
-every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
-host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
+every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts, then
+calls SPREAD (up to 3 times) while its team has the ball; a test host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
 goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
-`--leave-after=goal` (a client leaves then, or 12 s after the first goal), `--net-pick=ROLE` (a client's first
+`--leave-after=goal` (a client leaves then, or 12 s after the first goal; a `--net-test` client that hasn't made its
+test call yet stays up to 15 s more for it), `--net-pick=ROLE` (a client's first
 `--humans` bot picks that robot, `crusher` / `dasher` / `hopper`, through the host before the others join). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
