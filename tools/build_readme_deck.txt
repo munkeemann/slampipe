@@ -34,9 +34,12 @@ PLAYING
   in menus the d-pad or left stick moves, A picks, B goes back.
   Always start it from Steam (Gaming Mode is best). Double-clicked in Desktop Mode, the Deck's
   buttons act as a mouse and keyboard instead of a controller.
-  - Play: on the join screen press A to take a robot. Left stick left / right picks a team, up / down
-    a robot. The Menu button (three lines, right of the screen) starts. X changes how good the bots
-    are, Y goes to practice. Bots play every robot nobody took.
+  - Play: on the join screen press A to take a card. Left stick left / right picks a team, up / down
+    a spot, and L1 / R1 change your robot: Sentinel (the heavy), Vector (medium) or Relay (light).
+    The Menu button (three lines, right of the screen) starts. X changes how good the bots are, Y
+    goes to practice. Bots play every robot nobody took, and every card shows which robot it will
+    be. The bots make sure each team has a Sentinel, unless all three of a team are people: then
+    anything goes (three Relays is fine).
   - More people: pair more controllers (Bluetooth, or USB through a dock). Each one that presses A
     on the join screen gets a robot and the screen splits. Or play online: see below.
   - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
@@ -47,7 +50,8 @@ PLAYING ONLINE
   release: the game says "Update your game" when they differ. Bots fill the robots nobody plays.
   - Join: pick JOIN on the front menu. Type the host's address with the keypad under the box
     (the d-pad moves to a key, A types it), or press Steam + X for the keyboard. Then Connect,
-    and take a robot on the host's join screen with A. The host starts the match.
+    and take a card on the host's join screen with A (L1 / R1 pick your robot). The host starts
+    the match.
     The hosts you joined before are buttons on the same screen.
   - Host: pick HOST. The top of the join screen shows this Deck's addresses and port: read one
     out to whoever joins. When everyone has a robot, press the Menu button to start.

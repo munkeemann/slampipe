@@ -15,9 +15,9 @@ extends SceneTree
 const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
 const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1280, 800)]
-const SCENES := ["front", "practice", "lobby", "settings", "howto", "rules", "controls", "pause", "pause_controls",
-		"over", "hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad", "join",
-		"join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
+const SCENES := ["front", "practice", "lobby", "lobby_picks", "settings", "howto", "rules", "controls", "pause",
+		"pause_controls", "over", "hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad",
+		"join", "join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
 const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
@@ -106,6 +106,16 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game._join("pad1")
 			game.joined[2].slot = 0
 			game._refresh_lobby()
+		"lobby_picks":
+			# Robots picked: orange is three people on lights (no heavy: its note shows), teal's two people picked
+			# mediums and its bot plays the heavy.
+			menus.press("play")
+			game.joined = [{"device": "kb1", "team": 0, "slot": 0, "tag": "P1", "role": "hopper"},
+					{"device": "pad0", "team": 0, "slot": 1, "tag": "P2", "role": "hopper"},
+					{"device": "pad1", "team": 0, "slot": 2, "tag": "P3"},
+					{"device": "pad2", "team": 1, "slot": 0, "tag": "P4", "role": "dasher"},
+					{"device": "pad3", "team": 1, "slot": 2, "tag": "P5", "role": "dasher"}]
+			game._refresh_lobby()
 		"settings", "howto", "controls":
 			menus.press(scene)
 		_ when scene.begins_with("rules_"):
@@ -136,7 +146,7 @@ func _shoot(scene: String, size: Vector2i) -> void:
 		"client_lobby", "client_pause", "client_over":
 			_fake_client(game)
 			var roster := [{"device": "kb1", "team": 0, "slot": 1, "tag": "P1"},
-					{"device": "net5:kb1", "team": 1, "slot": 0, "tag": "P2"},
+					{"device": "net5:kb1", "team": 1, "slot": 0, "tag": "P2", "role": "hopper"},
 					{"device": "net6:pad0", "team": 1, "slot": 2, "tag": "P3"}]
 			game.net_lobby({"joined": roster, "skill": 2})
 			if scene != "client_lobby":

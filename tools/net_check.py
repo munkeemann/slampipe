@@ -8,9 +8,11 @@ What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal)
-  client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal
-                                                            two people on the client's couch; the first one's robot
-                                                            sprints to its own end for 1.5 s once play starts
+  client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher
+                                                            two people on the client's couch; the first one joins,
+                                                            picks the heavy through the host, then the second joins;
+                                                            the first one's robot sprints to its own end for 1.5 s
+                                                            once play starts
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
 The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
@@ -20,6 +22,8 @@ later) and the host stops 6 s after that (--net-test). They log "net: H ..." / "
 Checks:
   connects          the client gets in (welcome) and the host lets it in (ok)
   robots            the client's two people play two robots on the host (athlete N <- net<id>:fake0 / fake1)
+  pick              the client's first person picked the heavy on the host's join screen and plays it in the host's
+                    match (the bots filled round it), and the client's match has the host's line-ups
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
@@ -112,6 +116,14 @@ def find(ls, pattern):
     return None
 
 
+def since(ls, text):
+    """The lines after the first one containing text (none when no line does)."""
+    for i, l in enumerate(ls):
+        if text in l:
+            return ls[i + 1:]
+    return []
+
+
 def find_all(ls, pattern):
     r = re.compile(pattern)
     return [m for m in (r.search(l) for l in ls) if m]
@@ -130,7 +142,7 @@ def main():
                           "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
-                            "--quit-after=%d" % (LIMIT - 30)], client_log)
+                            "--net-pick=crusher", "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
@@ -168,6 +180,22 @@ def main():
     cl = [int(x) for x in cmine.group(1).split(",")] if cmine and cmine.group(1).strip() else []
     check("robots", len(mine) == 2 and sorted(mine) == sorted(cl),
           "host: athletes %s play for the client; client: its athletes %s" % (mine, cl))
+
+    # pick
+    lineup = r"line-ups orange ([a-z]+,[a-z]+,[a-z]+) teal ([a-z]+,[a-z]+,[a-z]+)"
+    picked = find(C, r"test: fake0 plays (\w+) on the host's join screen")
+    hpick = find(H, r"athlete (\d+) <- net%s:fake0 \(P\d, (\w+)\)" % my_id)
+    hl = find(H, r"match 1 start, seed \d+, " + lineup)
+    cline = find(C, r"match 1 start at tick \d+, my athletes \[[\d, ]*\], " + lineup)
+    hteams = (hl.group(1), hl.group(2)) if hl else None
+    cteams = (cline.group(1), cline.group(2)) if cline else None
+    filled = hteams is not None and hpick is not None and \
+        hteams[int(hpick.group(1)) // 3].split(",").count("crusher") == 1
+    check("pick", picked is not None and hpick is not None and hpick.group(2) == "crusher" and filled
+          and cteams == hteams,
+          "the client's fake0 picked %s on the host's join screen; on the host athlete %s plays %s; line-ups host %s, "
+          "client %s" % (picked.group(1) if picked else "nothing", hpick.group(1) if hpick else "-",
+                         hpick.group(2) if hpick else "-", hteams, cteams))
 
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
@@ -245,7 +273,8 @@ def main():
     # rematch
     H2, C2 = lines(host2_log, "H"), lines(client2_log, "C")
     m2 = find(C2, r"match 2 start at tick (\d+), my athletes \[([\d, ]*)\]")
-    hp2, cp2 = positions(H2), positions(C2)
+    # Only match 2's positions: host ticks count from 0 again in each match, so match 1's would share their numbers.
+    hp2, cp2 = positions(since(H2, "match 2 start")), positions(since(C2, "match 2 start"))
     after = sorted(k for k in set(hp2) & set(cp2) if m2 and k > int(m2.group(1)))
     worst2 = 0.0
     for k in after:

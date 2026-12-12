@@ -8,6 +8,10 @@ HOW TO START
 
 PLAYING
   - From the menu, start a match. Bots fill every robot nobody is playing.
+  - On the join screen each person picks their robot: Q / E on the keyboard, LB / RB on a
+    gamepad, through Sentinel (the heavy), Vector (medium) and Relay (light). Every card shows
+    the robot it will play, the bots' too. The bots make sure each team has a Sentinel, unless
+    all three of a team are people: then anything goes (three Relays is fine).
   - Up to 6 people can play on one PC: one on keyboard + mouse, the rest on gamepads
     (split screen). Or play online: see PLAYING ONLINE below.
   - Practice (the sandbox) is for trying shots alone.
@@ -18,10 +22,11 @@ PLAYING ONLINE
   the game says "Update your game" when they differ. Each PC can still have people on its
   couch, and bots fill the robots nobody plays.
   - Host: press HOST on the front menu. The top of the join screen shows this PC's addresses
-    and port. Read one out to whoever joins. People who join show up on the cards; when
-    everyone has a robot, press Start.
+    and port. Read one out to whoever joins. People who join show up on the cards and pick
+    their own robots; when everyone has one, press Start.
   - Join: press JOIN, type the host's address (and the port if they changed it), Connect.
-    Then take a robot on the join screen as usual. The host starts the match.
+    Then take a card and pick your robot on the join screen as usual. The host starts the
+    match.
   Getting the two PCs to talk:
   - Over the internet, the easy way is Tailscale (free, https://tailscale.com). Both of you
     install it and sign in; the host shares their PC with the other person's account. The one
