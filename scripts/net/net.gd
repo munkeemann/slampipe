@@ -43,6 +43,7 @@ const CFG := "user://online.cfg"
 enum Role { OFF, HOST, CLIENT }
 const MODE_LOBBY := 0            # Game.Mode.LOBBY and PAUSE (game.gd's enum, in its order)
 const MODE_PAUSE := 2
+const MODE_MATCH := 1
 enum Msg { HELLO = 1, WELCOME, REFUSE, LOBBY, PRESS, START, SNAP, EVENTS, INTENT, STATUS, BYE }
 
 var game: Node                   # scripts/game.gd
@@ -102,6 +103,7 @@ const LEAVE_GOAL := 12.0
 var _pending := []               # client: packets that came in with the host's disconnect (see _stash)
 const BYE_GAP := 100             # ms between a goodbye leaving and the connection closing (so it lands first)
 var _held := {}                  # client: athlete id -> ticks this PC has held throw (for its wind-up, see _own_charge)
+var _rematch_at := -1.0          # --net-rematch-at=SECONDS (a test host): a rematch that far into the first match
 var _goal_at := -1.0             # --net-goal-at=SECONDS (a test host): drop the ball into a hole then, until one counts
 const ALONE_QUIT := 6.0          # --net-test host: quit this long after the last online PC left
 var _fakes_sent := false
@@ -123,6 +125,8 @@ func _ready() -> void:
 			build = {"commit": a.substr(12), "build": ""}
 		elif a == "--net-test":
 			test = true
+		elif a.begins_with("--net-rematch-at="):
+			_rematch_at = float(a.substr(17))
 		elif a.begins_with("--net-goal-at="):
 			_goal_at = float(a.substr(14))
 		elif a == "--leave-after=goal":
@@ -305,6 +309,10 @@ func begin_tick(dt: float) -> void:
 			game.enter_menu()
 			return
 	if role == Role.HOST:
+		if _rematch_at > 0.0 and game.mode == MODE_MATCH and game.m != null and game.m.time >= _rematch_at:
+			_rematch_at = -1.0
+			_log("test: rematch")
+			game._start_match()   # as the final score's Rematch does
 		_host_status()
 		var now := Time.get_ticks_msec()
 		for id in _peers.keys():
@@ -780,6 +788,8 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 # --- client: the mirror ---
 
 func _on_start(d: Dictionary) -> void:
+	var early := _early   # (snapshots of this match that beat the START here: after the keyframe)
+	_early = []
 	_clear_mirror()
 	_match_n = int(d.get("n", 0))
 	host_replays = bool(d.get("replays", true))
@@ -807,9 +817,6 @@ func _on_start(d: Dictionary) -> void:
 	_log("match %d start at tick %d, my athletes %s" % [_match_n, _first, str(mine)])
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1}
-	# Snapshots that beat the START here.
-	var early := _early
-	_early = []
 	for pkt in early:
 		if (pkt as PackedByteArray)[1] == _match_n % 256:
 			_on_snap(pkt)
