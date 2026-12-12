@@ -22,6 +22,15 @@ var rimmed := false             # touched a rim since it was thrown
 var at_hole := false            # a person's throw aimed at the hole (an opponent taking it is a block)
 var tipoff := false             # the opening drop: hanging over centre court or falling, nobody has touched it and it
 								# hasn't hit the floor yet (the view marks the spot under it)
+# The kickoff after a score (Match: "the kickoff"), kept on the ball so the views draw it, the bots play it, and it goes
+# online and onto the replay's tape with the ball.
+var kick := ""                  # "set": lined up, the kicker holding it; "air": kicked, nobody has had it yet; "" else
+var kick_team := -1             # the last kickoff's kicking team (-1: none since the tip-off)
+var kick_t := 0.0               # s since the line-up ("set") or the kick ("air")
+var kick_far := false           # "air": it has gone Match.kick_onside past the line: the kicking team may take it
+var kick_ret := -1              # the receivers' returner (athlete id) while the return runs; -1 none
+var kick_call0 := ""            # orange's formation called while lined up (Match.KICK_FORMS); "" none called
+var kick_call1 := ""            # teal's
 
 
 ## Moves the loose ball one tick. Returns the side (+1 / -1) of a ring it dropped through, else 0.

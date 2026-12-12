@@ -79,6 +79,9 @@ var hold_t := 0.0              # s: how long I've had the ball (a carrier held u
 var jet_from := 0.0            # a jetter's long dunk: take off this far (flat) from the hole, then JET ...
 var jet_at := 0.0              # ... this long after take-off; 0 while not on one
 var playbook := true           # calls set plays (see "the playbook"); off, it still plays its part in a teammate's
+var kick_seen := -INF          # the kickoff line-up this bot last set up for (when it began: Match.time - Ball.kick_t)
+var kick_wait := 0.0           # the kicker: kick this long into the line-up
+var kick_lane := 0.0           # the kicking team: the lane (x) it covers down, from its spot in the line-up
 
 
 func _init(athlete: Athlete, match_ref: Match, skill_level: float = 0.6, seed_value: int = 0) -> void:
@@ -118,7 +121,7 @@ func update(dt: float) -> void:
 	var keep_shoot := it.shoot
 	it.clear()
 	doing = ""
-	if m.phase == Match.Phase.KICKOFF or m.phase == Match.Phase.OVER:
+	if (m.phase == Match.Phase.KICKOFF and m.ball.kick != "set") or m.phase == Match.Phase.OVER:
 		tip_plan = -1
 		return
 	if me.is_down() or me.state == Athlete.State.DUNK:
@@ -128,6 +131,8 @@ func update(dt: float) -> void:
 	if think:
 		think_t = lerpf(0.3, 0.1, skill) + rng.randf_range(0.0, 0.08)
 	var side := Match.attack_side(me.team)
+	if _kick_part(side, think):
+		return   # the kickoff after a score: lined up, the kick in the air, the return (see "the kickoff")
 	if m.phase == Match.Phase.GOAL:
 		doing = "goal"
 		_go(Vector3(me.pos.x * 0.5, 0, -side * 10.0), false)
@@ -2253,3 +2258,194 @@ func _loose(side: int, think: bool) -> void:
 		return
 	doing = "back"
 	_go(Vector3(clampf(spot.x * 0.5, -9, 9), 0, own * (Arena.HALF_LEN - 4.0)), false)
+
+
+# --- the kickoff (Match: "the kickoff") ---
+# Lined up: the bots of a team with no person on it pick its formation once, with a play call as people do (the
+# kickers now and then the onside set-up, more often trailing late, else cover; the receivers a return wall left or
+# right or the middle wedge, now and then everyone deep), and everyone goes to its spot. The kicker waits a moment
+# (longer with people in the match, so they can call and set), then kicks: deep, a little varied, or short in front of
+# the returners when its team set up onside.
+# The kick in the air: whichever receiver would get under it first takes it (a person counts: the bots leave it to
+# them) and the rest set up their wall up the floor from it; the kickers run down their lanes, closing in once near,
+# and chase a short one (theirs once it has gone kick_onside past the line).
+# The return: the returner runs behind its wall for a moment (the formation's side), then plays it as any carrier;
+# its teammates take on whoever comes at it (their melee moves shove or flatten them); the kickers come down their
+# lanes and tackle. Once the returner is past halfway, or the return is over, it's ordinary play.
+const KICK_WAIT := 1.0         # s the kicker waits with only bots in the match ...
+const KICK_WAIT_PEOPLE := 2.4  # ... and with a person (up to 0.6 s more), time to call a formation and settle
+const ONSIDE_TRY := 0.12       # a kicking team of bots sets up onside this often (and 0.35 more trailing in the last 45 s)
+const RETURN_RUN := 1.6        # s the returner runs behind its wall before it plays it as any carrier
+const LANE_NEAR := 11.0        # m: coverage keeps to its lane until this near the ball or the returner
+# The receivers' wall, (right, up the floor) in m from where the kick comes down or the returner, by formation, for
+# the blockers in kick_order's order after the returner.
+const WALL := {"wedge": [Vector2(-2.5, 4.5), Vector2(2.5, 4.5), Vector2(-5, 7), Vector2(5, 7)],
+		"deep": [Vector2(-2.0, 5.0), Vector2(2.0, 5.0), Vector2(-4, 8), Vector2(4, 8)],
+		"left": [Vector2(-3, 4), Vector2(-7, 6), Vector2(-11, 8), Vector2(1, 6)],
+		"right": [Vector2(3, 4), Vector2(7, 6), Vector2(11, 8), Vector2(-1, 6)]}
+
+
+## The kickoff's parts this tick; false when it's ordinary play.
+func _kick_part(side: int, think: bool) -> bool:
+	var b := m.ball
+	if b.kick == "set" and m.phase == Match.Phase.KICKOFF:
+		_kick_lined_up(think)
+		return true
+	if b.kick == "air" and b.holder == null:
+		_kick_in_air(think)
+		return true
+	var r := b.holder
+	if b.kick_ret >= 0 and r != null and r.id == b.kick_ret and m.phase == Match.Phase.PLAY \
+			and r.pos.z * m.kick_side() > 0.0:
+		return _kick_return(side, think, r)
+	return false
+
+
+## A person (not a bot here) plays on team t.
+func _people_on(t: int) -> bool:
+	for a in m.athletes:
+		if a.team == t and a.human and not _driven(a):
+			return true
+	return false
+
+
+func _kick_lined_up(think: bool) -> void:
+	var b := m.ball
+	var kicking := me.team == b.kick_team
+	var t0 := m.time - b.kick_t
+	if absf(t0 - kick_seen) > 0.01:
+		# A new line-up: my plan for it.
+		kick_seen = t0
+		var wait := KICK_WAIT
+		if _people_on(0) or _people_on(1):
+			wait = KICK_WAIT_PEOPLE + rng.randf_range(0.0, 0.6)
+		kick_wait = minf(wait, m.kick_time - 0.25)
+		# The first bot of a team with nobody on it to set up picks the formation.
+		var bk := book(m)
+		var picked: Array = bk.get("kick_picked", [-INF, -INF])
+		if absf(float(picked[me.team]) - t0) > 0.01 and not _people_on(me.team):
+			picked[me.team] = t0
+			bk["kick_picked"] = picked
+			me.intent.call = _kick_pick(kicking)
+	if me.has_ball:
+		doing = "kicker"
+		if b.kick_t >= kick_wait and think:
+			var short := m.kick_form(me.team) == "onside"
+			me.intent.pass_ball = true
+			me.intent.pass_at = Match.kick_spot(me.team, short, rng, m.kick_onside)
+			me.intent.pass_time = Match.KICK_HANG_SHORT if short else Match.KICK_HANG
+			doing = "kick"
+		return
+	var spot := m.kick_spot_of(me)
+	if kicking:
+		kick_lane = spot.x
+	doing = "lineup"
+	_go(spot, _flat(spot - me.pos).length() > 5.0, 0.8)
+
+
+## The formation a team of bots calls when lined up (a play call: Match.KICK_FORMS).
+func _kick_pick(kicking: bool) -> String:
+	if kicking:
+		var late: bool = m.score[me.team] < m.score[1 - me.team] and m.clock < 45.0 and not m.overtime
+		return "lob" if rng.randf() < ONSIDE_TRY + (0.35 if late else 0.0) else "spread"
+	var r := rng.randf()
+	return "long" if r < 0.1 else ("lob" if r < 0.4 else ("screen" if r < 0.7 else "spread"))
+
+
+## Where my place in the receivers' wall is, from p (where the kick comes down, or the returner): WALL by formation.
+func _wall_spot(p: Vector3) -> Vector3:
+	var s := m.kick_side()
+	var order := m.kick_order(me.team)
+	var offs: Array = WALL.get(m.kick_form(me.team), WALL.wedge)
+	var o: Vector2 = offs[clampi(order.find(me) - 1, 0, offs.size() - 1)]
+	# Their right is +s x; up the floor (toward the hole they attack) is -s z.
+	return _on_pitch(p + Vector3(s * o.x, 0, -s * o.y), 1.5)
+
+
+func _kick_in_air(think: bool) -> void:
+	var b := m.ball
+	var spot := _ball_spot()
+	var s := m.kick_side()
+	if me.team != b.kick_team:
+		# The receiver who'd get there first takes it (a person among them, the bots leave it to them).
+		var catcher: Athlete = null
+		var best := INF
+		for a in m.athletes:
+			if a.team == me.team and not a.is_down():
+				var eta := sprint_eta(a, spot)
+				if eta < best:
+					best = eta
+					catcher = a
+		if catcher == me:
+			doing = "catch"
+			_go(spot, true, 0.4)
+			if b.pos.y > 2.6 and b.vel.y < 0.0 and _flat(b.pos - me.pos).length() < 2.0 and me.grounded:
+				me.intent.jump = think
+			return
+		doing = "wall"
+		for o in _opponents():
+			if _flat(o.pos - spot).length() < 9.0 and _flat(o.pos - me.pos).length() < 4.0 \
+					and _try_tackle(o, think and rng.randf() < 0.5):
+				return
+		_go(_wall_spot(spot), true)
+		return
+	# The kicking team: a short one is ours to chase (the two nearest; we may take it past kick_onside) ...
+	if spot.z * s < m.kick_onside + 8.0:
+		var mine := _mates()
+		mine.append(me)
+		mine.sort_custom(func(x, y): return _flat(x.pos - spot).length() < _flat(y.pos - spot).length())
+		if mine.find(me) <= 1:
+			doing = "onside"
+			for o in _opponents():
+				if _flat(o.pos - spot).length() < 2.0 and _flat(o.pos - me.pos).length() < 4.0 \
+						and _try_tackle(o, think and rng.randf() < 0.6):
+					return
+			_go(spot, true, 0.4)
+			return
+	# ... else down the lanes, closing in once near.
+	doing = "cover"
+	var to_go := (spot.z - me.pos.z) * s
+	var x := spot.x if to_go < LANE_NEAR else lerpf(kick_lane, spot.x, 0.2)
+	_go(_on_pitch(Vector3(x, 0, spot.z - s * (2.0 if to_go > 4.0 else 0.0)), 1.0), true)
+
+
+## The return (r has it, short of halfway). False: play it as ordinary play (the returner, once its run is over).
+func _kick_return(side: int, think: bool, r: Athlete) -> bool:
+	var s := m.kick_side()
+	if r == me:
+		if hold_t > RETURN_RUN:
+			return false
+		var opps := _opponents()
+		var threat := _nearest(opps, me.pos)
+		if threat != null and _flat(threat.pos - me.pos).length() < 3.0:
+			return think and me.tackle_cd <= 0.0 and _melee_out(side, opps, Arena.hole_center(side))
+		# Up the floor behind the wall, toward the formation's side.
+		var form := m.kick_form(me.team)
+		var lat := -1.0 if form == "left" else (1.0 if form == "right" else 0.0)
+		doing = "return"
+		_go(_on_pitch(me.pos + Vector3(s * lat * 5.0, 0, side * 10.0), 1.5), true)
+		return true
+	if me.team == r.team:
+		# The wall: take on whoever's nearest coming at the returner.
+		doing = "block"
+		var foe: Athlete = null
+		var fd := 12.0
+		for o in _opponents():
+			var d := _flat(r.pos - o.pos).length()
+			if d < fd:
+				fd = d
+				foe = o
+		if foe == null:
+			_go(_wall_spot(r.pos), true)
+			return true
+		if _flat(foe.pos - me.pos).length() < 4.0 and _try_tackle(foe, think):
+			return true
+		_go(foe.pos.lerp(r.pos, 0.3), true)
+		return true
+	# Coverage: down the lane, then at him.
+	doing = "cover"
+	if _flat(r.pos - me.pos).length() < LANE_NEAR:
+		_chase_carrier(r, think)
+		return true
+	_go(_on_pitch(Vector3(lerpf(kick_lane, r.pos.x, 0.35), 0, r.pos.z - s * 2.0), 1.0), true)
+	return true

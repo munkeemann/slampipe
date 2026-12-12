@@ -6,11 +6,12 @@ exits 1 when anything failed.
 
 What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
+           --kick-time=4 --kick-onside=12
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal);
-                                                            the host's own shot power and pass speed
+                                                            the host's own shot power and pass speed, and kickoff
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher --shot-power=110
-           --pass-speed=190
+           --pass-speed=190 --kickoff=0 --kick-time=7
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
@@ -31,12 +32,16 @@ Checks:
                     match (the bots filled round it), and the client's match has the host's line-ups
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
+  kickoff           the host's kickoff rules (Settings > Developer: Kickoff after a score, its time and onside
+                    distance) are the client's match's too, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   modes             a person's own try-out modes (Settings > Developer: directional passing and tackles, and their
                     hoop wedge, teammate cone and contact arc) reach the host in their input
   call              the client's set play call reaches the host: it counts there (a "play_call" event from the
                     client's robot) and the host's bots take it up ("call_start", with the bots in it); back on the
-                    client, the host's play_call events play its chirp, once each (call_spread)
+                    client, the host's play_call events play its chirp, once each (call_spread), and so do the
+                    formations called while lined up for a kickoff ("kick_call": the client has a robot on each team,
+                    so every one is a team of its own)
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
@@ -151,11 +156,12 @@ def main():
         "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
-                          "--shot-power=150", "--pass-speed=170", "--quit-after=%d" % (LIMIT - 20)], host_log)
+                          "--shot-power=150", "--pass-speed=170", "--kick-time=4", "--kick-onside=12",
+                          "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
-                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190",
-                            "--quit-after=%d" % (LIMIT - 30)], client_log)
+                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190", "--kickoff=0",
+                            "--kick-time=7", "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
@@ -217,6 +223,14 @@ def main():
     check("ball", hv == (1.5, 1.7) and cv == hv,
           "host's match: shot power %s, pass speed %s; the client's (its own settings 1.1, 1.9): %s, %s"
           % (hv[0] if hv else "?", hv[1] if hv else "?", cv[0] if cv else "?", cv[1] if cv else "?"))
+    # kickoff rules
+    kre = r"match 1 kickoff rules: (on|off), kick time ([\d.]+), onside ([\d.]+)"
+    hk = find(H, kre)
+    ck = find(C, kre)
+    hkv = (hk.group(1), float(hk.group(2)), float(hk.group(3))) if hk else None
+    ckv = (ck.group(1), float(ck.group(2)), float(ck.group(3))) if ck else None
+    check("kickoff", hkv == ("on", 4.0, 12.0) and ckv == hkv,
+          "host's match: kickoff %s; the client's (its own settings off, 7 s): %s" % (hkv, ckv))
 
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
@@ -258,16 +272,19 @@ def main():
     left_stats = left_line.group(1) if left_line else ""
     cev = re.search(r'"play_call": (\d+)', left_stats)
     call_events = int(cev.group(1)) if cev else 0
+    kev = re.search(r'"kick_call": (\d+)', left_stats)
+    kick_events = int(kev.group(1)) if kev else 0
     csnd = dict((k, int(v)) for k, v in re.findall(r"(call_\w+) (\d+)(?:,|$)", left_stats.split("sounds", 1)[1])) \
         if "sounds" in left_stats else {}
     chirps = sum(csnd.values())
     check("call", len(sent_calls) >= 1 and len(counted) >= 1 and len(started) >= 1 and call_events >= 1
-          and chirps == call_events and csnd.get("call_spread", 0) == chirps,
+          and chirps == call_events + kick_events and csnd.get("call_spread", 0) >= call_events,
           "client pressed %d call%s; the host counted %d from its robots, its bots ran %s; the client got %d play_call "
-          "event%s and played %d chirp%s (%s)"
+          "event%s (and %d kickoff formation%s) and played %d chirp%s (%s)"
           % (len(sent_calls), "" if len(sent_calls) == 1 else "s", len(counted),
              ", ".join("one at host tick %d (bots %s)" % s for s in started) or "none", call_events,
-             "" if call_events == 1 else "s", chirps, "" if chirps == 1 else "s",
+             "" if call_events == 1 else "s", kick_events, "" if kick_events == 1 else "s", chirps,
+             "" if chirps == 1 else "s",
              ", ".join("%s %d" % kv for kv in csnd.items() if kv[1]) or "none"))
 
     # mirror

@@ -8,6 +8,11 @@ extends SceneTree
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
 ##   [--shot-power=120 --pass-speed=130]  the match's shot power and pass speed in % (the Settings; default
 ##   Match.SHOT_POWER / PASS_SPEED_X; 100 is the robots' own arms)
+##   [--kickoff=0|1 --kick-time=5 --kick-onside=10]  the restart after a score: 1 (default) the kickoff (Match: "the
+##   kickoff"), 0 the old restart with the ball in hand; the kicker's time and the onside distance
+## Ends with a pace block: points a match, seconds from one score to the next, seconds a possession, and how often the
+## team restarting after a score still has the ball 5 s after it first had it (the kickoff: the receivers' catch or
+## touchback; the old restart: the restart's ball in hand as play starts); with the kickoff on, how its kicks went.
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
 ## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
@@ -37,6 +42,7 @@ func _init() -> void:
 	var by_class := {}   # "side/role" -> summed per-robot stats over all games
 	var by_pos := {}     # "role/position" (with --teams also by side) -> summed per-robot stats over all games
 	var plays := [{}, {}]   # per side: play -> {called, done, scored} summed over all games (Bot.book)
+	var pace := {}          # summed over all games (Tally.pace)
 	var out: FileAccess = null
 	if opts.has("out"):
 		out = FileAccess.open(opts.out, FileAccess.READ_WRITE if FileAccess.file_exists(opts.out) else FileAccess.WRITE)
@@ -48,6 +54,9 @@ func _init() -> void:
 		var m := Match.new(seed_value) if teams.is_empty() else Match.new(seed_value, teams)
 		m.shot_power = shot_power
 		m.pass_speed = pass_speed
+		m.kick_rule = opts.get("kickoff", "1") != "0"
+		m.kick_time = float(opts.get("kick-time", Match.KICK_TIME))
+		m.kick_onside = float(opts.get("kick-onside", Match.KICK_ONSIDE))
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))
@@ -76,6 +85,9 @@ func _init() -> void:
 				for a in m.athletes:
 					row.p.append([a.pos.x, a.pos.y, a.pos.z, a.state, 1 if a.has_ball else 0])
 				trace.append(row)
+		tally.finish()
+		for k in tally.pace:
+			pace[k] = (pace.get(k, []) as Array) + (tally.pace[k] as Array)
 		for k in m.stats:
 			total[k] = total.get(k, 0.0) + m.stats[k]
 		total["possession_0"] = total.get("possession_0", 0.0) + m.possession[0]
@@ -151,7 +163,52 @@ func _init() -> void:
 			print("  %-16s %s" % ["%s x%d" % [k, int(n)], " ".join(cols.map(func(c): return "%12.2f" % (sum.get(c, 0.0) / sum.robots)))])
 	_print_positions(by_pos, games)
 	_print_plays(plays, games, not teams.is_empty())
+	_print_pace(pace, points, games, total, opts.get("kickoff", "1") != "0")
 	quit()
+
+
+static func _mean(a: Array) -> float:
+	var t := 0.0
+	for v in a:
+		t += float(v)
+	return t / maxf(a.size(), 1)
+
+
+static func _median(a: Array) -> float:
+	if a.is_empty():
+		return 0.0
+	var b := a.duplicate()
+	b.sort()
+	return float(b[b.size() / 2]) if b.size() % 2 == 1 else 0.5 * (float(b[b.size() / 2 - 1]) + float(b[b.size() / 2]))
+
+
+## The pace block (see the top).
+func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary, kick: bool) -> void:
+	print("--- pace (%s)" % ("the kickoff after a score" if kick else "the old restart after a score"))
+	print("  points a match (both teams)        %6.1f" % [float(points[0] + points[1]) / games])
+	var gaps: Array = pace.get("gap", [])
+	print("  s from a score to the next score   %6.1f mean, %5.1f median (%d gaps; match time, pauses included)" % [
+			_mean(gaps), _median(gaps), gaps.size()])
+	var play_gaps: Array = pace.get("play_gap", [])
+	print("  ... of it with the clock running   %6.1f mean" % _mean(play_gaps))
+	var poss: Array = pace.get("poss", [])
+	print("  s a possession                     %6.1f mean, %5.1f median (%d possessions, %.1f a match)" % [_mean(poss),
+			_median(poss), poss.size(), float(poss.size()) / games])
+	var kept: Array = pace.get("kept", [])
+	print("  restarting team has it 5 s later   %5.0f%% (%d restarts)" % [100.0 * _mean(kept), kept.size()])
+	if kick:
+		var n := maxf(total.get("kicks", 0.0), 1.0)
+		print("  kicks %d (%.1f a match): caught %d, picked up %d, onside recoveries %d, touchbacks %d; auto %d" % [
+				total.get("kicks", 0.0), total.get("kicks", 0.0) / games, total.get("kick_catches", 0.0),
+				total.get("kick_pickups", 0.0), total.get("onside_recoveries", 0.0), total.get("touchbacks", 0.0),
+				pace.get("auto", []).size()])
+		print("  returns %d, %.1f m gained on average; formations called %d; kick %.1f s after the line-up on average" % [
+				total.get("returns", 0.0), total.get("return_gain", 0.0) / maxf(total.get("returns", 0.0), 1.0),
+				total.get("kick_calls", 0.0), _mean(pace.get("kick_wait", []))])
+		var why := {}
+		for w in pace.get("ret_why", []):
+			why[w] = why.get(w, 0) + 1
+		print("  returns ended: %s (of %.0f kicks)" % [str(why), n])
 
 
 ## The bots' set plays (Bot.PLAYS), per game: how often called, done (did its job: the pick knocked its man over, the
@@ -268,6 +325,32 @@ class Tally:
 	var pending_pass := -1        # who threw the ball now in the air as a pass
 	var last_release := {}        # the last throw: {"kind": "shot"|"pass", "who", "i" (index in its shots)}
 	var first_goal := -1
+	# The pace block: per game lists (gap: s between scores; play_gap: the same, clock time; poss: s a possession;
+	# kept: 1/0 per restart; auto, kick_wait, ret_why: the kickoff's).
+	var pace := {"gap": [], "play_gap": [], "poss": [], "kept": [], "auto": [], "kick_wait": [], "ret_why": []}
+	var p_team := -1              # who has possession now (the last team to take the ball), -1 nobody
+	var p_t0 := 0.0
+	var last_goal_t := -1.0
+	var last_goal_clock := 0.0
+	var due := []                 # restarts to judge: [time due, team]
+	var goals_by := [0, 0]
+	var lineup_t := 0.0
+
+	func _possess(t: int, at: float) -> void:
+		if t == p_team:
+			return
+		if p_team >= 0:
+			pace.poss.append(at - p_t0)
+		p_team = t
+		p_t0 = at
+
+	func _restart(t: int, at: float) -> void:
+		due.append([at + 5.0, t, goals_by[t]])
+
+	func finish() -> void:
+		if p_team >= 0:
+			pace.poss.append(m.time - p_t0)
+		p_team = -1
 
 	func _init(match_ref: Match) -> void:
 		m = match_ref
@@ -280,6 +363,9 @@ class Tally:
 		per[id][key] = per[id].get(key, 0.0) + n
 
 	func tick(dt: float) -> void:
+		while not due.is_empty() and m.time >= float(due[0][0]):
+			var d: Array = due.pop_front()
+			pace.kept.append(1.0 if p_team == int(d[1]) or goals_by[int(d[1])] > int(d[2]) else 0.0)
 		if m.phase != Match.Phase.PLAY:
 			poss_team = -1
 		if m.phase == Match.Phase.PLAY and m.ball.holder != null:
@@ -316,6 +402,37 @@ class Tally:
 			_add(a.id, "tip_won")
 
 	func event(e: Dictionary) -> void:
+		match e.type:
+			"pickup", "catch", "intercept", "block", "steal", "give":
+				_possess(m.athletes[e.who].team, e.t)
+			"goal":
+				goals_by[e.team] += 1
+				if p_team >= 0:
+					pace.poss.append(e.t - p_t0)
+				p_team = -1
+				if last_goal_t >= 0.0:
+					pace.gap.append(e.t - last_goal_t)
+					pace.play_gap.append(last_goal_clock - m.clock if not m.overtime else e.t - last_goal_t)
+				last_goal_t = e.t
+				last_goal_clock = m.clock
+			"play":
+				# The old restart: the team that let it in has it in hand as play starts.
+				if m.ball.holder != null and not m.kick_rule:
+					_possess(m.ball.holder.team, e.t)
+					_restart(m.ball.holder.team, e.t)
+			"kick_lineup":
+				lineup_t = e.t
+			"kick":
+				pace.kick_wait.append(e.t - lineup_t)
+				if e.auto:
+					pace.auto.append(1)
+			"kick_touch":
+				if not e.onside:
+					_restart(e.team, e.t)
+				if e.how == "touchback":
+					_possess(e.team, e.t)
+			"return_end":
+				pace.ret_why.append(e.why)
 		match e.type:
 			"tipoff_drop":
 				tip_open = true

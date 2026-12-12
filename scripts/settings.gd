@@ -44,6 +44,14 @@ const SPEC := {
 			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
 	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
 			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
+	# The kickoff after a score (Match: "the kickoff"): rules of the match, not each person's own, so online the
+	# host's go to everyone (Game.ball_power, like Shot power). On is the game as it plays now; off, the old restart.
+	"kickoff": {"section": "developer", "def": Match.KICK_RULE,
+			"help": "After a score the scorers kick off: the scorer throws it deep. Off: the old restart. Host's online."},
+	"kick_time": {"section": "developer", "def": Match.KICK_TIME, "lo": 2.0, "hi": 10.0, "step": 0.5, "fmt": "%.1f s",
+			"help": "The kicker's time to kick. When it runs out the game kicks it deep for them. Host's online."},
+	"kick_onside": {"section": "developer", "def": Match.KICK_ONSIDE, "lo": 5.0, "hi": 20.0, "step": 1.0, "fmt": "%d m",
+			"help": "How far past the line the kick must go before the kicking team can take it back. Host's online."},
 }
 
 static var values := {}

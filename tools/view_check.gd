@@ -1800,7 +1800,12 @@ func _check_developer() -> void:
 			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
 			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
 			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
-	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var arc_at := 0
+	for i in Menus.DEV_ROWS.size():
+		if Menus.DEV_ROWS[i][1] == "contact_arc":
+			arc_at = i
+	for i in Menus.DEV_ROWS.size() - arc_at:   # past the rows after it (the kickoff's) to the buttons
+		await _pad(JOY_BUTTON_DPAD_DOWN)
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true

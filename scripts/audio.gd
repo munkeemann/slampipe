@@ -97,6 +97,7 @@ const HOOKS := {
 	"ability": ["boost", "jet", "slam"],
 	"jump": ["jump"], "fake": ["fake"], "call": ["call"],
 	"play_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # a set play called (1-4 / the d-pad)
+	"kick_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # lined up for a kickoff: a formation
 	"@ball": ["ball_floor", "ball_ramp", "ball_glass", "rim"],
 	"@skrrt": ["skrrt"], "@launch": ["launch"], "@land": ["land"], "@step": ["step"], "@reassemble": ["reassemble"],
 	"@charge": ["charge"], "@start": ["banner"],
@@ -599,8 +600,8 @@ func event(e: Dictionary) -> void:
 		"call":
 			if who != null:
 				play_at("call", who.pos, 0.0, _pitch(who))
-		"play_call":
-			# A set play called (1-4 / the d-pad, Match.CALLS): its chirp is the team's, so it plays only where a person
+		"play_call", "kick_call":
+			# A set play called (or lined up for a kickoff, a formation: the same chirp) (1-4 / the d-pad, Match.CALLS): its chirp is the team's, so it plays only where a person
 			# on the caller's team plays on this PC (online: on every PC with one, from the host's event; never from the
 			# press itself, so never twice), at full volume wherever the caller is, like the word on their crosshairs
 			# (Game._show_call).

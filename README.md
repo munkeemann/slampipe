@@ -185,7 +185,8 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
 - **How to play**: the game in a few short lines (scoring, throwing, power and fakes, hits, passing) and the
   robots; its Rules button opens the rules.
 - **Rules**: every rule, a page at a time, big enough to read from the couch: The match (scoring, the tip-off,
-  restarts, own goals, goaltending, the buzzer, overtime, replays), The ball, Contact, The robots (a card each: melee
+  restarts, own goals, goaltending, the buzzer, overtime, replays), The kickoff (the line-up, the kick, onside kicks,
+  touchbacks, the return, the formations), The ball, Contact, The robots (a card each: melee
   without and with the ball, ability and its cooldown), The paint (the ring on the floor, the faint outer ring), Size,
   Calling plays and Teams. Left / right (arrows, A / D, d-pad, stick) or LB / RB step the pages (round from the last
   to the first), a click on a tab along the top goes straight to that page, Enter / A on NEXT reads on and the last
@@ -262,9 +263,9 @@ on the right (down walks them in the order below). Saved as you change them to
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
 **DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs: rows of switches and sliders, each with a
-line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. Off and the defaults
-are the game as it plays now. The d-pad (or W / S) moves, left / right (A / D) changes a slider, A (Enter) flips a
-switch, B (Esc) goes back to Settings. Saved like the rest. They're each PC's own and each person plays by their own
+line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. The defaults are
+the game as it plays now (the try-outs off, the kickoff on). The d-pad (or W / S) moves, left / right (A / D) changes
+a slider, A (Enter) flips a switch, B (Esc) goes back to Settings. Saved like the rest. They're each PC's own and each person plays by their own
 online too (a client's go to the host with its input). A new row is one entry in `Settings.SPEC` (section
 `developer`, with `lo`/`hi`/`step`, `fmt` and `help`) and one in `Menus.DEV_ROWS`.
 
@@ -275,6 +276,14 @@ online too (a client's go to the host with its input). A new row is one entry in
 | Teammate cone | ±10° to ±60° in 5° steps (±30°): how far off the stick's way a teammate can be and still get the pass (`Match.PASS_CONE`) |
 | Directional tackles | Off / On (Controls above) |
 | Contact arc | ±30° to ±90° in 5° steps (±90°): with Directional tackles, how far off the lunge's way the ball can be and the shoulder or swipe still gets it (`Match.CONTACT_ARC`; off it's 35°, `Match.MELEE_CONE`) |
+| Kickoff after a score | On / Off (On): the kickoff after every score (Rules worth knowing); off, the old restart with the ball in hand (`Match.KICK_RULE`). The host's online |
+| Time to kick | 2 to 10 s in 0.5 s steps (5 s): how long the kicker has; then the game kicks it deep for them (`Match.KICK_TIME`). The host's online |
+| Onside distance | 5 to 20 m (10 m): how far past the kick line the kick must go before the kicking team may take it (`Match.KICK_ONSIDE`). The host's online |
+
+The three kickoff rows are rules of the match, not each person's own: like Shot power, a match takes them as it
+starts (`Game.ball_power`: `Match.kick_rule`, `kick_time`, `kick_onside`), and online the host's go out with START and
+rule everyone's match. `--kickoff=0`, `--kick-time=4`, `--kick-onside=12` set them for one run, and
+`tools/selfplay.gd` takes the same flags.
 
 Shot power and Pass speed are the match's (`Match.shot_power`, `pass_speed`, defaults `Match.SHOT_POWER` and
 `PASS_SPEED_X`): a match takes them from the settings as it starts (`Game.ball_power`), so tools and tests set them on
@@ -297,7 +306,8 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | When | Sound |
 |------|-------|
 | the opening tip-off: 3, 2, 1, then the drop | a `ui_move` tick per count (1 a touch higher), `whistle` as it drops |
-| every restart after a score | `whistle` |
+| every restart after a score (the kickoff's line-up too) | `whistle` |
+| a kickoff formation called while lined up (1-4 / the d-pad) | the same team chirp as a set play (`call_lob` ...) |
 | a score | `swish` (the ball going in) with `goal` (horn and crowd), or `dunk` (bigger) for a dunk; everything else ducks under it for 1.6 s |
 | the clock runs out | `buzzer`, then `banner` as the final score comes up; `banner` also for OVERTIME and each match start |
 | a pass, a shot, a dunk's swing | `throw` / `shot`, louder and higher the faster the ball leaves |
@@ -466,6 +476,15 @@ settled, with the possession at least 5 s old), its share of that time in the pa
 points, moves, steals, strips, hits, blocks and swats. A heavy needs about 9-10 s to cross the court and possessions
 last about 4 s, so the centre spends much of a game running between its two jobs.
 
+Last comes a pace block: points a match, seconds from one score to the next (and how much of that the clock ran),
+seconds a possession, and how often the team restarting after a score still has the ball 5 s after it first got it
+(the kickoff: the receivers' catch or touchback; the old restart: the ball in hand as play starts); with the kickoff
+on, how its kicks went (caught, onside recoveries, touchbacks, the game's own kicks), the returns' metres gained and
+how they ended. `--kickoff=0` plays the old restart for a side-by-side. 20 games a side at skill 0.6, seed 900 (Dec
+2026): with the kickoff 13.6 points a match, 28.8 s from score to score (25.1 of it on the clock), 6.8 s a
+possession, the receivers still had it 5 s after the catch 85% of the time, onside recoveries 16 of 120 kicks,
+returns 28 m on average; with the old restart 15.0 points, 26.3 s (22.6), 7.0 s, and 88% kept it 5 s.
+
 The names are placeholders (Sentinel, Vector, Relay); the code still calls them `crusher`, `dasher` and `hopper`. Each carries the ball its own way, which shows how hard it is to rob (`Athlete.CARRY`): the Sentinel tucks it high
 and tight against the ribs like a running back, both hands over it in a truck; the Vector carries it the same way but
 looser, further from the body; the Relay palms it out at the hip like a basketball.
@@ -495,8 +514,9 @@ spread at the edge of its range stays the same whatever the setting), so the med
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
-Press throw without the ball to call for it: a bot teammate carrying it passes to you if the lane is open. After the
-other team scores, a person on your team restarts with the ball.
+Press throw without the ball to call for it: a bot teammate carrying it passes to you if the lane is open. After your
+team scores you kick off, and the robot that scored kicks; after the other team scores you receive, a person on your
+team the returner (Rules worth knowing).
 
 Robots carry momentum by weight: getting going, stopping and changing direction all take longer the heavier the
 robot. A heavy at full tilt slides about 5 m to a stop and swings wide on a hard cut; a light stops in half that time
@@ -566,8 +586,30 @@ lines record each setting and every throw's result, and `tools/session_report.py
   time: jump as it passes halfway down (about 14 m up) and you meet it at the top of your jump. Jump early and
   you're already coming down when it arrives. Hit whoever catches it with your melee move. If nobody gets a hand to
   it, it bounces and it's a loose ball. Bots send two in and keep one back.
-  After a goal there's no tip-off: the team that let it in restarts with the ball. Overtime plays straight on from
-  the buzzer, with no tip-off either.
+  After a goal there's no tip-off: there's a kickoff (below). Overtime plays straight on from the buzzer, with no
+  tip-off either.
+- After every score, a kickoff, football's with the ball thrown (Settings > Developer: Kickoff after a score; off,
+  the team that let it in just restarts with the ball in hand at the front of its half, as before). After the goal
+  pause and the replay both teams line up, the clock stopped. The team that scored kicks: the robot that scored
+  stands on the centre spot with the ball (an own goal: a person on the kicking team, else its strongest arm), its
+  teammates on their side of the kick line across centre court, which glows in their colour. The team that let it in
+  receives, deep in its own half: one robot deep (the returner, a person or the quickest robot), the others in front
+  of it, all of them at least 10 m back from the kick line, where a line in their colour glows. Nobody can cross
+  their line before the kick (run at it and you stop there), but you can move about in your own area.
+  The kicker kicks with an ordinary throw: the crosshair, held for power, at their shot arm. Not kicked within 5 s
+  (Time to kick), the game kicks it deep for them. Bots kick deep into the receivers' half, a little to one side or
+  the other, and now and then short in front of the returners.
+  While it's in the air the receivers can take it anywhere; the kicking team only once it has gone 10 m past the kick
+  line (Onside distance): get to a short one first and it's theirs again, an onside kick. A kick can never score:
+  into the hole, off the rim or onto the deck by it, it's a touchback and the receivers get the ball at the top of
+  that paint. A receiver's catch starts the return, live play from there: the kicking team's bots run down in lanes
+  and close in, the receivers' bots wall off the returner and knock coverage out of the way. Bots return the ball
+  behind their wall for a moment, then play it like any other possession.
+  Lined up, the play calls (1-4 / the d-pad) pick your team's formation, shown under your teammates' crosshairs.
+  Receiving: Up a middle WEDGE (the default), Left WALL LEFT, Right WALL RIGHT (the return goes that way), Down ALL
+  DEEP (two returners side by side, everyone back). Kicking: Up ONSIDE (everyone bunched beside the kicker, for a
+  short one), anything else COVER (spread across the line, the default). Bots on a team with no person on it pick
+  their own.
 
 - How hard a tackle (the heavy's, or a trucking heavy running into you) lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
   a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
@@ -735,7 +777,7 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
 
 ```
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
-Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130]
+Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130] [--kickoff=0]
 Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
@@ -806,8 +848,9 @@ Matches people play in a window are recorded, so they can be read afterwards: on
 which robot each player plays (the team line-ups, and whether a person picked theirs), every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
 release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint, the set
-plays they called), how each called play went (play_call, call_start, call_end with done and why, call_scored), pauses,
-menu picks and settings changes,
+plays they called), how each called play went (play_call, call_start, call_end with done and why, call_scored), each
+kickoff (kick_lineup, kick_call, kick with who, power and where it was aimed, kick_touch: catch, onside recovery or
+touchback, return_end: tackled, passed, shot or scored and the metres gained), pauses, menu picks and settings changes,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
 

@@ -14,6 +14,7 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
+##            kickoff / kick_time / kick_onside (the match's kickoff rules: Match.kick_rule, kick_time, kick_onside),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -46,6 +47,17 @@ extends Node
 ##            call replaced it), nobody (no bot teammates to run it), landed, cutter_down, short, pressed, no_help,
 ##            stopped), secs}; "call_scored" {who, team, call, points}: a goal within Bot.SCORE_WINDOW of it doing
 ##            its job. A pass that was a called play's carries play: true.
+##            The kickoff after a score (scripts/sim/match.gd "the kickoff"; the Developer page's kickoff rows):
+##              "kickoff" {team (kicking), kick: true, kicker} and "kick_lineup" {team (kicking), receivers, kicker,
+##              scorer (-1: an own goal), forms [orange's, teal's formation], time (the kicker's), onside (m)}: both
+##              teams lined up; "kick_call" {who, team, call, form (wedge / left / right / deep receiving, onside /
+##              cover kicking), kicking}: a call while lined up picked a formation; "kick" {who, team, from, v, speed,
+##              power (0..1 of the arm), aim (where it was aimed to come down), past (m past the line), auto (the game
+##              kicked it: the kicker's time ran out), short}; "kick_touch" {who, team, how (catch: in the air,
+##              pickup: off the floor, onside: the kicking team's, touchback: dead at a hole, handed to who at the
+##              top of that paint), onside, air, pos, secs (since the kick), past}: the first hand on the kick;
+##              "return_end" {who, team, why (tackled, with how: hit / strip / steal; passed; shot; scored), gain (m
+##              up the floor from the catch: the yards gained), secs, from, to (z)}: the receivers' return is over.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
 ##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
@@ -169,6 +181,7 @@ func match_start(g: Node) -> void:
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
+			"kickoff": m.kick_rule, "kick_time": m.kick_time, "kick_onside": m.kick_onside,
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()

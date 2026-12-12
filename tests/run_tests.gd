@@ -69,6 +69,12 @@ func _init() -> void:
 	_dir_receiver()
 	_dir_passes()
 	_dir_tackles()
+	_kickoff_lineup()
+	_kickoff_kicks()
+	_kickoff_onside()
+	_kickoff_touchback()
+	_kickoff_return()
+	_kickoff_off()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2151,8 +2157,10 @@ func _tipoff() -> void:
 	ok(c5.get("who", -1) == 3 and c6.get("who", -1) == 3,
 			"not jumping, or jumping far too early, the light loses it to the heavy (caught by %d and %d)"
 			% [c5.get("who", -1), c6.get("who", -1)])
-	# After a goal: the restart is as it was (the team that let it in, ball in hand at the front of its half, 1.2 s).
+	# After a goal with the kickoff off (the Developer page's Kickoff row): the restart is as it was (the team that
+	# let it in, ball in hand at the front of its half, 1.2 s).
 	var g := Match.new(14)
+	g.kick_rule = false
 	g.take_events()
 	g.phase = Match.Phase.PLAY
 	g.ball.tipoff = false
@@ -3299,3 +3307,292 @@ func _dir_tackles() -> void:
 	var sh_far := dir_melee(true, 1, 4, -1.6, 1.0, right)
 	ok(find(sh_far.events, "strip").is_empty() and not find(sh_far.events, "bump").is_empty() and (sh_far.c as Athlete).has_ball,
 			"on, into the carrier with the ball on the far side: a bump, the ball kept (contact with the body, not the ball)")
+
+
+# --- the kickoff after a score (Match: "the kickoff") ---
+
+## A match where orange (attacking +z) has just put it in, `by` (an orange robot; -1 nobody) the scorer, run on to the
+## line-up. Its events in .evs.
+func kick_match(seed: int, by: int = 1) -> Match:
+	var m := Match.new(seed)
+	m.take_events()
+	m.phase = Match.Phase.PLAY
+	m.ball.tipoff = false
+	m.ball.holder = null
+	m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+	m.ball.vel = Vector3.ZERO
+	m.ball.kind = ""
+	m.ball.thrower = m.athletes[by] if by >= 0 else null
+	m.set_meta("evs", run_to_lineup(m))
+	return m
+
+
+## Steps m until the teams have lined up for a kickoff (at most a goal pause and 2 s more); the events on the way.
+func run_to_lineup(m: Match) -> Array[Dictionary]:
+	var got: Array[Dictionary] = []
+	for i in int((Match.GOAL_TIME + 2.0) / DT):
+		m.step(DT)
+		got.append_array(m.take_events())
+		if m.ball.kick == "set":
+			break
+	return got
+
+
+func _kickoff_lineup() -> void:
+	var m := kick_match(31, 1)
+	var evs: Array[Dictionary] = m.get_meta("evs")
+	var ko := find(evs, "kickoff")
+	var lu := find(evs, "kick_lineup")
+	var kicker := m.athletes[1]
+	ok(m.kick_rule and ko.get("kick", false) and ko.get("team", -1) == 0 and lu.get("kicker", -1) == 1
+			and lu.get("scorer", -1) == 1 and m.phase == Match.Phase.KICKOFF and m.ball.kick == "set"
+			and m.ball.kick_team == 0 and m.ball.holder == kicker,
+			"after a score the scorers line up to kick off, the scorer with the ball (%s)" % str(lu))
+	ok(Vector2(kicker.pos.x, kicker.pos.z).length() < 0.01 and lu.get("forms", []) == ["cover", "wedge"],
+			"the kicker is on the centre spot; the formations start as cover and wedge (%s)" % str(lu.get("forms", [])))
+	var lined := true
+	for a in m.athletes:
+		lined = lined and (a.pos.z <= 0.001 if a.team == 0 else a.pos.z >= Match.KICK_NEUTRAL - 0.001)
+	ok(lined, "the kickers stand on their side of the line, the receivers %.0f m back from it" % Match.KICK_NEUTRAL)
+	# Every formation keeps to the lines and on the floor, both ways.
+	var spots_ok := true
+	for s in [1, -1]:
+		for form in ["cover", "onside", "wedge", "left", "right", "deep"]:
+			var kicking: bool = form == "cover" or form == "onside"
+			for p in Match.kick_spots(form, 5, s):
+				var past: float = p.z * s
+				spots_ok = spots_ok and absf(p.x) < Arena.HALF_WID - 1.0 and past < Arena.HALF_LEN \
+						and (past <= 0.0 if kicking else past >= Match.KICK_NEUTRAL)
+	ok(spots_ok, "every kickoff formation keeps to the lines and on the floor, both ways")
+	# The lines hold people who run at them; they move freely in their own area; the clock waits.
+	var clock := m.clock
+	var kt := m.athletes[2]   # orange, kicking
+	var rc := m.athletes[4]   # teal, receiving
+	var x0 := [kt.pos.x, rc.pos.x]
+	var far := {"k": -INF, "r": INF}
+	run(m, 2.0, func(_i):
+		kt.intent.move = Vector3(0.4, 0, 1).normalized()
+		rc.intent.move = Vector3(-0.4, 0, -1).normalized()
+		rc.intent.sprint = true
+		far.k = maxf(far.k, kt.pos.z)
+		far.r = minf(far.r, rc.pos.z))
+	ok(far.k <= 0.001 and far.r >= Match.KICK_NEUTRAL - 0.001 and absf(kt.pos.x - x0[0]) > 1.0
+			and absf(rc.pos.x - x0[1]) > 1.0,
+			"running at the line, a kicker stops at it and a receiver at %.0f m, both still moving across (%.2f, %.2f)"
+			% [Match.KICK_NEUTRAL, far.k, far.r])
+	ok(absf(m.clock - clock) < 0.001 and m.phase == Match.Phase.KICKOFF and m.ball.holder == kicker,
+			"lined up the clock waits and the kicker keeps it")
+	# A call while lined up picks the caller's team's formation (and isn't a set play).
+	var cevs := run(m, 3 * DT, func(i):
+		rc.intent.call = "screen" if i == 0 else ""
+		kicker.intent.call = "lob" if i == 1 else "")
+	var calls := []
+	for e in cevs:
+		if e.type == "kick_call":
+			calls.append([e.team, e.form, e.kicking])
+	ok(calls == [[1, "left", false], [0, "onside", true]] and m.kick_form(1) == "left" and m.kick_form(0) == "onside"
+			and find(cevs, "play_call").is_empty(),
+			"Left on the d-pad calls the return wall left, Up for the kickers the onside set-up (%s)" % str(calls))
+	# An own goal: a person on the kicking team kicks, else the strongest arm.
+	var own := Match.new(32)
+	own.athletes[5].human = true
+	own.take_events()
+	own.phase = Match.Phase.PLAY
+	own.ball.tipoff = false
+	own.ball.pos = Arena.hole_center(-1) + Vector3(0, 1.5, 0)   # the -z hole, the one orange defends ...
+	own.ball.vel = Vector3.ZERO
+	own.ball.thrower = own.athletes[1]   # ... and orange put it in: teal's points, an own goal
+	var oevs := run_to_lineup(own)
+	var olu := find(oevs, "kick_lineup")
+	ok(olu.get("team", -1) == 1 and olu.get("kicker", -1) == 5 and olu.get("scorer", 0) == -1,
+			"an own goal: the other team kicks off, a person of theirs kicking (%s)" % str(olu))
+
+
+func _kickoff_kicks() -> void:
+	# Not kicked in time: the game kicks it deep for them.
+	var m := kick_match(33, 1)
+	var t0 := m.time
+	var evs := run(m, Match.KICK_TIME + 0.2)
+	var k := find(evs, "kick")
+	ok(k.get("auto", false) and k.get("who", -1) == 1 and absf(float(k.get("t", 0.0)) - t0 - Match.KICK_TIME) < 0.05
+			and m.ball.kick == "air" and m.phase == Match.Phase.PLAY and m.ball.holder == null,
+			"not kicked in %.0f s, the game kicks it for the kicker (after %.2f s)" % [Match.KICK_TIME,
+			float(k.get("t", 0.0)) - t0])
+	var past := float(k.get("past", 0.0))
+	ok(past >= Match.KICK_DEEP.x - 0.01 and past <= Match.KICK_DEEP.y + 0.01 and not k.get("short", true),
+			"... deep into the receivers' half (aimed %.1f m past the line)" % past)
+	# Where it comes down: deep, and nobody on the kicking team can touch it on the way.
+	var land := {"z": 0.0}
+	run(m, Match.KICK_HANG + 0.1, func(_i):
+		if m.ball.kick == "air" and m.ball.pos.y < 2.0 and land.z == 0.0:
+			land.z = m.ball.pos.z)
+	ok(land.z > Match.KICK_DEEP.x - 3.0, "it comes down deep (%.1f m past the line)" % land.z)
+	# A shorter kick_time is the match's.
+	var m2 := Match.new(34)
+	m2.kick_time = 2.5
+	m2.take_events()
+	m2.phase = Match.Phase.PLAY
+	m2.ball.tipoff = false
+	m2.ball.pos = Arena.hole_center(-1) + Vector3(0, 1.5, 0)
+	m2.ball.vel = Vector3.ZERO
+	var e2 := run_to_lineup(m2)
+	e2.append_array(run(m2, 2.7))
+	var k2 := find(e2, "kick")
+	var l2 := find(e2, "kick_lineup")
+	ok(k2.get("auto", false) and absf(float(k2.get("t", 0.0)) - float(l2.get("t", 0.0)) - 2.5) < 0.05
+			and k2.get("team", -1) == 1, "the kicker's time is the match's kick_time (2.5 s here)")
+	# A bot kicks with a pass to the point it picks (Intent.pass_at, pass_time), through the same throw.
+	var m3 := kick_match(35, 2)
+	var kicker := m3.athletes[2]
+	var aim := Vector3(4.0, Match.KICK_CATCH_Y, 26.0)
+	var e3 := run(m3, 2 * DT, func(i):
+		kicker.intent.pass_ball = i == 0
+		kicker.intent.pass_at = aim
+		kicker.intent.pass_time = Match.KICK_HANG)
+	var k3 := find(e3, "kick")
+	var near := {"d": INF}
+	run(m3, Match.KICK_HANG + 0.3, func(_i):
+		if m3.ball.vel.y < 0.0:
+			near.d = minf(near.d, m3.ball.pos.distance_to(aim)))
+	ok(k3.get("who", -1) == 2 and not k3.get("auto", true) and float(k3.get("power", 0.0)) > 0.0
+			and near.d < 1.0, "a bot's kick comes down where it aimed (%.2f m off), power %.2f" % [near.d,
+			float(k3.get("power", 0.0))])
+	# A person's kick is their own throw: crosshair, held power; it isn't counted a pass or a shot.
+	var m4 := kick_match(36, 1)
+	var pk := m4.athletes[1]
+	pk.human = true
+	var passes0 := float(m4.stats.get("passes", 0.0))
+	var shots0 := float(m4.stats.get("shots", 0.0))
+	var e4 := run(m4, 0.6, func(i):
+		aim_at(pk, Vector3(0, 9, 24))
+		pk.intent.shoot = i >= 1 and i < 20)
+	var k4 := find(e4, "kick")
+	ok(k4.get("who", -1) == 1 and not k4.get("auto", true) and m4.ball.kick == "air"
+			and float(m4.stats.get("passes", 0.0)) == passes0 and float(m4.stats.get("shots", 0.0)) == shots0,
+			"a person kicks with their own throw, held for power (power %.2f), not counted a pass or shot"
+			% float(k4.get("power", -1.0)))
+
+
+## A kick in the air from the centre spot to `point` in `hang` s, kicked by orange after its score (at `power`:
+## Match.shot_power, the arm the kick has).
+func kick_now(seed: int, point: Vector3, hang: float, power: float = Match.SHOT_POWER) -> Match:
+	var m := kick_match(seed, 1)
+	m.shot_power = power
+	run(m, 2 * DT, func(i):
+		m.athletes[1].intent.pass_ball = i == 0
+		m.athletes[1].intent.pass_at = point
+		m.athletes[1].intent.pass_time = hang)
+	return m
+
+
+func _kickoff_onside() -> void:
+	# Short of kick_onside the kicking team can't take it; the receivers can, anywhere.
+	var short := Vector3(0.0, 1.2, 6.0)
+	var m := kick_now(41, short, 1.2)
+	m.athletes[0].spawn(short.x, short.z, Vector3(0, 0, -1))
+	var evs := run(m, 1.4)
+	var touched := find(evs, "kick_touch")
+	ok(touched.is_empty() and not m.athletes[0].has_ball,
+			"short of %.0f m past the line, the kicking team can't take it (%s)" % [Match.KICK_ONSIDE, str(touched)])
+	var m2 := kick_now(42, short, 1.2)
+	m2.athletes[3].spawn(short.x, short.z, Vector3(0, 0, -1))
+	var e2 := run(m2, 1.4)
+	var t2 := find(e2, "kick_touch")
+	ok(t2.get("who", -1) == 3 and t2.get("how", "") == "catch" and not t2.get("onside", true)
+			and m2.ball.kick_ret == 3 and m2.ball.kick == "",
+			"a receiver takes it anywhere, even short (%s)" % str(t2))
+	# Past kick_onside: the kicking team may take it back (an onside kick); no return.
+	var long := Vector3(0.0, 1.2, Match.KICK_ONSIDE + 4.0)
+	var m3 := kick_now(43, long, 1.5)
+	m3.athletes[0].spawn(long.x, long.z, Vector3(0, 0, -1))
+	var e3 := run(m3, 1.7)
+	var t3 := find(e3, "kick_touch")
+	ok(t3.get("who", -1) == 0 and t3.get("how", "") == "onside" and t3.get("onside", false)
+			and m3.ball.kick_ret == -1 and m3.ball.holder == m3.athletes[0],
+			"past %.0f m the kicking team takes it back: an onside kick (%s)" % [Match.KICK_ONSIDE, str(t3)])
+	# The onside distance is the match's.
+	var m5 := kick_now(44, long, 1.5)
+	m5.kick_onside = 18.0
+	m5.athletes[0].spawn(long.x, long.z, Vector3(0, 0, -1))
+	var e5 := run(m5, 1.7)
+	ok(find(e5, "kick_touch").get("who", -1) != 0, "with kick_onside at 18 m, 14 m isn't far enough")
+
+
+func _kickoff_touchback() -> void:
+	# Kicked into the receivers' hole (Shot power at its top, so the arm reaches): no score, a touchback, their ball at
+	# the top of the paint.
+	var m := kick_now(51, Arena.hole_center(1) + Vector3(0, 0.2, 0), 2.6, 2.0)
+	var score := m.score.duplicate()
+	var evs := run(m, 3.4)
+	var tb := find(evs, "kick_touch")
+	var top := Arena.HOLE_Q - Match.PAINT_R
+	var h := m.ball.holder
+	ok(find(evs, "goal").is_empty() and m.score == score and m.phase == Match.Phase.PLAY,
+			"a kick into the hole never scores (score %s)" % str(m.score))
+	ok(tb.get("how", "") == "touchback" and h != null and h.team == 1
+			and Vector2(h.pos.x, h.pos.z - top).length() < 3.0,
+			"... it's a touchback: the receivers' ball at the top of the paint (%s, holder at %s)" % [str(tb),
+			str(h.pos) if h != null else "-"])
+	# A person on the receiving team gets it there.
+	var m2 := kick_now(52, Arena.hole_center(1) + Vector3(0, 0.2, 0), 2.6, 2.0)
+	m2.athletes[5].human = true
+	run(m2, 3.4)
+	ok(m2.ball.holder == m2.athletes[5], "a person on the receiving team is the one handed it")
+	# Onto the deck beside the hole (or off the rim): a touchback too.
+	var m3 := kick_now(53, Arena.hole_center(1) + Vector3(1.5, 0.3, 0), 2.6, 2.0)
+	var e3 := run(m3, 3.4)
+	ok(find(e3, "kick_touch").get("how", "") == "touchback" and find(e3, "goal").is_empty(),
+			"a kick onto the deck by the hole is a touchback, no score")
+
+
+func _kickoff_return() -> void:
+	# A receiver catches it: the return runs until he lets go of it; how far up the floor he got is the gain.
+	var land := Vector3(0.0, 1.2, 26.0)
+	var m := kick_now(61, land, 2.0)
+	var r := m.athletes[3]
+	r.spawn(land.x, land.z, Vector3(0, 0, -1))
+	var evs := run(m, 2.2)
+	var c := find(evs, "kick_touch")
+	ok(c.get("who", -1) == 3 and c.get("how", "") == "catch" and m.ball.kick_ret == 3, "the returner catches it")
+	var from := r.pos.z
+	run(m, 1.0, func(_i): r.intent.move = Vector3(0, 0, -1))
+	var e2 := run(m, 2 * DT, func(i): r.intent.pass_ball = i == 0)
+	var re := find(e2, "return_end")
+	ok(re.get("why", "") == "passed" and re.get("who", -1) == 3 and float(re.get("gain", 0.0)) > 3.0
+			and absf(float(re.get("from", 0.0)) - from) < 1.0 and m.ball.kick_ret == -1,
+			"a pass ends the return, its gain the metres run up the floor (%s)" % str(re))
+	# Knocked loose: tackled.
+	var m2 := kick_now(62, land, 2.0)
+	var r2 := m2.athletes[3]
+	r2.spawn(land.x, land.z, Vector3(0, 0, -1))
+	run(m2, 2.2)
+	var hitter := m2.athletes[0]   # orange's heavy
+	hitter.spawn(r2.pos.x, r2.pos.z + 1.6, Vector3(0, 0, -1))
+	var e3 := run(m2, 1.0, func(i):
+		hitter.intent.move = Vector3(0, 0, -1)
+		hitter.intent.tackle = i == 0)
+	var re3 := find(e3, "return_end")
+	ok(re3.get("why", "") == "tackled" or (r2.has_ball and re3.is_empty()),
+			"a tackle that knocks it loose ends the return as tackled (%s)" % str(re3))
+
+
+func _kickoff_off() -> void:
+	# Off (the Developer page): the old restart, nothing of the kickoff.
+	var m := Match.new(71)
+	m.kick_rule = false
+	m.take_events()
+	m.phase = Match.Phase.PLAY
+	m.ball.tipoff = false
+	m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+	m.ball.vel = Vector3.ZERO
+	m.ball.thrower = m.athletes[1]
+	var evs := run(m, Match.GOAL_TIME + Match.KICKOFF_TIME + 6.0)
+	var ko := find(evs, "kickoff")
+	ok(not ko.is_empty() and not ko.get("kick", false) and find(evs, "kick_lineup").is_empty()
+			and find(evs, "kick").is_empty() and m.ball.kick == "" and m.ball.kick_team == -1,
+			"kickoff off: a score is followed by the old restart, no kick (%s)" % str(ko))
+	# The tip-off still opens a match, kickoff on or off.
+	var t := Match.new(72)
+	var tevs := run(t, 0.1)
+	ok(find(tevs, "kick_lineup").is_empty() and t.ball.kick == "" and t.kick_rule,
+			"the match still opens with the tip-off")

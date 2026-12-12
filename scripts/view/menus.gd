@@ -47,6 +47,9 @@ const DEV_ROWS := [
 	["PASSING", "pass_cone", "Teammate cone"],
 	["TACKLES", "dir_tackle", "Directional tackles"],
 	["TACKLES", "contact_arc", "Contact arc"],
+	["KICKOFF", "kickoff", "Kickoff after a score"],
+	["KICKOFF", "kick_time", "Time to kick"],
+	["KICKOFF", "kick_onside", "Onside distance"],
 ]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
@@ -811,8 +814,8 @@ func _build_developer() -> void:
 	var v := _screen("developer", 0.7)
 	var inner := UiTheme.vbox(6)
 	inner.add_child(_title("DEVELOPER"))
-	var note := _title("Try-outs. Off and the defaults are the game as it plays now. Each person's own, online too.",
-			"Small")
+	var note := _title("Try-outs. The defaults are the game as it plays now. Each person's own online, but the"
+			+ " kickoff's are the host's.", "Small")
 	inner.add_child(note)
 	var col := UiTheme.vbox(6)
 	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
