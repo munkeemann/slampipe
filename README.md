@@ -111,9 +111,10 @@ building), its windows and neon are emission textures (no extra lights: the pitc
 glows are all there is), fog and haze do the depth, and the only thing that moves is two scrolling textures (the
 traffic and the billboard). `scripts/view/rooftop.gd` builds the roof, `scripts/view/skyline.gd` the city, both from
 `scripts/view/mesh_pack.gd` (merged meshes), and `tools/make_arena_textures.py` paints their textures into
-`assets/arena/` (procedural, no credits). The car, the billboard's mast, the water tank and the air handlers are simple
-built shapes until a model is dropped in as `assets/arena/props/car.glb`, `billboard_mast.glb`, `water_tank.glb` or
-`air_handler.glb` (it is scaled into the same space).
+`assets/arena/` (procedural, no credits). The car, the billboard's mast, the water tank and the air handlers are Meshy
+models (`assets/arena/props/`, 60 credits: Gemini drew each one, meshy-t2 smart topology + meshy-n1 made it, about
+1,200-2,900 triangles and a 1K texture each; the car's light strips glow); `rooftop.gd` scales each into its spot and
+builds a plain stand-in if the file is missing.
 
 ## Controls
 
@@ -770,7 +771,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
 - `docs/arena/concepts/`: the three rooftop concepts (Gemini, `tools/make_image.py`); B is the one built (see The
   arena). `docs/arena/renders/`: Blender renders of it as built (`arena_shot.gd` cameras broadcast, player, edge and
-  back; `scene_shot.gd` moments dunk_game and attack_player). `assets/arena/`: the rooftop's and city's textures, from
+  back, and two of the far deck's props, deck_props and deck_machinery; `scene_shot.gd` moments dunk_game and
+  attack_player). `assets/arena/`: the rooftop's and city's textures, from
   `tools/make_arena_textures.py`.
 - `assets/robots/`: the robot models (see Robot models): the cut parts from `tools/build_robots.py`, the skins and
   `gait.json` from `tools/build_rigs.py`.

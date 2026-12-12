@@ -10,10 +10,9 @@ extends Node3D
 ## with the helipad, the car and the billboard is on the far (+x) side, where the broadcast camera looks across at it.
 ## Light masts stand along the far side and at the corners only, out of the broadcast shot.
 ##
-## Props a model could replace later (a Meshy GLB, say): the car, the billboard's lattice mast, the water tank and the
-## air handlers are built by their builders (_car, _lattice, _water_tank, _air_handler) unless
-## res://assets/arena/props/<name>.glb exists (car, billboard_mast, water_tank, air_handler), in which case that model
-## stands there instead, scaled to fit the same box and set on the deck.
+## Props that are models: the car, the billboard's lattice mast, the water tank and the air handlers are Meshy models in
+## res://assets/arena/props/<name>.glb (car, billboard_mast, water_tank, air_handler), each scaled to fit its box and
+## set on the deck. Without the file, its builder (_car, _lattice, _water_tank, _air_handler) makes a plain stand-in.
 
 const ROOF_Y := -0.3          # the deck, a step under the pitch
 const X0 := -26.5             # the roof's edge on the near (-x) side...
@@ -349,10 +348,9 @@ func _machinery() -> void:
 			Vector3(-25.0, 0, -49.5)]:
 		_metal.prism(v + Vector3(0, y, 0), 0.45, 3.0, 10, 0.25, METAL)
 		_metal.prism(v + Vector3(0, y + 3.0, 0), 0.6, 0.35, 10, 0.25, DARK)
-	# The water tank on its legs, a neon strip on the side facing the pitch.
+	# The water tank on its legs.
 	var wt := Vector3(58.5, y, -21.0)
 	_prop("water_tank", Transform3D(Basis.IDENTITY, wt), Vector3(5.5, 11.4, 5.5), _water_tank)
-	_lights.panel(wt + Vector3(-2.66, 7.0, 0), Vector3.LEFT, 0.5, 4.5, _lit(Skyline.L_MAGENTA))
 	# Antennas with red lights.
 	for a in [[Vector3(61.5, 0, -49.0), 26.0], [Vector3(-25.2, 0, 49.8), 18.0], [Vector3(61.0, 0, 49.0), 14.0]]:
 		var at: Vector3 = a[0] + Vector3(0, y, 0)
@@ -431,9 +429,11 @@ func _air_handler(p: MeshPack, xf: Transform3D, size: Vector3) -> void:
 		p.box(fc + Vector3(0, 0.27, 0), Vector3(0.12, 0.04, size.z * 0.53), fb, 0.25, STEEL)
 
 
-## The water tank: four legs with cross braces, a platform, the barrel and its cone cap (size: about 5.5 x 11.4 x 5.5).
+## The water tank: four legs with cross braces, a platform, the barrel and its cone cap (size: about 5.5 x 11.4 x 5.5),
+## a neon strip on the side facing the pitch.
 func _water_tank(p: MeshPack, xf: Transform3D, _size: Vector3) -> void:
 	var wt := xf.origin
+	_lights.panel(wt + Vector3(-2.66, 7.0, 0), Vector3.LEFT, 0.5, 4.5, _lit(Skyline.L_MAGENTA))
 	for c in [Vector2(-1.6, -1.6), Vector2(1.6, -1.6), Vector2(1.6, 1.6), Vector2(-1.6, 1.6)]:
 		p.box(wt + Vector3(c.x, 2.2, c.y), Vector3(0.3, 4.4, 0.3), Basis.IDENTITY, 0.25, STEEL)
 	p.strut(wt + Vector3(-1.6, 0.4, -1.6), wt + Vector3(1.6, 4.0, -1.6), 0.12, STEEL)
