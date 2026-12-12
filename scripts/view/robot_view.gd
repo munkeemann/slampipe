@@ -17,10 +17,12 @@ extends Node3D
 ## glow: a see-through shell with three bright bands sliding up and down it, fading out over the second as it runs
 ## out (and flickering in its last moments). Standing in the open chute's ring (Athlete.in_ring) a faint one.
 ##
-## Carrying, one arm holds the ball where the sim has it (Athlete.ball_side's hand: posed onto the ball each frame) and
-## the other runs free; winding up a throw both arms go round it and the right winds back. The melee moves each have a
-## pose: the tackle and the shoulder lead with a dropped left shoulder, the swipe reaches across, the spin turns the
-## whole body round once (Athlete.spin_angle), the dash leans hard into it and the truck puts its head down.
+## Carrying, one arm holds the ball where the sim has it (Athlete.ball_side's hand: on a model, the palm laid on the
+## ball's surface each frame, HOLD; the Sentinel's tuck drawn a little in from the sim's spot so its arm wraps it,
+## CarryDraw) and the other runs free; winding up a throw both arms go round it and the right winds back. The melee
+## moves each have a pose: the tackle and the shoulder lead with a dropped left shoulder, the swipe reaches across, the
+## spin turns the whole body round once (Athlete.spin_angle), the dash leans hard into it and the truck puts its head
+## down.
 ##
 ## Contract with Game: add as a child of the world, setup(role, team, tag) once, then sync(athlete, alpha, dt) every
 ## rendered frame; shockwave(pos, radius) on Match's "shockwave" event. Needs no camera and no other nodes. The feet
@@ -68,7 +70,38 @@ const REST_ROLL := {"crusher": 0.34, "dasher": 0.14, "hopper": 0.36}
 ## bones follow the pivots (the chest at Spine02, the arms from hanging straight down, the legs from rest) and its gait
 ## comes from Meshy's walk and run (RobotGait). The Relay bounds instead, both feet together (_hop_pose).
 const SKIN_DRIVE := {"Spine02": 0, "LeftArm": 1, "RightArm": 2, "LeftForeArm": 3, "RightForeArm": 4, "LeftUpLeg": 5,
-		"RightUpLeg": 6, "LeftLeg": 7, "RightLeg": 8, "LeftFoot": 9, "RightFoot": 10}
+		"RightUpLeg": 6, "LeftLeg": 7, "RightLeg": 8, "LeftFoot": 9, "RightFoot": 10, "LeftHand": 11, "RightHand": 12}
+## Each model's right hand, in its forearm's frame (the elbow pivot: +x toward the body, +z the front, -y down the
+## forearm to the wrist) at size 1, measured from the skin's hand vertices with the arm hanging; the left hand is its
+## mirror (x the other way). palm: the way the palm faces (all three face in toward the thighs at rest); fingers: from
+## the wrist toward the fingertips; at: the middle of the palm's face, where it goes onto the ball.
+const HAND := {
+	"crusher": {"palm": Vector3(0.683, 0.413, -0.603), "fingers": Vector3(0.563, -0.785, 0.254),
+			"at": Vector3(0.219, -0.519, 0.008)},
+	"dasher": {"palm": Vector3(0.853, 0.332, -0.402), "fingers": Vector3(0.39, -0.919, 0.058),
+			"at": Vector3(0.088, -0.441, 0.005)},
+	"hopper": {"palm": Vector3(0.958, 0.172, -0.227), "fingers": Vector3(0.238, -0.97, 0.04),
+			"at": Vector3(0.067, -0.412, 0.008)},
+}
+## How a hand holds the ball in each carry (Athlete.CARRY), in the robot's frame relative to the ball's centre (x out to
+## the ball's side, y up, z forward): on: where on the ball the middle of the palm goes (the palm facing the centre);
+## fingers: which way along the ball the fingers point (bent toward the way the forearm comes in, by follow, default
+## FINGERS_FOLLOW, so the wrist doesn't kink); elbow: which way from the shoulder the elbow points. "cover" is the
+## truck's two hands: the holding one, then the other. Each spot is one the arm reaches without its forearm in the ball
+## (found by search against the drawn ball, Ball.RADIUS at Athlete.carry_point() + CarryDraw.offset()): the Sentinel's
+## tuck wraps its arm round the outside, the claw on the front; the Vector's cradle and the Relay's palm lay the palm
+## on top, toward the body.
+const HOLD := {
+	"tuck": {"on": Vector3(0.88, 0.33, 0.32), "fingers": Vector3(-0.3, -0.3, 0.9), "elbow": Vector3(0.1, -1.0, 0.3),
+			"follow": 0.3},
+	"cradle": {"on": Vector3(0.1, 0.93, 0.36), "fingers": Vector3(0.0, -0.6, 0.6), "elbow": Vector3(0.7, -0.2, -0.7)},
+	"palm": {"on": Vector3(0.2, 0.98, 0.02), "fingers": Vector3(1.0, -0.5, 0.2), "elbow": Vector3(0.6, 0.0, -0.8)},
+	"cover": {"on": Vector3(0.2, -0.4, 0.9), "fingers": Vector3(-0.8, -0.3, 0.0), "elbow": Vector3(0.6, -0.3, -0.75)},
+	"cover_2": {"on": Vector3(-0.1, 0.5, 0.85), "fingers": Vector3(-0.3, -0.5, 0.6), "elbow": Vector3(0.6, -0.2, -0.75)},
+}
+const FINGERS_FOLLOW := 0.6     # how much the fingers follow the forearm's way in over the hint (HOLD.fingers)
+const TWIST_MAX := 1.7          # radians the forearm turns about itself, either way (pronation / supination)
+const WRIST_MAX := 1.1          # radians the wrist bends
 const GAIT_STRETCH := 1.25      # the clips' strides are a person's: the robots go a bit further each one
 const HOP_RATE := 2.6           # the Relay's bounds a second at speed (they get longer, not quicker)
 ## Carrying the ball (_gait_pose), how much a running robot keeps of: the turn and roll that bring the shoulder on the
@@ -131,6 +164,8 @@ var _leg_l: Node3D
 var _leg_r: Node3D
 var _knee_l: Node3D
 var _knee_r: Node3D
+var _wr_l: Node3D               # a model's wrists (the hand turns here; null for the shapes)
+var _wr_r: Node3D
 var _tip_l: Node3D              # the end of each arm (the fist / hand), for posing it onto the ball
 var _tip_r: Node3D
 var _arm_len := PackedFloat32Array([0.6, 0.0])   # shoulder to elbow and elbow to hand (0: no elbow), size 1
@@ -253,6 +288,7 @@ func sync(a: Athlete, alpha: float, dt: float) -> void:
 		return
 	dt = clampf(dt, 0.0, 0.1)
 	_clock += dt
+	CarryDraw.step(a, dt)
 	if not is_equal_approx(a.size, _size) and a.size > 0.0:
 		_size = a.size
 		_scale3 = Vector3.ONE * _size
@@ -332,6 +368,18 @@ func is_exploded() -> bool:
 ## For tools: where the end of the right (side > 0) or left arm is, in the world.
 func hand_tip(side: float) -> Vector3:
 	return (_tip_r if side > 0.0 else _tip_l).global_position
+
+
+## For tools: the middle of a model's palm (HAND.at) and the way it faces, in the world, side +1 the right hand;
+## empty for a robot without a skinned model.
+func palm(side: float) -> Dictionary:
+	var wr := _wr_r if side > 0.0 else _wr_l
+	if _skel == null or wr == null or not HAND.has(role):
+		return {}
+	var hd: Dictionary = HAND[role]
+	var mir := Vector3(side, 1.0, 1.0)
+	return {"at": wr.global_transform * ((hd.at as Vector3) * mir - wr.position),
+			"n": (wr.global_basis * ((hd.palm as Vector3) * mir)).normalized()}
 
 
 ## For tools: which arm holds the ball now: +1 right, -1 left, 0 neither.
@@ -621,16 +669,22 @@ func _build_model() -> bool:
 	_arm_r = _pivot(_chest, piv.arm_r - piv.chest)
 	_elb_l = _pivot(_arm_l, piv.fore_l - piv.arm_l)
 	_elb_r = _pivot(_arm_r, piv.fore_r - piv.arm_r)
-	_tip_l = _pivot(_elb_l, marks.tip_l - piv.fore_l)
-	_tip_r = _pivot(_elb_r, marks.tip_r - piv.fore_r)
+	# The wrists: the skin's (its hand bones turn there), else at the hand's middle.
+	for k in ["wrist_l", "wrist_r"]:
+		if not piv.has(k):
+			piv[k] = marks["tip" + k.substr(5)]
+	_wr_l = _pivot(_elb_l, piv.wrist_l - piv.fore_l)
+	_wr_r = _pivot(_elb_r, piv.wrist_r - piv.fore_r)
+	_tip_l = _pivot(_wr_l, marks.tip_l - piv.wrist_l)
+	_tip_r = _pivot(_wr_r, marks.tip_r - piv.wrist_r)
 	_leg_l = _pivot(_body, piv.leg_l)
 	_leg_r = _pivot(_body, piv.leg_r)
 	_knee_l = _pivot(_leg_l, piv.shin_l - piv.leg_l)
 	_knee_r = _pivot(_leg_r, piv.shin_r - piv.leg_r)
 	var holder := {"body": _body, "chest": _chest, "arm_l": _arm_l, "arm_r": _arm_r, "fore_l": _elb_l, "fore_r": _elb_r,
-			"hand_l": _elb_l, "hand_r": _elb_r, "leg_l": _leg_l, "leg_r": _leg_r, "shin_l": _knee_l, "shin_r": _knee_r}
-	piv["hand_l"] = piv.fore_l
-	piv["hand_r"] = piv.fore_r
+			"hand_l": _wr_l, "hand_r": _wr_r, "leg_l": _leg_l, "leg_r": _leg_r, "shin_l": _knee_l, "shin_r": _knee_r}
+	piv["hand_l"] = piv.wrist_l
+	piv["hand_r"] = piv.wrist_r
 	for k in meshes:
 		if not holder.has(k):
 			continue
@@ -737,6 +791,7 @@ func _load_skin(mat: Material) -> Dictionary:
 		var hang_fore := Quaternion((rest[hand].origin - rest[fore].origin).normalized(), down)
 		_bone_pre[arm] = hang_arm * _bone_pre[arm]
 		_bone_pre[fore] = hang_fore * _bone_pre[fore]
+		_bone_pre[hand] = hang_fore * _bone_pre[hand]   # the hand rides on the forearm, then turns at the wrist
 		var shoulder: Vector3 = at.call(side[0] + "Arm")
 		var elbow0: Vector3 = at.call(side[0] + "ForeArm")
 		var elbow := shoulder + Vector3.DOWN * shoulder.distance_to(elbow0)
@@ -745,6 +800,7 @@ func _load_skin(mat: Material) -> Dictionary:
 		joints["arm" + side[1]] = shoulder
 		joints["fore" + side[1]] = elbow
 		joints["tip" + side[1]] = elbow + (_kq * hang_fore * _kq.inverse()) * (hand_mid - elbow0)
+		joints["wrist" + side[1]] = elbow + (_kq * hang_fore * _kq.inverse()) * (at.call(side[0] + "Hand") - elbow0)
 		joints["leg" + side[1]] = at.call(side[0] + "UpLeg")
 		joints["shin" + side[1]] = at.call(side[0] + "Leg")
 	for b in nb:
@@ -766,9 +822,11 @@ func _pose_skin() -> void:
 	var qar := qc * _arm_r.quaternion
 	var qkl := _leg_l.quaternion * _knee_l.quaternion
 	var qkr := _leg_r.quaternion * _knee_r.quaternion
-	var drive := [qc, qal, qar, qal * _elb_l.quaternion, qar * _elb_r.quaternion, _leg_l.quaternion,
-			_leg_r.quaternion, qkl, qkr, qkl * Quaternion(Vector3.RIGHT, _pose[FOOT_L]),
-			qkr * Quaternion(Vector3.RIGHT, _pose[FOOT_R])]
+	var qfl := qal * _elb_l.quaternion
+	var qfr := qar * _elb_r.quaternion
+	var drive := [qc, qal, qar, qfl, qfr, _leg_l.quaternion, _leg_r.quaternion, qkl, qkr,
+			qkl * Quaternion(Vector3.RIGHT, _pose[FOOT_L]), qkr * Quaternion(Vector3.RIGHT, _pose[FOOT_R]),
+			qfl * _wr_l.quaternion, qfr * _wr_r.quaternion]
 	var kqi := _kq.inverse()
 	for b in _bone_order:
 		var parent := _bone_parent[b]
@@ -1385,6 +1443,9 @@ func _apply_pose() -> void:
 	if _elb_l != null:
 		_elb_l.rotation = Vector3(_pose[ELB_L], 0, 0)
 		_elb_r.rotation = Vector3(_pose[ELB_R], 0, 0)
+	if _wr_l != null:
+		_wr_l.quaternion = Quaternion.IDENTITY   # (only the grip turns the wrists)
+		_wr_r.quaternion = Quaternion.IDENTITY
 	if _knee_l != null:
 		_knee_l.rotation = Vector3(_pose[KNEE_L], 0, 0)
 		_knee_r.rotation = Vector3(_pose[KNEE_R], 0, 0)
@@ -1395,8 +1456,9 @@ func _hold_side(a: Athlete) -> float:
 	return -a.ball_side if a.swap_t > Athlete.SWAP_TIME * 0.5 else a.ball_side
 
 
-## Poses the arm holding the ball onto it (over whatever the pose channels said, by how much it holds: _grip): the
-## arm turns to point at a spot under the outside of the ball, and an arm with an elbow bends so its hand lands there.
+## Poses the arm holding the ball onto it (over whatever the pose channels said, by how much it holds: _grip): a
+## model's hand goes onto the ball palm first (_hold, HOLD); otherwise (the shapes, and a windmill) the arm turns to
+## point at a spot on the ball and an arm with an elbow bends so its hand lands there.
 func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 	if _exploded:
 		_grip.fill(0.0)
@@ -1412,7 +1474,7 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		_grip[i] = move_toward(lerpf(_grip[i], want[i], k), want[i], dt * 0.5)
 	if _grip[0] < 0.001 and _grip[1] < 0.001:
 		return
-	var ball := p + (a.carry_point() - a.pos)
+	var ball := p + (a.carry_point() - a.pos) + CarryDraw.offset(a)
 	var up := Basis(_q).y
 	var fwd := a.facing - up * a.facing.dot(up)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else -Basis(_q).z
@@ -1425,6 +1487,11 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		var elbow := _elb_r if i == 1 else _elb_l
 		var out := (arm.global_position - _chest.global_position)
 		out = (out - up * out.dot(up)).normalized()
+		if _skel != null and HAND.has(role) and HOLD.has(how):
+			# A model's hand goes onto the ball palm first (_hold).
+			_hold(arm, elbow, _wr_r if i == 1 else _wr_l, 1.0 if i == 1 else -1.0, ball, up, fwd, out,
+					HOLD["cover_2" if how == "cover" and i != holder else how], _grip[i])
+			continue
 		# Where its hand goes on the ball: palmed, on top; carried (tucked or cradled), cupping the front underneath
 		# so the forearm runs along it; in a truck the other hand comes over the front and top.
 		var spot := ball + (-up * 0.5 + out * 0.45) * r_ball
@@ -1441,6 +1508,105 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		if _model:
 			spot = _model_spot(arm, ball, spot, up)
 		_reach(arm, elbow, spot, _grip[i])
+
+
+## Puts a model's hand on the ball (centre `ball`, world), blended in by w: the middle of its palm (HAND.at) on the
+## ball's surface where `hold` says (HOLD), the palm facing the ball's centre and the fingers running along it; the arm
+## reaches it with its elbow pointing hold's way (as near that as keeps the forearm out of the ball), the forearm turns
+## about itself and the wrist bends to lay the palm on (each only so far: TWIST_MAX, WRIST_MAX). Where the arm can't
+## reach that spot the hand comes round toward the shoulder's side of the ball until it can. side: +1 the right arm.
+## up / fwd / out: the robot's up, its front and out toward this arm's side, in the world.
+func _hold(arm: Node3D, elbow: Node3D, wrist: Node3D, side: float, ball: Vector3, up: Vector3, fwd: Vector3,
+		out: Vector3, hold: Dictionary, w: float) -> void:
+	var chest := arm.get_parent() as Node3D
+	var cx := chest.global_transform
+	var cq := cx.basis.get_rotation_quaternion()
+	var k := _size
+	var hd: Dictionary = HAND[role]
+	var mir := Vector3(side, 1.0, 1.0)   # HAND is the right hand's; the left's is its mirror
+	var n0: Vector3 = ((hd.palm as Vector3) * mir).normalized()
+	var g0: Vector3 = (hd.fingers as Vector3) * mir
+	g0 = (g0 - n0 * g0.dot(n0)).normalized()
+	var h0 := Basis(n0, g0, n0.cross(g0))           # the hand in the forearm's frame
+	var palm_off: Vector3 = (hd.at as Vector3) * mir - wrist.position   # wrist to palm, forearm frame, size 1
+	var l1 := _arm_len[0]
+	var l2 := wrist.position.length()
+	var shoulder := arm.global_position
+	var fz := (fwd - out * fwd.dot(out)).normalized()
+	var on: Vector3 = hold.on
+	var fh: Vector3 = hold.fingers
+	var eh: Vector3 = hold.elbow
+	var u := (out * on.x + up * on.y + fz * on.z).normalized()
+	var hint := out * fh.x + up * fh.y + fz * fh.z
+	var pole := cq.inverse() * (out * eh.x + up * eh.y + fz * eh.z).normalized()   # chest frame
+	var home := (shoulder - ball).normalized()
+	var reach := (l1 + l2) * k * 0.995
+	var clear := Ball.RADIUS + _fore_r * k
+	var best := {}
+	var fingers := hint
+	for _pass in 3:
+		# Where the hand goes: u, slid round toward the shoulder until the wrist is in reach.
+		var bw := Basis()
+		var wr := Vector3.ZERO
+		var uu := u
+		for s in 9:
+			uu = u.slerp(home, s / 8.0).normalized()
+			var hv := fingers - uu * fingers.dot(uu)
+			if hv.length_squared() < 1e-6:
+				hv = up.cross(uu)
+			hv = hv.normalized()
+			bw = Basis(-uu, hv, (-uu).cross(hv)) * h0.transposed()   # the wrist's turn in the world
+			wr = ball + uu * Ball.RADIUS - bw * (palm_off * k)
+			if wr.distance_to(shoulder) <= reach:
+				break
+		# The arm, shoulder to wrist (chest frame, size 1), its elbow toward the pole, or round from it if that puts
+		# the forearm or upper arm through the ball.
+		var d := cx.affine_inverse() * wr - arm.position
+		var dist := maxf(d.length(), 0.001)
+		var dir := d / dist
+		var span := clampf(dist, absf(l1 - l2) + 0.01, l1 + l2 - 0.001)
+		var a1 := (l1 * l1 - l2 * l2 + span * span) / (2.0 * span)
+		var r1 := sqrt(maxf(l1 * l1 - a1 * a1, 0.0))
+		var pp := pole - dir * pole.dot(dir)
+		if pp.length_squared() < 1e-6:
+			pp = dir.cross(Vector3.RIGHT)
+		pp = pp.normalized()
+		best = {}
+		for tryi in 7:
+			var ang := 0.35 * ceilf(tryi * 0.5) * (1.0 if tryi % 2 == 1 else -1.0)
+			var el := dir * a1 + pp.rotated(dir, ang) * r1
+			var ew := cx * (arm.position + el)
+			var gap := minf(Geometry3D.get_closest_point_to_segment(ball, ew, wr).distance_to(ball),
+					Geometry3D.get_closest_point_to_segment(ball, shoulder, ew).distance_to(ball))
+			if best.is_empty() or gap > best.gap + 0.005 or gap >= clear:
+				best = {"e": el, "ew": ew, "gap": gap, "bw": bw, "wr": wr}
+			if gap >= clear:
+				break
+		best["dir"] = dir
+		best["span"] = span
+		# The fingers follow the forearm's way in (the wrist stays straight-ish), then solve again.
+		fingers = hint.normalized().lerp((wr - (best.ew as Vector3)).normalized(), hold.get("follow", FINGERS_FOLLOW))
+	var e: Vector3 = best.e
+	var wt: Vector3 = best.dir * best.span
+	var ua := e / l1
+	var fa := (wt - e) / l2
+	var zb := fa - ua * fa.dot(ua)
+	zb = zb.normalized() if zb.length_squared() > 1e-8 else (pole - ua * pole.dot(ua)).normalized() * -1.0
+	var qa := Basis(-ua.cross(zb), -ua, zb).get_rotation_quaternion()
+	var bend := -acos(clampf(ua.dot(fa), -1.0, 1.0))
+	# What's left to turn the hand onto the ball after the arm: the forearm's twist about itself, then the wrist.
+	var dq := (qa * Quaternion(Vector3.RIGHT, bend)).inverse() \
+			* (cq.inverse() * (best.bw as Basis).get_rotation_quaternion())
+	var tw := wrapf(2.0 * atan2(dq.y, dq.w), -PI, PI)
+	tw = clampf(tw, -TWIST_MAX, TWIST_MAX)
+	var sq := Quaternion(Vector3.UP, tw).inverse() * dq
+	if sq.w < 0.0:
+		sq = -sq   # the short way round (the same turn), so its angle and the WRIST_MAX clamp are the real ones
+	if sq.get_angle() > WRIST_MAX:
+		sq = Quaternion(sq.get_axis(), WRIST_MAX)
+	arm.quaternion = arm.quaternion.slerp(qa, w)
+	elbow.quaternion = Quaternion(Vector3.RIGHT, lerpf(elbow.rotation.x, bend, w)) * Quaternion(Vector3.UP, tw * w)
+	wrist.quaternion = Quaternion.IDENTITY.slerp(sq.normalized(), w)
 
 
 ## A model's hand is solid: its middle sits a hand's radius off the ball, so the palm is on the surface. Where the arm

@@ -2,7 +2,7 @@ extends SceneTree
 ## How the ball fits each robot as drawn: builds every robot's RobotView, holds the ball the ways it does in a game
 ## (standing, and over a stride or two running and sprinting, with its carry; the heavy's two-handed cover in a truck, the locked-in dunk's windmill, the
 ## dunk itself, a throw's wind-up), and for each pose measures how deep the drawn ball (Ball.RADIUS, at
-## Athlete.carry_point()) sinks into each body part and how far each hand is from the ball's surface. Also prints each
+## Athlete.carry_point() + CarryDraw.offset()) sinks into each body part and how far each hand is from the ball's surface. Also prints each
 ## robot's size in metres next to the ball. For sizing new robot models.
 ##   Godot_console.exe --headless --path . --script res://tools/fit_check.gd -- --x
 
@@ -35,12 +35,16 @@ func _robot(role: String) -> void:
 			% [role, a.size, dims.tall, dims.torso_w, dims.torso_d, dims.arm, dims.hand]
 			+ "ball %.2f m across (%.0f%% of its torso's width)" % [Ball.RADIUS * 2.0, 200.0 * Ball.RADIUS / dims.torso_w])
 	_pose(a, v, "carry, standing")
-	a.vel = a.facing * Athlete.RUN_SPEED
+	# At its own top speeds with the ball (Athlete.top_speed: running, then sprinting).
+	a.intent.sprint = false
+	a.vel = a.facing * a.top_speed()
 	_run(a, v, 40, true)
 	_pose(a, v, "carry, running", 60)
-	a.vel = a.facing * Athlete.SPRINT_SPEED
+	a.intent.sprint = true
+	a.vel = a.facing * a.top_speed()
 	_run(a, v, 30, true)
 	_pose(a, v, "carry, sprinting", 60)
+	a.intent.sprint = false
 	a.vel = Vector3.ZERO
 	if a.carry == "tuck":
 		a.state = Athlete.State.TRUCK
@@ -96,13 +100,13 @@ func _pose(a: Athlete, v: RobotView, what: String, ticks: int = 0) -> void:
 	var worst := {}
 	var gap_lo := [INF, INF]
 	var gap_hi := [-INF, -INF]
-	var c := a.carry_point()
+	var c := a.carry_point() + CarryDraw.offset(a)
 	for t in maxi(1, ticks):
 		if ticks > 0:
 			_run(a, v, 1, true)
 			if t % 2 == 1:
 				continue
-		c = a.carry_point()
+		c = a.carry_point() + CarryDraw.offset(a)
 		if v._skin != null and v._skin.visible:
 			var deep := _skin_depths(v, c)
 			for k in deep:

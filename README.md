@@ -879,8 +879,12 @@ It scales each to 1.9 m (the game scales it by the robot's size), cuts it at the
 arms straight down, and writes `assets/robots/<crusher|dasher|hopper>.glb` with markers for the joints, the hands and
 the jet nozzles, the orange texture, a teal one (the orange turned) and a glow mask for each (visors and lamps).
 `--debug` renders each robot's parts in flat colours to check the cut. `scripts/view/robot_view.gd` hangs the parts on
-the same pivots the old shape-built robots used (they're still there for a role without a model); a hand sits a hand's
-width off the ball, and where the arm can't reach round it the hand palms the top. `tools/fit_check.gd` measures how
+the same pivots the old shape-built robots used (they're still there for a role without a model); the carrying hand
+goes onto the ball palm first (`RobotView.HOLD`: the palm on the surface facing the centre, the forearm turned and the
+wrist bent to lay it there, the arm kept out of the ball). The Sentinel wraps its arm round the outside of its tuck,
+the claw over the front, so the views draw that ball 0.27 m in from the sim's spot (`CarryDraw`: in against its side
+and a little forward; it fades in after a catch and is gone by the time a wound-up throw leaves the hand, and the
+sim's ball doesn't move); the Vector and the Relay lay the palm on top. `tools/fit_check.gd` measures how
 far the ball sinks into each part in each carry, and `scene_shot.gd --shot=lineup --who=N` renders a team side by
 side with N holding the ball.
 
@@ -909,8 +913,9 @@ a robot runs a little guarded: less of the shoulder swing toward the ball, of th
 side, so none of them pushes the body into it). The robot's pivots
 sit on the skeleton's joints and its bones follow them each frame. The Relay doesn't use the run: it bounds on both
 feet like a kangaroo, longer bounds the faster it goes. When a robot blows apart the skin hides and the cut parts fly
-off; they come back together and the skin takes over again. With a thick forearm (the Sentinel's) the carrying hand
-moves round the ball toward the shoulder until the forearm clears it, and `fit_check.gd` measures the bent skin itself.
+off; they come back together and the skin takes over again. The hands are driven too (a wrist on each forearm), so the
+palm turns onto the ball; `fit_check.gd` measures the bent skin itself, and `scene_shot.gd --shot=hold --who=N
+--hand=left|right --move=stand|run|sprint` renders a carrier close up.
 
 ## Logo
 
