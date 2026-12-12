@@ -48,6 +48,7 @@ func _init() -> void:
 	_paint()
 	_guard_and_wing()
 	_jet_dunk()
+	_dunk_lock()
 	_own_goal()
 	_clock_and_overtime()
 	_aimed_shots()
@@ -1107,6 +1108,46 @@ func _jet_dunk() -> void:
 			a.intent.shoot = not a.grounded and m.can_dunk(a))
 		var dunked: bool = find(evs, "goal").get("kind", "") == "dunk"
 		ok(dunked == spec[3], "%s (%s)" % [spec[4], "dunked" if dunked else "no dunk"])
+
+
+## A person's dunk locks in early: in the air with the ball, a throw press when the flight as it goes carries the
+## robot near the hole locks the dunk in (no wind-up) and it goes by itself on getting there; a press far from it is a
+## jump shot's wind-up as before.
+func _dunk_lock() -> void:
+	for spec in [[1, 4.5, 2, -1, true, "a medium jumping 4.5 m out, pressing 2 ticks after take-off, dunks"],
+			[1, 11.0, 32, 27, true, "a medium jetting in from 11 m, pressing after the jet, dunks"],
+			[2, 9.0, 2, -1, false, "a light jumping 9 m out and pressing winds up a jump shot (no lock)"]]:
+		var m := fresh()
+		var a := m.athletes[spec[0]]
+		var c := Arena.hole_center(1)
+		a.spawn(0.0, c.z - spec[1] - 22.0, Vector3(0, 0, 1))
+		give(m, a)
+		var box := {"took": -1, "press_r": -1.0, "charged": false, "windmill": 0.0}
+		var evs := run(m, 5.0, func(i):
+			var to := Vector3(c.x - a.pos.x, 0, c.z - a.pos.z)
+			var landed: bool = box.took >= 0 and i > box.took + 5 and a.grounded
+			a.intent.move = to.normalized() if a.state != Athlete.State.DUNK and not landed else Vector3.ZERO
+			a.intent.aim = (c + Vector3(0, 2, 0) - a.pos).normalized()   # a person: aiming at the hole
+			a.intent.sprint = a.grounded and not landed
+			a.intent.jump = false
+			a.intent.ability = false
+			if box.took < 0 and a.grounded and to.length() <= spec[1]:
+				box.took = i
+				a.intent.jump = true
+			if spec[3] > 0 and box.took >= 0 and i == box.took + spec[3]:
+				a.intent.ability = true
+			var press: bool = box.took >= 0 and i == box.took + spec[2]
+			if press:
+				box.press_r = to.length()
+			a.intent.shoot = press
+			box.charged = box.charged or a.charge >= 0.0
+			if a.dunk_lock >= 0.0:
+				box.windmill = maxf(box.windmill, a.dunk_lock))
+		var locked := not find(evs, "dunk_lock").is_empty()
+		var dunked: bool = find(evs, "goal").get("kind", "") == "dunk"
+		ok(locked == spec[4] and dunked == spec[4] and box.charged != spec[4] and box.press_r > Match.DUNK_REACH,
+				"%s (pressed %.1f m out: %s, %s%s)" % [spec[5], box.press_r, "locked" if locked else "no lock",
+				"dunked" if dunked else "no dunk", ", wound up" if box.charged else ""])
 
 
 func _own_goal() -> void:

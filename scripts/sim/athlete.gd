@@ -91,6 +91,7 @@ const HAND_UP := 1.15          # x size: at hand height (a throw leaves from her
 ## each is to rob (Match: TUCKED, HOLDS_ON, the paint).
 const CARRY := {"tuck": Vector3(0.72, 0.22, 1.1), "cover": Vector3(0.14, 0.8, 0.98), "cradle": Vector3(0.6, 0.3, 1.12),
 		"palm": Vector3(0.78, 0.3, 0.98)}
+const WINDMILL_TIME := 0.45    # a locked-in dunk's windmill, carry to cocked over the head (drawn: windmill_point)
 const SWAP_TIME := 0.2         # a cross-over: the ball moves across in front of the body
 const WIND_TIME := 0.12        # winding up a throw brings the ball to the throwing position in this long
 const DOWN_TIME := 0.9         # in bits after a big hit
@@ -148,6 +149,7 @@ var arm := 23.0                    # fastest throw, m/s: how far you can throw (
 var aoe_tackle := false            # tackles hit everyone round you at once (the heavy's shoulders)
 var anchor := false                # owns the paint (the heavy): see Match.anchored
 var carry := "cradle"              # how it carries the ball (CARRY)
+var dunk_lock := -1.0              # a person's dunk locked in mid-air (Match.dunk_path): seconds since; -1 when not
 var tuck := 0.0                    # how well it keeps the ball from a smaller robot's swipe (see Match.TUCKED)
 var power_time := POWER_TIME       # a person's throw reaches full power in this long (the light's quick release)
 var pass_pace := 1.0               # passes fly this much faster (the light's quick passes: flatter, sooner there)
@@ -289,7 +291,21 @@ func hand() -> Vector3:
 func carry_point() -> Vector3:
 	if not has_ball or charge >= 0.0 or state == State.DUNK:
 		return ball_point()
+	if dunk_lock >= 0.0:
+		return windmill_point()
 	return _hand_at(CARRY[carry_now()])
+
+
+## A locked-in dunk's windmill, drawn: the ball swings from the carry down, back and up over the top on a straight arm
+## (WINDMILL_TIME), then waits cocked over the head (where the dunk takes it from) until the dunk starts.
+func windmill_point() -> Vector3:
+	var s := ball_side if ball_side != 0.0 else 1.0
+	var u := up.normalized() if up.length_squared() > 0.0001 else Vector3.UP
+	var f := clampf(dunk_lock / WINDMILL_TIME, 0.0, 1.0)
+	f = f * f * (3.0 - 2.0 * f)
+	var th := lerpf(0.5, -PI - 0.6, f)   # 0 straight down from the shoulder, - round the back
+	var shoulder := pos + u * (1.45 * size) + right() * (0.5 * s * size)
+	return shoulder + (-u * cos(th) + _fwd() * sin(th)) * (0.72 * size)
 
 
 ## The carrying hand, c = (side, forward, up) x size from the feet, with the cross-over and the spin.

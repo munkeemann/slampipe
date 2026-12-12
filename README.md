@@ -120,12 +120,16 @@ Tackles and abilities go where you look.
 | aim (turn camera)  | mouse                         | right stick                     |
 | throw (pass/shot)  | Q (hold for power; to the bottom: fake) | LT                    |
 | call for the ball  | Q without the ball            | LT without the ball             |
-| dunk               | Q in the air by the hole      | LT in the air by the hole       |
+| dunk               | Q in the air on a flight to the hole | LT in the air on a flight to the hole |
 | melee (each robot's own move, below) | E           | X or RB                         |
 | ability            | F                             | LB or Y                         |
 | jump               | Space                         | A                               |
 | sprint             | Shift                         | RT or L3                        |
 | pause              | Esc                           | Start                           |
+
+A dunk locks in early: press throw in the air while your flight (as it goes, jet included once fired) carries you
+near the hole and the robot winds a windmill overhead as it flies and slams it by itself when it gets there
+(`Match.dunk_path`); pressed when the flight won't get there, it's a jump shot's wind-up as before.
 
 The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The crosshair is plain
 on purpose: it never says whether a throw is lined up or who it will reach. The mouse is captured while you play
