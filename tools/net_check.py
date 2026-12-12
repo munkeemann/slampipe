@@ -18,8 +18,9 @@ What runs (under a minute):
                                                             while its team has the ball
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
-The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
-later) and the host stops 6 s after that (--net-test). They log "net: H ..." / "net: C ..." lines (positions every
+The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (up to 15 s later
+if it hasn't made its call yet: its team restarts with the ball after a goal against it), stops 2 s after leaving, and
+the host stops 6 s after that (--net-test). They log "net: H ..." / "net: C ..." lines (positions every
 10 host ticks, goals, who plays which robot), which this reads. --keep=DIR keeps the logs there.
 
 Checks:
