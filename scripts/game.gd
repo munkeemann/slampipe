@@ -23,6 +23,8 @@ extends Node3D
 ##                           --humans=N  N people's views without N devices: bots play those robots but each
 ##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
 ##                           --skill=0.6 bot skill 0..1
+##                           --shot-power=150, --pass-speed=150   the Shot power / Pass speed settings, in %, for
+##                                       this run (not saved)
 ##                           --quit-after=SECONDS   (smoke tests)
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ##                           --host      host an online match: straight to the join screen, open to other PCs
@@ -87,6 +89,7 @@ var fixed_alpha := -1.0         # tools stepping by hand: draw at this interpola
 var net: Net                    # online play (scripts/net/net.gd): off unless hosting or joined
 var _start_when := -1           # --start-when=N: the host starts once N spots are taken from other PCs
 var _paused_note := 0.0         # a client: when "PAUSED BY THE HOST" last went up
+var _host_ball := {}            # a client: the host's shot power and pass speed for its match (net_start)
 
 
 func _ready() -> void:
@@ -136,6 +139,10 @@ func _ready() -> void:
 			fake_humans = clampi(int(a.substr(9)), 0, 6)
 		elif a.begins_with("--start-when="):
 			_start_when = int(a.substr(13))
+		elif a.begins_with("--shot-power="):
+			Settings.put("shot_power", float(a.substr(13)) / 100.0)   # for this run: not saved
+		elif a.begins_with("--pass-speed="):
+			Settings.put("pass_speed", float(a.substr(13)) / 100.0)
 	var port := int(Settings.val("net_port"))
 	var join_to := ""
 	for a in args:
@@ -202,6 +209,8 @@ func apply_settings() -> void:
 	hud.set_hints(bool(Settings.val("hints")))
 	skill_i = int(Settings.val("bot_skill"))
 	AUDIO.apply_settings()
+	if net != null and not net.online():
+		ball_power()   # a match on (practice too) takes them at once; online the host's numbers rule, from its next match
 
 
 ## Menus: a person changed this setting (it's saved already).
@@ -321,11 +330,25 @@ func net_lobby(d: Dictionary) -> void:
 		_refresh_lobby()
 
 
-## Net (a client): the host started a match: {seed, roster, lineups, skill, ...}. Net writes its keyframe in after.
+## Net (a client): the host started a match: {seed, roster, lineups, skill, shot_power, pass_speed, ...}. Net writes
+## its keyframe in after.
 func net_start(d: Dictionary) -> void:
 	joined = (d.get("roster", []) as Array).duplicate(true)
 	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
+	_host_ball = {"shot_power": float(d.get("shot_power", Match.SHOT_POWER)),
+			"pass_speed": float(d.get("pass_speed", Match.PASS_SPEED_X))}
 	_start_match(false, int(d.get("seed", 1)), _valid_lineups(d.get("lineups", [])))
+
+
+## The ball's two settings into the match on (Match.shot_power, pass_speed): Shot power and Pass speed, or on a PC
+## that joined an online match, the host's (net_start), so its mirror and its own bots throw as the host's match does.
+func ball_power() -> void:
+	if m == null:
+		return
+	var from: Dictionary = _host_ball if net.is_client() else \
+			{"shot_power": Settings.val("shot_power"), "pass_speed": Settings.val("pass_speed")}
+	m.shot_power = float(from.get("shot_power", Match.SHOT_POWER))
+	m.pass_speed = float(from.get("pass_speed", Match.PASS_SPEED_X))
 
 
 func refresh_lobby() -> void:
@@ -700,6 +723,7 @@ func _start_match(practice: bool = false, seed: int = -1, lines: Array = []) -> 
 	m = Match.new(seed_n if seed < 0 else seed, lines)
 	if seed < 0:
 		seed_n += 1
+	ball_power()
 	if net.is_client():
 		m.take_events()   # the mirror never steps: the opening's events come from the host
 	humans.clear()

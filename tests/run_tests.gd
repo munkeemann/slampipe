@@ -56,6 +56,7 @@ func _init() -> void:
 	_aimed_moves()
 	_power_and_fakes()
 	_momentum_throws()
+	_power_settings()
 	_tipoff()
 	_tipoff_bots()
 	_bot_positions()
@@ -235,8 +236,9 @@ func _dunk() -> void:
 
 
 func _throw() -> void:
-	# [who, distance, should it go in]: the light's arm reaches about 19 m, the medium's about 26 m.
-	for spec in [[2, 15.0, true], [2, 23.0, false], [1, 20.0, true], [1, 24.0, true], [0, 20.0, false]]:
+	# [who, distance, should it go in]: at the default shot power (Match.SHOT_POWER) the light's arm reaches about 28 m,
+	# the medium's about 39 m, the heavy's about 22 m (19, 26 and 14 at their own arms: _power_settings).
+	for spec in [[2, 22.0, true], [2, 33.0, false], [1, 30.0, true], [1, 36.0, true], [0, 19.0, true], [0, 27.0, false]]:
 		var m := fresh()
 		m.shot_error_scale = 0.0
 		var a := m.athletes[spec[0]]
@@ -249,7 +251,7 @@ func _throw() -> void:
 		var g := find(evs, "goal")
 		var scored: bool = g.get("kind", "") == "throw" and m.score[0] == Match.POINTS_THROW
 		ok(scored == spec[2], "a bot %s's perfect throw from %d m %s (reach %.1f m)" % [a.role, int(dist),
-				"drops in" if spec[2] else "falls short", Match.arm_reach(a.arm, a.hand().y)])
+				"drops in" if spec[2] else "falls short", Match.arm_reach(m.arm_of(a), a.hand().y)])
 	ok(Match.shot_quality(0.33) < 0.8 and Match.shot_quality(0.8) == 1.0 and Match.shot_quality(1.3) < 0.5,
 			"the charge meter has a sweet spot")
 
@@ -1306,15 +1308,17 @@ func throw_real(m: Match, a: Athlete, to: Vector3, hold: int, pitch_for: Callabl
 		a.intent.shoot = i >= 1 and i <= hold)
 
 
-func power_speed(hold: int, arm: float) -> float:
-	return lerpf(Match.THROW_MIN, arm, Match.power_at((hold - 1) * DT))
+## How fast a's held throw leaves after `hold` ticks: its power along THROW_MIN..its arm, x the match's shot power.
+func power_speed(hold: int, m: Match, a: Athlete) -> float:
+	return lerpf(Match.THROW_MIN, a.arm, Match.power_at((hold - 1) * DT)) * m.shot_power
 
 
 func _aimed_shots() -> void:
 	var c := Arena.hole_center(1)
 	# The right power and the right angle from 14 m: in. Too little or too much power with that angle: out.
 	var hold := 38   # about 0.82 of full, on the way up
-	var v := power_speed(hold, fresh().athletes[1].arm)
+	var m0 := fresh()
+	var v := power_speed(hold, m0, m0.athletes[1])
 	var pitch_box := {"p": 0.0}
 	for spec in [[0, true, "right"], [-6, false, "too little"], [6, false, "too much"]]:
 		var m := fresh()
@@ -1328,21 +1332,21 @@ func _aimed_shots() -> void:
 		var scored: bool = find(evs, "goal").get("kind", "") == "throw"
 		ok(scored == spec[1], "a real throw from 14 m with %s power %s (pitch %.1f deg)"
 				% [spec[2], "goes in" if spec[1] else "misses", rad_to_deg(pitch_box.p)])
-	# 25 m needs the medium's arm at nearly full power: let go right at the top, and the throw goes where it's aimed.
-	# The light can't get there at all.
+	# 37 m needs the medium's arm at nearly full power (at the default shot power): let go right at the top, and the
+	# throw goes where it's aimed. The light can't get there at all.
 	var full := int(round(Athlete.POWER_TIME / DT)) + 1
 	var m2 := fresh()
 	var a2 := m2.athletes[1]
-	a2.spawn(-2.0, c.z - 25.0, Vector3(0, 0, 1))
+	a2.spawn(-2.0, c.z - 37.0, Vector3(0, 0, 1))
 	give(m2, a2)
-	var evs2 := throw_real(m2, a2, c, full, func(from): return high_arc(from, c, a2.arm), 4.0)
-	ok(find(evs2, "goal").get("kind", "") == "throw", "the medium's full-power throw from 25 m at the right angle goes in")
+	var evs2 := throw_real(m2, a2, c, full, func(from): return high_arc(from, c, m2.arm_of(a2)), 4.0)
+	ok(find(evs2, "goal").get("kind", "") == "throw", "the medium's full-power throw from 37 m at the right angle goes in")
 	var ml := fresh()
 	var al := ml.athletes[2]
-	al.spawn(-2.0, c.z - 25.0, Vector3(0, 0, 1))
+	al.spawn(-2.0, c.z - 37.0, Vector3(0, 0, 1))
 	give(ml, al)
 	var evl := throw_real(ml, al, c, full, func(_from): return deg_to_rad(45.0), 4.0)
-	ok(find(evl, "goal").is_empty(), "the light's full-power throw from 25 m falls short")
+	ok(find(evl, "goal").is_empty(), "the light's full-power throw from 37 m falls short")
 	var sh := find(evs2, "shot")
 	ok(not sh.is_empty() and sh.get("power", 0.0) > 0.999 and not sh.get("falling", true),
 			"let go at the top, the throw is at full power (%s)" % str(sh.get("power")))
@@ -1573,7 +1577,7 @@ func _power_and_fakes() -> void:
 	var sh := find(evs4, "shot")
 	var sp: float = (sh.get("v", Vector3.ZERO) as Vector3).length()
 	ok(not sh.is_empty() and absf(sh.power - want) < 0.03 and sh.get("falling", false)
-			and absf(sp - lerpf(Match.THROW_MIN, a4.arm, sh.power)) < 0.01,
+			and absf(sp - lerpf(Match.THROW_MIN, a4.arm, sh.power) * m4.shot_power) < 0.01,
 			"let go on the way down, the throw goes at the falling power (%.2f, want %.2f; %.1f m/s)" % [
 			sh.get("power", -1.0), want, sp])
 
@@ -1682,20 +1686,23 @@ func _momentum_throws() -> void:
 	ok(not p3.is_empty() and (p3.inherit as Vector3).length() > 4.0 and miss3 < 0.001 and near.d < 0.06,
 			"an exact throw on a sprint still goes exactly through its point (launch %.4f m off, the flight %.2f m; inherited %.1f m/s)" % [
 			miss3, near.d, (p3.get("inherit", Vector3.ZERO) as Vector3).length()])
-	# Running at it reaches further: a floor point 22 m out is past the light's arm standing, not on a sprint at it.
+	# Running at it reaches further: a floor point 22 m out (x the pass speed squared: 37 m at the default) is past the
+	# heavy's pass standing, not on a sprint at it.
 	var far := {}
+	var far_d := 0.0
 	for how in ["stand", "run"]:
 		var m := fresh()
 		var a := m.athletes[0]   # the heavy: the light's passes are a flick now, faster than any arm
-		var at_z := 4.0 if how == "stand" else -16.0
+		far_d = 22.0 * m.pace_of(a) * m.pace_of(a)
+		var at_z := -10.0 if how == "stand" else -24.0
 		a.spawn(0.0, at_z, Vector3(0, 0, 1))
 		give(m, a)
 		var box := {"d": INF, "rel": 0.0}
 		var n1 := int(1.6 / DT)
 		var evs5 := run(m, 4.0, func(i):
-			var tgt := Vector3(0.0, 0.0, box.rel) if i >= n1 else a.pos + Vector3(0, 0, 22.0)
+			var tgt := Vector3(0.0, 0.0, box.rel) if i >= n1 else a.pos + Vector3(0, 0, far_d)
 			if i == n1 - 1:
-				box.rel = a.pos.z + 22.0
+				box.rel = a.pos.z + far_d
 				tgt = Vector3(0.0, 0.0, box.rel)
 			aim_at(a, tgt)
 			a.intent.move = Vector3(0, 0, 1) if how == "run" else Vector3.ZERO
@@ -1707,16 +1714,17 @@ func _momentum_throws() -> void:
 		far[how] = {"d": box.d, "short": p5.get("short", false), "miss": launch_miss(p5.get("from", Vector3.ZERO),
 				p5.get("v", Vector3.ZERO), Vector3(0.0, Ball.RADIUS, box.rel))}
 	ok(far.stand.short and far.stand.d > 1.0 and not far.run.short and far.run.miss < 0.001 and far.run.d < 0.06,
-			"running at a point reaches further: 22 m out, the heavy falls %.1f m short standing (short %s), hits it on a sprint (launch %.4f m off, the flight %.2f m)" % [
-			far.stand.d, far.stand.short, far.run.miss, far.run.d])
-	# Bots throw with the same physics and still land it where they meant: the light's perfect shot from 21 m (past
-	# its standing reach) falls short standing and drops in on a sprint at the hole.
+			"running at a point reaches further: %.0f m out, the heavy falls %.1f m short standing (short %s), hits it on a sprint (launch %.4f m off, the flight %.2f m)" % [
+			far_d, far.stand.d, far.stand.short, far.run.miss, far.run.d])
+	# Bots throw with the same physics and still land it where they meant: the light's perfect shot from 21 m (x the
+	# shot power squared: 31 m at the default; past its standing reach) falls short standing and drops in on a sprint at
+	# the hole.
 	var got := {}
 	for how in ["stand", "run"]:
 		var mb := fresh()
 		mb.shot_error_scale = 0.0
 		var b := mb.athletes[2]
-		b.spawn(1.0, Arena.hole_center(1).z - 21.4, Vector3(0, 0, 1))
+		b.spawn(1.0, Arena.hole_center(1).z - 21.4 * mb.shot_power * mb.shot_power, Vector3(0, 0, 1))
 		give(mb, b)
 		if how == "run":
 			b.vel = Vector3(0, 0, Athlete.SPRINT_SPEED * b.sprint_mult * b.speed_mult * Athlete.CARRY_SPEED)
@@ -1730,6 +1738,101 @@ func _momentum_throws() -> void:
 	ok(not got.stand.in and got.run.in and got.run.inherit > 5.0,
 			"a bot light's perfect throw from %.1f m falls short standing, drops in on a sprint (from %.1f m, inherited %.1f m/s)" % [
 			got.stand.dist, got.run.dist, got.run.inherit])
+
+
+## The ball's two settings, kept in the match (Match.shot_power and pass_speed: the Settings menu's Shot power and Pass
+## speed, Game.ball_power). Shot power moves every robot's reach the way it should: up with it, about as its square, all
+## three alike (their arms stay in the same ratios), so a shot out of reach at the robots' own arms drops in at the
+## default; a person's held throw leaves that much faster. Pass speed: the same pass gets there that much sooner.
+func _power_settings() -> void:
+	var c := Arena.hole_center(1)
+	var m := fresh()
+	var reach := {}   # shot power -> [heavy, medium, light] standing reach (the sandbox's line)
+	for p in [1.0, Match.SHOT_POWER, 1.5, 2.0]:   # the setting's whole range (Settings.SPEC: 100% to 200%)
+		m.shot_power = p
+		var row := []
+		for a in m.athletes.slice(0, 3):
+			row.append(Sandbox.reach_of(m.arm_of(a), a.size))
+		reach[p] = row
+	var own: Array = reach[1.0]
+	var dflt: Array = reach[Match.SHOT_POWER]
+	ok(absf(own[1] - 27.0) < 1.0 and absf(own[2] - 19.0) < 1.0 and absf(own[0] - 16.0) < 1.0,
+			"at the robots' own arms (shot power 100%%) they reach %.1f / %.1f / %.1f m standing (heavy / medium / light)" % own)
+	ok(dflt[1] > 38.0 and dflt[1] < 42.0 and dflt[2] > own[2] + 8.0 and dflt[0] > own[0] + 6.0,
+			"at the default shot power (%d%%) the medium reaches about 40 m standing: %.1f / %.1f / %.1f m" % [
+			roundi(Match.SHOT_POWER * 100.0), dflt[0], dflt[1], dflt[2]])
+	var square := true
+	var kept := true
+	var rising := true
+	var last := [0.0, 0.0, 0.0]
+	var said := []
+	for p in reach:
+		var row: Array = reach[p]
+		for i in 3:
+			var k: float = row[i] / own[i] / (p * p)
+			square = square and k > 0.85 and k < 1.25   # the hole's height takes more off a short reach
+			rising = rising and row[i] > last[i]
+		kept = kept and absf(row[0] / row[1] - own[0] / own[1]) < 0.1 and absf(row[2] / row[1] - own[2] / own[1]) < 0.1
+		last = row
+		said.append("%d%%: %.0f/%.0f/%.0f" % [roundi(p * 100.0), row[0], row[1], row[2]])
+	ok(rising and square and kept, "shot power moves every reach up with it, about as its square, the robots in proportion (%s)" % ", ".join(said))
+	# The same perfect bot shot from 30 m: short at the medium's own arm, in at the default.
+	for p in [1.0, Match.SHOT_POWER]:
+		var mb := fresh()
+		mb.shot_power = p
+		mb.shot_error_scale = 0.0
+		var a := mb.athletes[1]
+		a.spawn(3.0, c.z - 30.0, Vector3(0, 0, 1))
+		give(mb, a)
+		var evs := run(mb, 5.0, func(i):
+			a.intent.shoot = i < 48)
+		var scored: bool = find(evs, "goal").get("kind", "") == "throw"
+		ok(scored == (p > 1.0), "shot power %d%%: the medium's perfect shot from 30 m %s" % [roundi(p * 100.0),
+				"drops in" if p > 1.0 else "falls short"])
+	# A person's full-power held throw leaves at the arm x the shot power (standing: nothing inherited).
+	var speeds := []
+	for p in [1.0, 1.5]:
+		var mp := fresh()
+		mp.shot_power = p
+		var a := mp.athletes[2]
+		a.spawn(0.0, c.z - 20.0, Vector3(0, 0, 1))
+		give(mp, a)
+		var top := int(round(a.power_time / DT)) + 1   # the light's quick release: full power sooner
+		var sh := find(throw_real(mp, a, c, top, func(_from): return deg_to_rad(40.0), 1.2), "shot")
+		speeds.append((sh.get("v", Vector3.ZERO) as Vector3).length())
+	ok(absf(speeds[0] - Athlete.ROLES.hopper.arm) < 0.01 and absf(speeds[1] - Athlete.ROLES.hopper.arm * 1.5) < 0.01,
+			"a person's full-power throw leaves at the arm x the shot power (the light: %.1f m/s at 100%%, %.1f at 150%%)" % speeds)
+	# Pass speed: the medium's pass to the light 13 m away gets there sooner, by the pass speed.
+	var took := []
+	for p in [1.0, 1.6]:
+		var mq := fresh()
+		mq.pass_speed = p
+		var a := mq.athletes[1]
+		var r := mq.athletes[2]
+		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		r.spawn(5.0, 12.0, Vector3(0, 0, -1))
+		give(mq, a)
+		var evs := run(mq, 2.0, func(i):
+			a.intent.pass_ball = i == 1)
+		took.append(find(evs, "catch").get("t", 99.0) - find(evs, "pass").get("t", 0.0))
+	ok(took[1] < took[0] and absf(took[0] / took[1] - 1.6) < 0.2,
+			"pass speed: the same pass is caught in %.2f s at 100%%, %.2f s at 160%%" % took)
+	# The two settings: 100% (the robots as built) to 200% (the menu steps 5%), defaulting to the Match's; nothing
+	# outside that range gets in (a flag's 137 is kept as it is).
+	var fits := []
+	var shown := []
+	for key in ["shot_power", "pass_speed"]:
+		var was: Variant = Settings.val(key)
+		for v in [0.5, 1.37, 9.0]:
+			Settings.put(key, v)
+			fits.append(Settings.val(key))
+		Settings.put(key, Settings.SPEC[key].def)
+		shown.append(Settings.text_of(key))
+		Settings.put(key, was)
+	ok(fits == [1.0, 1.37, 2.0, 1.0, 1.37, 2.0] and Settings.SPEC.shot_power.def == Match.SHOT_POWER
+			and Settings.SPEC.pass_speed.def == Match.PASS_SPEED_X and shown == ["120%", "130%"]
+			and Settings.SPEC.shot_power.step == 0.05 and Settings.SPEC.pass_speed.step == 0.05,
+			"the settings run 100%% to 200%% (0.5, 1.37, 9 -> %s), defaults %s" % [str(fits), " / ".join(shown)])
 
 
 ## The heavy's hit outcomes come from speed and angle: a sprint into someone's side blows them apart; a standing
