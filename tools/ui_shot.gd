@@ -2,9 +2,9 @@ extends SceneTree
 ## Headless layout dumps of every screen, for tools/ui_shot.py to draw as flat mock-ups (headless Godot can't render
 ## pixels). Builds the real Game at each window size, steers it to each screen, and writes one JSON per screen and
 ## size: every visible Control in draw order with its rectangle (canvas units), text, font size, colours, panel
-## style and focus, plus what the crosshair overlays paint. It also checks each layout itself and prints what it
-## finds: text or panels off the screen, text wider or taller than its box, text boxes that overlap, and text that
-## sticks out of the panel it sits in.
+## style, focus and the file a picture shows, plus what the crosshair overlays paint. It also checks each layout itself
+## and prints what it finds: text, pictures or panels off the screen, text wider or taller than its box, text boxes
+## and pictures that overlap, and text that sticks out of the panel it sits in.
 ##
 ##   Godot_console.exe --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720]
 ##                                                                              [--only=front,lobby]
@@ -310,6 +310,10 @@ func _walk(n: Node, layer: int, alpha: float, out: Array, path: Array) -> void:
 			keep = true
 			d["box"] = {"fill": _col((c as ColorRect).color), "border": [0, 0, 0, 0], "width": 0, "radius": 0}
 			d["plain"] = true
+		elif c is TextureRect and (c as TextureRect).texture != null:
+			# A picture (the front menu's logo): ui_shot.py draws the file its "image" meta names.
+			keep = true
+			d["image"] = String(c.get_meta("image", (c as TextureRect).texture.resource_path))
 		elif c is ProgressBar:
 			keep = true
 			var pb := c as ProgressBar
@@ -403,6 +407,11 @@ func _check(nodes: Array, view: Vector2, top: int) -> Array:
 						out.append("sticks out of its panel: %s %s, panel %s" % [what, ink, pr])
 					break
 			texts.append([d, ink.grow(-1.5)])
+		elif d.has("image"):
+			# A picture: on the screen and clear of words, panels and buttons, like a line of text.
+			if not screen.encloses(r):
+				out.append("off screen: %s at %s" % [what, r])
+			texts.append([d, r.grow(-1.5)])
 		elif d.has("box") and not d.get("plain", false) and not screen.encloses(r):
 			out.append("off screen: %s at %s" % [what, r])
 	# Words on top of other words.
@@ -411,7 +420,7 @@ func _check(nodes: Array, view: Vector2, top: int) -> Array:
 			var a: Dictionary = texts[i][0]
 			var b: Dictionary = texts[j][0]
 			if (texts[i][1] as Rect2).intersects(texts[j][1]):
-				out.append("overlap: '%s' and '%s' (%s / %s)" % [String(a.text).left(30), String(b.text).left(30), texts[i][1], texts[j][1]])
+				out.append("overlap: '%s' and '%s' (%s / %s)" % [String(a.get("text", "picture")).left(30), String(b.get("text", "picture")).left(30), texts[i][1], texts[j][1]])
 	# Words over a crosshair or its bars (not its own name tag and ability, which sit in the corner).
 	for d in nodes:
 		if not d.has("shapes") or d.alpha < 0.05 or top >= 0:
@@ -426,7 +435,7 @@ func _check(nodes: Array, view: Vector2, top: int) -> Array:
 				sr = Rect2(Vector2(s.line[0], s.line[1]), Vector2.ZERO).expand(Vector2(s.line[2], s.line[3])).grow(1.0)
 			for t in texts:
 				if (t[1] as Rect2).intersects(sr) and (t[0] as Dictionary).alpha > 0.05:
-					out.append("overlap: text '%s' and a crosshair mark (%s / %s)" % [String(t[0].text).left(30), t[1], sr])
+					out.append("overlap: text '%s' and a crosshair mark (%s / %s)" % [String(t[0].get("text", "picture")).left(30), t[1], sr])
 	# Panels and buttons across each other (one inside the other is fine).
 	var boxes := []
 	for d in nodes:
@@ -440,7 +449,7 @@ func _check(nodes: Array, view: Vector2, top: int) -> Array:
 				continue
 			var rb := Rect2(bx.rect[0], bx.rect[1], bx.rect[2], bx.rect[3])
 			if (t[1] as Rect2).intersects(rb):
-				out.append("overlap: text '%s' and %s '%s' (%s / %s)" % [String(d.text).left(30), bx["class"], bx.get("text", bx.name), t[1], rb])
+				out.append("overlap: text '%s' and %s '%s' (%s / %s)" % [String(d.get("text", "picture")).left(30), bx["class"], bx.get("text", bx.name), t[1], rb])
 	for i in boxes.size():
 		for j in range(i + 1, boxes.size()):
 			var a: Dictionary = boxes[i]
