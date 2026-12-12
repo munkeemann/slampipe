@@ -35,6 +35,10 @@ const PASS_SPEED := 19.0
 # An impact (see hit_impact) is a speed, so it goes with the pace (Athlete.set_pace): x Athlete.pace of these.
 const HARD_HIT_1 := 12.0       # the impact a tackle needs to blow someone apart (at pace 1); less is a bump
 static var HARD_HIT := HARD_HIT_1 * Athlete.PACE
+# A heavier robot sprinting into a lighter one blows it apart at this share of HARD_HIT (full_speed_hit). (12 Dec, from
+# a play log: the heavy's sprinting tackles came to 15.2-15.7 on a medium, under HARD_HIT's 17.4, and only bumped it,
+# while the same tackles blew a light apart; he'd only got to 60-75% of his top speed, which takes him a while.)
+const FULL_HIT := 0.85
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
@@ -1948,6 +1952,13 @@ static func hit_impact(a: Athlete, b: Athlete, n: Vector3) -> float:
 	return impact
 
 
+## Whether a's hit on b (impact as hit_impact) is a heavier robot's at full tilt: a outweighs b (power), was sprinting,
+## and hit hard enough for FULL_HIT of HARD_HIT. It blows b apart. (A jog, a glancing hit or a chase from behind still
+## only bumps: the impact counts the angle and the target's getting away.)
+static func full_speed_hit(a: Athlete, b: Athlete, impact: float) -> bool:
+	return a.power > b.power and a.intent.sprint and impact >= FULL_HIT * HARD_HIT
+
+
 ## A key for "a hits b".
 static func _pair(a: Athlete, b: Athlete) -> int:
 	return a.id * 100 + b.id
@@ -1959,7 +1970,7 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var paint_hit := anchored(a) and (had_ball or b.state == Athlete.State.DUNK)
 	if paint_hit:
 		impact = maxf(impact, HARD_HIT)   # in his paint he flattens a carrier or a dunker, however he gets there
-	var hard := impact >= HARD_HIT
+	var hard := impact >= HARD_HIT or full_speed_hit(a, b, impact)
 	var wall := anchored(b)
 	if wall:
 		hard = false                      # and nothing flattens him there
