@@ -49,6 +49,7 @@ func _init() -> void:
 	_guard_and_wing()
 	_jet_dunk()
 	_dunk_lock()
+	_dunk_lock_kept()
 	_own_goal()
 	_clock_and_overtime()
 	_aimed_shots()
@@ -1187,6 +1188,38 @@ func _dunk_lock() -> void:
 		ok(locked == spec[4] and dunked == spec[4] and box.charged != spec[4] and box.press_r > Match.DUNK_REACH,
 				"%s (pressed %.1f m out: %s, %s%s)" % [spec[5], box.press_r, "locked" if locked else "no lock",
 				"dunked" if dunked else "no dunk", ", wound up" if box.charged else ""])
+
+
+## A lock-in is kept (12 Dec, from a play log): the medium's flight at 177.75 s, 5.4 m out and 3.1 m up at 11.5 m/s,
+## passed 2.5 m from the hole at 3.53 m, under can_dunk's 3.6, and came down on the lip with the ball. Locked, it
+## dunks; the same flight with no lock-in doesn't; and a locked flight that comes down short on the ramp is off.
+func _dunk_lock_kept() -> void:
+	var c := Arena.hole_center(1)
+	for spec in [[true, Vector3(-0.24, 3.11, c.z - 5.35), "locked, the flight from the log dunks"],
+			[false, Vector3(-0.24, 3.11, c.z - 5.35), "the same flight with no lock-in comes down on the lip, no dunk"],
+			[true, Vector3(-0.24, 2.0, c.z - 9.5), "locked, a flight that comes down short on the ramp: off, no dunk"]]:
+		var m := fresh()
+		m.phase = Match.Phase.PLAY
+		var a := m.athletes[1]
+		a.spawn(spec[1].x, spec[1].z, Vector3(0, 0, 1))
+		give(m, a)
+		a.pos = spec[1]
+		a.prev_pos = a.pos
+		a.grounded = false
+		var vy := (0.42 + 0.5 * Athlete.GRAVITY * 0.0625) / 0.25   # 3.11 -> 3.53 m in the next 0.25 s, as logged
+		a.vel = Vector3(2.08, vy, 11.28)
+		if spec[0]:
+			a.dunk_lock = 0.0
+		var evs := run(m, 1.5, func(_i):
+			a.intent.move = Vector3(c.x - a.pos.x, 0, c.z - a.pos.z).normalized()
+			a.intent.aim = (c + Vector3(0, 2, 0) - a.pos).normalized()
+			a.intent.shoot = false
+			a.intent.sprint = false)
+		var dunked: bool = find(evs, "goal").get("kind", "") == "dunk"
+		var started := not find(evs, "dunk_start").is_empty()
+		var want: bool = spec[0] and spec[1].y > 3.0
+		ok(dunked == want and started == want, "%s (%s, %s)" % [spec[2], "dunk started" if started else "no dunk start",
+				"scored" if dunked else "no goal"])
 
 
 func _own_goal() -> void:

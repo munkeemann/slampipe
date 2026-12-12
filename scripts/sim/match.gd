@@ -568,13 +568,19 @@ func _actions(dt: float) -> void:
 		var shoot_press := it.shoot and not a.shoot_was
 		a.shoot_was = it.shoot
 		if a.dunk_lock >= 0.0:
-			# A dunk locked in mid-air: it goes as soon as the dunk can start, or is off once it can't come.
-			if a.grounded or not a.has_ball or a.state != Athlete.State.RUN or not ball_live:
+			# A dunk locked in mid-air: it goes as soon as the flight gets where the lock-in said it would (DUNK_REACH
+			# and the hole's height give or take DUNK_LOCK_SLACK, as dunk_path), or as it comes down on the lip by the
+			# hole; it's off when it can't come (landed short, the ball lost, knocked about). Once it starts the
+			# defence can still stuff it (a hit, a tackle, a swipe or a swat), and until then sack it.
+			# (12 Dec: a flight the lock-in passed went by 3.53 m up, under the 3.6 can_dunk wants, and fizzled.)
+			if not a.has_ball or a.state != Athlete.State.RUN or not ball_live:
 				a.dunk_lock = -1.0
 			else:
 				a.dunk_lock += dt
-				if can_dunk(a):
+				if can_dunk(a, DUNK_LOCK_SLACK, true):
 					start_dunk(a)
+				elif a.grounded:
+					a.dunk_lock = -1.0
 		if a.state != Athlete.State.RUN:
 			if a.charge >= 0.0 and not a.has_ball:
 				a.charge = -1.0
@@ -1505,12 +1511,15 @@ func shoot(a: Athlete) -> void:
 	_event({"type": "shot", "who": a.id, "quality": q, "dist": hd, "inherit": w})
 
 
-func can_dunk(a: Athlete) -> bool:
-	if a.grounded or not a.has_ball:
+## Whether a dunk can start now: in the air within DUNK_REACH of the hole and up near its height. A locked-in dunk
+## (Athlete.dunk_lock) passes slack, the lock-in's own (DUNK_LOCK_SLACK, as dunk_path), and landing: coming down on
+## the lip by the hole counts too.
+func can_dunk(a: Athlete, slack := 0.0, landing := false) -> bool:
+	if not a.has_ball or (a.grounded and not landing):
 		return false
 	var c := Arena.hole_center(attack_side(a.team))
 	var hd := Vector2(a.pos.x - c.x, a.pos.z - c.z).length()
-	return hd < DUNK_REACH and a.pos.y > Arena.HOLE_Y - 0.4
+	return hd < DUNK_REACH + slack and a.pos.y > Arena.HOLE_Y - 0.4 - slack
 
 
 ## Whether a's flight from here, as it goes now with no more input, passes where a dunk can start (DUNK_REACH, give
