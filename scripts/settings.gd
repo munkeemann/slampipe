@@ -13,7 +13,8 @@ const PATH := "user://settings.cfg"
 const DISPLAYS := ["windowed", "borderless", "fullscreen"]
 const DISPLAY_NAMES := {"windowed": "Windowed", "borderless": "Borderless", "fullscreen": "Fullscreen"}
 
-## key -> {section, def, and for numbers: lo, hi, step}
+## key -> {section, def, and for numbers: lo, hi, step; optionally fmt: how the value reads (a format with one %d or
+## %s: "+-%d°"), help: a line about it (the Developer page shows it under the rows)}
 const SPEC := {
 	"display": {"section": "video", "def": "windowed"},
 	"fov": {"section": "video", "def": 95.0, "lo": 80.0, "hi": 110.0, "step": 5.0},
@@ -28,16 +29,33 @@ const SPEC := {
 	# out of the paint or shoot from outside it and bot games stall (selfplay at 70%: 14 of 40 still level at 400 s).
 	"shot_power": {"section": "game", "def": Match.SHOT_POWER, "lo": 1.0, "hi": 2.0, "step": 0.05},
 	"pass_speed": {"section": "game", "def": Match.PASS_SPEED_X, "lo": 1.0, "hi": 2.0, "step": 0.05},
-	# The pace (Match.SPEED_SCALE): the Developer page's. How fast the robots run (1 is the game before 12 Dec), how
-	# long the medium takes to get to 90% of its sprint, the ramp on or off (off: the old even push), and how much the
-	# mounds and the air keep the old pace. A match takes them as it starts (Game.ball_power); online, the host's.
-	"speed_scale": {"section": "dev", "def": Match.SPEED_SCALE, "lo": 0.8, "hi": 2.0, "step": 0.05},
-	"accel_ramp": {"section": "dev", "def": Match.ACCEL_RAMP, "lo": 0.5, "hi": 3.0, "step": 0.25},
-	"accel_curve": {"section": "dev", "def": true},
-	"mound_fix": {"section": "dev", "def": 1.0, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
+	# The Developer page (Menus.DEV_ROWS): numbers and try-outs to play with. The directional try-outs below are each
+	# person's own (online too: they go with their intents); off and the defaults are the game as it plays without them.
+	# The pace (Match.SPEED_SCALE), the Developer page's SPEED rows: how fast the robots run (1 is the game before 12 Dec),
+	# how long the medium takes to get to 90% of its sprint, the ramp on or off (off: the old even push), and how much the
+	# mounds and the air keep the old pace. Game rules, not a person's own: a match takes them as it starts
+	# (Game.ball_power); online, the host's.
+	"speed_scale": {"section": "developer", "def": Match.SPEED_SCALE, "lo": 0.8, "hi": 2.0, "step": 0.05,
+			"help": "How fast every robot runs; 100% is the game before 12 Dec. Online, the host's counts."},
+	"accel_ramp": {"section": "developer", "def": Match.ACCEL_RAMP, "lo": 0.5, "hi": 3.0, "step": 0.25,
+			"help": "Seconds a Vector takes to reach 90% of its sprint from standing; the others in their ratios."},
+	"accel_curve": {"section": "developer", "def": true,
+			"help": "On: a quick first step that eases off near top speed. Off: the old even push. Online, the host's."},
+	"mound_fix": {"section": "developer", "def": 1.0, "lo": 0.0, "hi": 1.0, "step": 0.1,
+			"help": "How much the mounds and jumps keep their old feel at the new speed. 100%: launches as before."},
+	"dir_pass": {"section": "developer", "def": false,
+			"help": "Throw with the crosshair off the hoop: the pass goes the way the left stick points as you let go."},
+	"hoop_wedge": {"section": "developer", "def": Match.HOOP_WEDGE, "lo": 10.0, "hi": 45.0, "step": 1.0, "fmt": "±%d°",
+			"help": "Aim this close to the line to the hoop and the throw stays a shot (wider still close to the hoop)."},
+	"pass_cone": {"section": "developer", "def": Match.PASS_CONE, "lo": 10.0, "hi": 60.0, "step": 5.0, "fmt": "±%d°",
+			"help": "A teammate this close to the stick's way gets the pass, led. Nobody there: a flat pass that way."},
+	"dir_tackle": {"section": "developer", "def": false,
+			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
+	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
+			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
 }
 
 static var values := {}
@@ -131,6 +149,23 @@ static func reset() -> void:
 	save()
 
 
+## Every setting in one section back to its default (the Developer page's RESET TO DEFAULTS), and saves.
+static func reset_section(section: String) -> void:
+	for k in SPEC:
+		if SPEC[k].section == section:
+			put(k, SPEC[k].def)
+	save()
+
+
+## The keys in a section, in SPEC's order.
+static func keys_in(section: String) -> Array[String]:
+	var out: Array[String] = []
+	for k in SPEC:
+		if SPEC[k].section == section:
+			out.append(k)
+	return out
+
+
 # --- the window ---
 
 ## The display a first start (and Reset) gets: windowed, except on a Steam Deck, or a Linux screen too small for the
@@ -177,7 +212,13 @@ static func toggle_fullscreen() -> String:
 # --- how the menus show them ---
 
 static func text_of(key: String) -> String:
-	var v: Variant = val(key)
+	return text_for(key, val(key))
+
+
+## How a value of this key reads.
+static func text_for(key: String, v: Variant) -> String:
+	if SPEC[key].has("fmt"):
+		return String(SPEC[key].fmt) % (roundi(v) if String(SPEC[key].fmt).contains("%d") else v)
 	match key:
 		"display":
 			return DISPLAY_NAMES[v]
@@ -211,6 +252,14 @@ static func stepped(key: String, dir: int) -> Variant:
 	if key == "net_port":
 		return clampi(int(v) + dir, int(s.lo), int(s.hi))
 	return clampf(float(v) + dir * float(s.step), float(s.lo), float(s.hi))
+
+
+## A line about a setting for the Developer page: its help, then its range and default ("On or off" for a switch).
+static func about(key: String) -> String:
+	var s: Dictionary = SPEC[key]
+	var span := "On or off, %s to start." % text_for(key, s.def) if s.def is bool \
+			else "%s to %s, %s to start." % [text_for(key, s.lo), text_for(key, s.hi), text_for(key, s.def)]
+	return "%s   %s" % [s.get("help", ""), span]
 
 
 ## 0..1 along a number's range (-1 for choices): the little bar under a setting.

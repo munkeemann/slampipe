@@ -63,6 +63,12 @@ func _init() -> void:
 	_bot_plays()
 	_lineups()
 	_called_plays()
+	_dir_modes_off()
+	_dir_wedge()
+	_dir_stick()
+	_dir_receiver()
+	_dir_passes()
+	_dir_tackles()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2986,3 +2992,342 @@ func _called_plays() -> void:
 	ok(not endy.is_empty() and endy.why in ["lost", "moved_on"] and not endy.done and Bot.book(my).play[0].is_empty(),
 			"a call ends when the other team gets the ball (%s)" % endy)
 	ok(count(ey, "call_end") == 1 and Bot.book(my).calls[0].spread.called == 1, "and is counted once")
+
+
+# --- directional passing and tackles (a person's Intent.dir_pass / dir_tackle: Settings' Developer page) ---
+
+## A person's aim and stick as their camera makes them (PlayerCam, Controls.stick_move: what Game does every tick): the
+## camera turned to `yaw` (0 looks down +z) and `pitch`, 6 m behind and 2.5 m above the robot; the stick st (x right,
+## y down, like a gamepad's: (-0.71, -0.71) is 45 degrees left of straight up).
+func person_look(a: Athlete, yaw: float, st: Vector2, pitch: float = -0.14) -> void:
+	var pc := PlayerCam.new()
+	pc.set_look(yaw, pitch)
+	var axes := pc.ground_axes()
+	a.intent.aim = pc.aim_dir()
+	a.intent.aim_from = a.pos - axes[1] * 6.0 + Vector3.UP * 2.5
+	a.intent.move = Controls.stick_move(st, axes[0], axes[1])
+	pc.free()
+
+
+## The stick pushed `deg` degrees round from straight up, to the left (+) or right (-).
+func stick_at(deg: float) -> Vector2:
+	return Vector2(-sin(deg_to_rad(deg)), -cos(deg_to_rad(deg)))
+
+
+## Off is the game as it was: nobody's intent has the modes on unless their settings do, and the numbers agree.
+func _dir_modes_off() -> void:
+	var it := Intent.new()
+	ok(not it.dir_pass and not it.dir_tackle and it.wedge == Match.HOOP_WEDGE and it.pass_cone == Match.PASS_CONE
+			and it.contact_arc == Match.CONTACT_ARC, "a new intent has both modes off, the numbers Match's defaults")
+	it.dir_pass = true
+	it.dir_tackle = true
+	it.wedge = 33.0
+	it.clear()
+	ok(not it.dir_pass and not it.dir_tackle and it.wedge == Match.HOOP_WEDGE, "clear() turns them off again (bots, quiet PCs)")
+	var c := Controls.new("kb1")
+	ok(not c.dir_pass and not c.dir_tackle and c.wedge == Match.HOOP_WEDGE and c.pass_cone == Match.PASS_CONE
+			and c.contact_arc == Match.CONTACT_ARC, "a device starts with both modes off")
+	var sp: Dictionary = Settings.SPEC
+	var dev := Settings.keys_in("developer")
+	ok(dev.has("dir_pass") and dev.has("dir_tackle") and sp.dir_pass.def == false and sp.dir_tackle.def == false
+			and sp.hoop_wedge.def == Match.HOOP_WEDGE and sp.pass_cone.def == Match.PASS_CONE
+			and sp.contact_arc.def == Match.CONTACT_ARC, "Settings' Developer keys: both off, the numbers Match's defaults")
+	for row in Menus.DEV_ROWS:
+		ok(sp.has(row[1]) and sp[row[1]].section == "developer", "the Developer page's row %s is a developer setting" % row[1])
+	ok(Settings.text_for("hoop_wedge", 20.0) == "±20°" and Settings.about("dir_pass").contains("On or off"),
+			"the Developer rows read as degrees and say their range (%s / %s)" % [Settings.text_for("hoop_wedge", 20.0),
+			Settings.about("hoop_wedge")])
+
+
+## The hoop wedge: aiming (by heading alone) within +-HOOP_WEDGE of the line to the hole keeps the throw a shot; close
+## to the hole the wedge widens to take in the hole itself plus WEDGE_MARGIN.
+func _dir_wedge() -> void:
+	var c := Arena.hole_center(1)
+	var far := Vector3(0, 0, c.z - 30.0)
+	for spec in [[0.0, true], [12.0, true], [-19.5, true], [20.5, false], [-25.0, false], [90.0, false], [180.0, false]]:
+		var deg: float = spec[0]
+		for pitch in [-0.1, 0.5, 0.9]:
+			var aim := Vector3(0, sin(pitch), cos(pitch)).rotated(Vector3.UP, deg_to_rad(deg))
+			ok(Match.in_hoop_wedge(far, aim, c) == spec[1], "30 m out, the crosshair %.1f degrees off the hole (%.0f up): %s" % [
+					deg, rad_to_deg(pitch), "a shot" if spec[1] else "a directional pass"])
+	ok(is_equal_approx(Match.wedge_half(10.0), 20.0) and absf(Match.wedge_half(4.0) - 28.0) < 0.1
+			and absf(Match.wedge_half(2.0) - 43.0) < 0.1, "the wedge: +-20 out to about 7 m, +-%.1f at 4 m, +-%.1f at 2 m" % [
+			Match.wedge_half(4.0), Match.wedge_half(2.0)])
+	var never := true
+	for d in [0.5, 3.0, 8.0, 20.0, 60.0, 90.0]:
+		never = never and Match.wedge_half(d) >= 15.0 and Match.wedge_half(d) >= Match.HOOP_WEDGE
+	ok(never, "the wedge is never narrower than the setting (and never under 15 degrees)")
+	var near := Vector3(0, 0, c.z - 3.0)
+	var off30 := Vector3(0, 0, 1).rotated(Vector3.UP, deg_to_rad(30.0))
+	ok(Match.in_hoop_wedge(near, off30, c) and not Match.in_hoop_wedge(far, off30, c),
+			"30 degrees off: a shot 3 m from the hole (wedge +-%.1f), a pass 30 m out" % Match.wedge_half(3.0))
+	ok(Match.in_hoop_wedge(far, off30, c, 35.0), "a wider setting (+-35) keeps that a shot 30 m out")
+	ok(not Match.in_hoop_wedge(far, Vector3(0, 0, -1), c) and not Match.in_hoop_wedge(far, Vector3(0, 0, 1),
+			Arena.hole_center(-1)), "aiming away from the hole, or at your own end's, is out of the wedge")
+
+
+## The stick is read relative to the crosshair: 45 degrees left on the stick is 45 degrees left of where the person
+## aims, whichever way the camera faces (Controls.stick_move, then Match.stick_dir).
+func _dir_stick() -> void:
+	var m := fresh()
+	var a := m.athletes[1]
+	a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	var all_ok := true
+	var worst := 0.0
+	for yaw in [0.0, 1.1, PI / 2.0, -2.4, PI]:
+		for deg in [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, 180.0]:
+			person_look(a, yaw, stick_at(deg))
+			var d := Match.stick_dir(a)
+			var flat := Vector3(a.intent.aim.x, 0, a.intent.aim.z).normalized()
+			var got := rad_to_deg(flat.signed_angle_to(d, Vector3.UP))
+			worst = maxf(worst, absf(wrapf(got - deg, -180.0, 180.0)))
+			all_ok = all_ok and absf(d.length() - 1.0) < 0.001
+	ok(all_ok and worst < 0.1, "the stick n degrees left of straight up points n degrees left of the crosshair (worst %.3f off)" % worst)
+	person_look(a, 0.7, stick_at(45.0))
+	a.facing = Vector3(a.intent.aim.x, 0, a.intent.aim.z).normalized()
+	var d45 := Match.stick_dir(a)
+	ok(d45.dot(-a.right()) > 0.7 and d45.dot(a.facing) > 0.7, "45 degrees left of the crosshair is on the robot's left, ahead")
+	person_look(a, 0.0, Vector2(-1, -1).normalized())
+	ok(absf(rad_to_deg(Vector3(0, 0, 1).signed_angle_to(Match.stick_dir(a), Vector3.UP)) - 45.0) < 0.1,
+			"W + A on the keyboard (its stick: (-1, -1) normalised) is 45 degrees left too")
+	person_look(a, 0.0, Vector2.ZERO)
+	var centred := Match.stick_dir(a)
+	a.intent.move = Vector3(0.1, 0, 0.1)
+	ok(centred == Vector3.ZERO and Match.stick_dir(a) == Vector3.ZERO, "the stick centred (or barely pushed): no way")
+
+
+## Who a directional pass goes to: the teammate best lined up within the cone; nobody in it: null (a flat pass).
+func _dir_receiver() -> void:
+	var m := fresh()
+	var a := m.athletes[1]
+	var l := m.athletes[2]
+	var r := m.athletes[0]
+	a.spawn(0.0, -10.0, Vector3(1, 0, 0))
+	var fwd := Vector3(1, 0, 0)
+	var at := func(t: Athlete, deg: float, dist: float) -> void:
+		var p := a.pos + fwd.rotated(Vector3.UP, deg_to_rad(deg)) * dist
+		t.spawn(p.x, p.z, Vector3(-1, 0, 0))
+	at.call(l, 45.0, 10.0)
+	at.call(r, -45.0, 14.0)
+	var w45 := fwd.rotated(Vector3.UP, deg_to_rad(45.0))
+	ok(m.dir_receiver(a, w45) == l, "the stick 45 degrees left: the teammate on the left")
+	ok(m.dir_receiver(a, fwd.rotated(Vector3.UP, deg_to_rad(-30.0))) == r, "30 degrees right: the one 45 right (15 off)")
+	ok(m.dir_receiver(a, fwd) == null, "straight ahead with both 45 degrees off: nobody within 30 (a flat pass)")
+	ok(m.dir_receiver(a, fwd, 50.0) == l, "with a 50 degree cone, both in it equally off: the nearer")
+	ok(m.dir_receiver(a, w45.rotated(Vector3.UP, PI)) == null, "the stick the other way: nobody")
+	at.call(l, 10.0, 20.0)
+	at.call(r, -25.0, 8.0)
+	ok(m.dir_receiver(a, fwd) == l, "10 degrees off 20 m away beats 25 degrees off 8 m away: the best lined up")
+	at.call(r, 2.0, 12.0)
+	r.state = Athlete.State.DOWN
+	ok(m.dir_receiver(a, fwd) == l, "a teammate in bits doesn't get it")
+	r.state = Athlete.State.RUN
+	var o := m.athletes[4]
+	at.call(l, 120.0, 10.0)
+	at.call(r, -120.0, 10.0)
+	at.call(o, 0.0, 9.0)
+	ok(m.dir_receiver(a, fwd) == null, "an opponent that way never: it's a flat pass")
+
+
+## One throw by a person playing the medium at (0, -10) facing +x, with a teammate 10 m off 45 degrees to its left and
+## one 14 m off 45 to its right: directional passing `on`, the stick at stick_for(i) (Vector2.ZERO: centred), throw held
+## from tick 1 to opts.hold (12) and let go the tick after, the crosshair at opts.yaw (pi/2: along +x, 90 degrees off the hole) and opts.pitch
+## (-0.14: on the floor ahead), or look_for(i) -> [yaw, pitch]. opts.setup(m, a, left, right) before, opts.each(i)
+## every tick. Returns {m, a, left, right, events, at_release (where a was), landed (where the ball first came down
+## through chest height)}.
+func dir_throw(on: bool, stick_for: Callable, opts: Dictionary = {}) -> Dictionary:
+	var hold: int = opts.get("hold", 12)
+	var m := fresh()
+	var a := m.athletes[1]
+	var l := m.athletes[2]
+	var r := m.athletes[0]
+	a.spawn(0.0, -10.0, Vector3(1, 0, 0))
+	for spec in [[l, 45.0, 10.0], [r, -45.0, 14.0]]:
+		var p: Vector3 = a.pos + Vector3(1, 0, 0).rotated(Vector3.UP, deg_to_rad(spec[1])) * float(spec[2])
+		(spec[0] as Athlete).spawn(p.x, p.z, Vector3(-1, 0, 0))
+	m.give_ball(a)
+	if opts.has("setup"):
+		(opts.setup as Callable).call(m, a, l, r)
+	m.take_events()
+	var box := {"at_release": Vector3.ZERO, "landed": Vector3.INF}
+	var look_for: Callable = opts.get("look_for", func(_i): return [opts.get("yaw", PI / 2.0), opts.get("pitch", -0.14)])
+	var evs := run(m, opts.get("seconds", 2.0), func(i):
+		a.intent.dir_pass = on
+		var look: Array = look_for.call(i)
+		person_look(a, look[0], stick_for.call(i) if i <= hold + 1 else Vector2.ZERO, look[1])   # (let go on hold + 1)
+		a.intent.shoot = i >= 1 and i <= hold
+		if i == hold + 1:
+			box.at_release = a.pos
+		var b := m.ball
+		var chest := func(q: Vector3) -> float: return Arena.ground_y(q.x, q.z) + 1.1
+		if b.holder == null and box.landed == Vector3.INF and b.vel.y < 0.0 and b.pos.y < chest.call(b.pos) \
+				and b.prev_pos.y >= chest.call(b.prev_pos):
+			box.landed = b.pos
+		if opts.has("each"):
+			(opts.each as Callable).call(i))
+	return {"m": m, "a": a, "left": l, "right": r, "events": evs, "at_release": box.at_release, "landed": box.landed}
+
+
+func dir_pass_event(evs: Array[Dictionary]) -> Dictionary:
+	for e in evs:
+		if e.type == "pass" and e.get("dir", false):
+			return e
+	return {}
+
+
+func _dir_passes() -> void:
+	var left45 := func(_i): return stick_at(45.0)
+	# The stick 45 degrees left: the teammate on the left gets it.
+	var s := dir_throw(true, left45)
+	var e := dir_pass_event(s.events)
+	ok((s.left as Athlete).has_ball and e.get("to", -1) == (s.left as Athlete).id,
+			"directional passing: the stick 45 degrees left passes to the teammate 45 degrees to the left (%s)" % str(e))
+	ok(not (s.m as Match).stats.has("shots") and (s.m as Match).stats.get("dir_passes", 0.0) == 1.0, "and it's a pass, not a shot")
+	# Off, the same hands: the crosshair decides (the floor ahead), nobody on the left gets it.
+	var off := dir_throw(false, left45)
+	ok(not (off.left as Athlete).has_ball and dir_pass_event(off.events).is_empty() and not find(off.events, "pass").is_empty(),
+			"with it off, the same throw goes where the crosshair is, as ever")
+	# The crosshair on the hoop (in the wedge, aimed up into open air): a shot, whatever the stick says.
+	var shot := dir_throw(true, left45, {"yaw": 0.0, "pitch": 0.45})
+	ok(not find(shot.events, "shot").is_empty() and dir_pass_event(shot.events).is_empty() and not (shot.left as Athlete).has_ball,
+			"aimed at the hoop when pressed: it stays a shot, the stick ignored")
+	# Shot or pass is decided on the press. Pressed off the hoop, then the crosshair swung onto it: still a pass, the
+	# stick read from the crosshair as it is at the release (45 left of the hole's way is where the right teammate is).
+	var swung := dir_throw(true, left45, {"look_for": func(i): return [PI / 2.0, -0.14] if i < 4 else [0.0, 0.45]})
+	ok((swung.right as Athlete).has_ball and find(swung.events, "shot").is_empty(),
+			"pressed off the hoop, then aimed at it while winding up: still a pass (decided on the press)")
+	var swung2 := dir_throw(true, left45, {"look_for": func(i): return [0.0, 0.45] if i < 4 else [PI / 2.0, -0.14]})
+	ok(dir_pass_event(swung2.events).is_empty() and not (swung2.left as Athlete).has_ball
+			and not (swung2.right as Athlete).has_ball,
+			"pressed at the hoop, then turned away while winding up: still today's throw, at the crosshair (the stick ignored)")
+	# The stick centred at the release: the crosshair, as ever.
+	var mid := dir_throw(true, func(_i): return Vector2.ZERO)
+	ok(dir_pass_event(mid.events).is_empty() and not find(mid.events, "pass").is_empty() and not (mid.left as Athlete).has_ball,
+			"directional passing with the stick centred: the crosshair decides, as ever")
+	# The stick is read when the throw is let go: held right while winding up, swung left on the last tick.
+	var late := dir_throw(true, func(i): return stick_at(45.0) if i >= 12 else stick_at(-45.0))
+	ok((late.left as Athlete).has_ball and not (late.right as Athlete).has_ball,
+			"the stick is read at the release: right while winding up, left as it's let go: the left teammate")
+	# Nobody that way (90 degrees right of the crosshair is +z here): a flat pass along the stick, further the longer
+	# it's held, chest high DIR_PASS_NEAR to DIR_PASS_FAR m out.
+	var reach := {}
+	for hold in [6, 34]:
+		var fl := dir_throw(true, func(_i): return stick_at(-90.0), {"hold": hold, "seconds": 3.0})
+		var fe := dir_pass_event(fl.events)
+		var v: Vector3 = fe.get("v", Vector3.ZERO)
+		var landed: Vector3 = fl.landed
+		var at_r: Vector3 = fl.at_release
+		var dist := Vector2(landed.x - at_r.x, landed.z - at_r.z).length() if landed != Vector3.INF else -1.0
+		var want := lerpf(Match.DIR_PASS_NEAR, Match.DIR_PASS_FAR, float(fe.get("power", 0.0)))
+		reach[hold] = dist
+		ok(not fe.is_empty() and fe.get("to", 0) == -1 and Vector3(v.x, 0, v.z).normalized().dot(Vector3(0, 0, 1)) > 0.97
+				and absf(dist - want) < 1.5 and not (fl.left as Athlete).has_ball and not (fl.right as Athlete).has_ball,
+				"nobody that way: a flat pass along the stick (held %d ticks: comes down through chest height %.1f m out, for %.1f)" % [
+				hold, dist, want])
+	ok(float(reach.get(34, 0.0)) > float(reach.get(6, 0.0)) + 6.0,
+			"hold for power still counts: %.1f m held 34 ticks, %.1f m held 6" % [reach.get(34, 0.0), reach.get(6, 0.0)])
+	# Led like the bots' and the called plays' passes: a teammate sprinting across gets it where they'll be.
+	var box := {"l": null, "z0": 0.0, "caught": 0.0}
+	var setup := func(_m, _a, l: Athlete, _r):
+		box.l = l
+		box.z0 = l.pos.z
+		l.vel = Vector3(0, 0, -8.0)
+	var each := func(_i):
+		var who: Athlete = box.l
+		who.intent.move = Vector3(0, 0, -1)
+		who.intent.sprint = true
+		if who.has_ball and box.caught == 0.0:
+			box.caught = box.z0 - who.pos.z
+	var runner := dir_throw(true, left45, {"seconds": 2.5, "setup": setup, "each": each})
+	var rl: Athlete = runner.left
+	ok(rl.has_ball and dir_pass_event(runner.events).get("to", -1) == rl.id,
+			"a teammate sprinting deep that way gets it, led to where they'll be (caught %.1f m on)" % box.caught)
+	# Held to the bottom it's still a fake: no throw, the ball kept.
+	var fake_hold := int(ceil(Athlete.POWER_TIME * 2.0 / DT)) + 4
+	var fk := dir_throw(true, left45, {"hold": fake_hold, "seconds": 3.0})
+	ok((fk.a as Athlete).has_ball and dir_pass_event(fk.events).is_empty() and not find(fk.events, "fake").is_empty(),
+			"held to the bottom, a directional pass is a fake too: no throw, the ball kept")
+
+
+## One melee press by a person: athlete `who` at (0, 0) facing +z, the crosshair along +z (yaw 0), unless `yaw` says;
+## an opposing carrier `carrier` beside it at x = `side` (-x is the defender's right), facing +z, the ball in its hand
+## `hand` (+1 its right, which for a robot facing +z is the -x side). Directional tackles `on`, the stick at `st` on the
+## press. Returns {m, d, c, events}.
+func dir_melee(on: bool, who: int, carrier: int, side: float, hand: float, st: Vector2, yaw: float = 0.0) -> Dictionary:
+	var m := fresh()
+	var d := m.athletes[who]
+	var c := m.athletes[carrier]
+	d.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	c.spawn(side, 0.0, Vector3(0, 0, 1))
+	m.give_ball(c)
+	c.ball_side = hand
+	m.step(DT)
+	m.take_events()
+	var evs := run(m, 0.6, func(i):
+		d.intent.dir_tackle = on
+		person_look(d, yaw, st if i == 0 else Vector2.ZERO)
+		d.intent.tackle = i == 0)
+	return {"m": m, "d": d, "c": c, "events": evs}
+
+
+func _dir_tackles() -> void:
+	var right := stick_at(-90.0)
+	# The direction: the stick relative to the crosshair; centred, the crosshair; off, the crosshair whatever the stick.
+	for spec in [[true, right, Vector3(-1, 0, 0), "on, the stick right: to the right"],
+			[true, Vector2.ZERO, Vector3(0, 0, 1), "on, the stick centred: where the crosshair is"],
+			[true, stick_at(45.0), Vector3(1, 0, 1).normalized(), "on, the stick 45 left: 45 left of the crosshair"],
+			[false, right, Vector3(0, 0, 1), "off: where the crosshair is, whatever the stick"]]:
+		var m := fresh()
+		var h := m.athletes[0]
+		h.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		run(m, 0.05, func(i):
+			h.intent.dir_tackle = spec[0]
+			person_look(h, 0.0, spec[1] if i == 0 else Vector2.ZERO)
+			h.intent.tackle = i == 0)
+		ok(h.state == Athlete.State.TACKLE and h.tackle_dir.dot(spec[2]) > 0.99,
+				"directional tackles, %s (lunging %s)" % [spec[3], str(h.tackle_dir)])
+	# The contact rule's arc: ball_exposed's cone. Off, MELEE_CONE of the aim; on, the person's contact arc.
+	var m2 := fresh()
+	var a2 := m2.athletes[2]
+	var b2 := m2.athletes[5]
+	a2.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	b2.spawn(-1.6, 0.0, Vector3(0, 0, 1))
+	m2.give_ball(b2)
+	b2.ball_side = -1.0
+	var bp := m2.held_ball(b2)
+	var line := Vector3(bp.x - a2.pos.x, 0, bp.z - a2.pos.z).normalized()
+	var off80 := line.rotated(Vector3.UP, deg_to_rad(80.0))
+	var off100 := line.rotated(Vector3.UP, deg_to_rad(100.0))
+	ok(not m2.ball_exposed(a2, b2, off80) and m2.ball_exposed(a2, b2, off80, 0.0, 90.0)
+			and not m2.ball_exposed(a2, b2, off100, 0.0, 90.0) and m2.ball_exposed(a2, b2, line, 0.0, 30.0),
+			"the contact rule: a lunge 80 degrees off the ball's line reaches it within a 90 arc (not the old 35 cone); 100 off never")
+	a2.intent.dir_tackle = false
+	var off_cone := Match._melee_cone(a2)
+	a2.intent.dir_tackle = true
+	a2.intent.contact_arc = 60.0
+	ok(off_cone == Match.MELEE_CONE and Match._melee_cone(a2) == 60.0, "the arc is the person's own with the mode on, MELEE_CONE off")
+	# The scripted cases: a carrier beside you on your right, the ball in the hand toward you, the crosshair ahead.
+	# The light's swipe to the side (the stick right) takes it; off, the same hands swipe ahead and miss.
+	var sw := dir_melee(true, 2, 5, -1.9, -1.0, right)
+	ok(not find(sw.events, "steal").is_empty() and (sw.d as Athlete).has_ball,
+			"a light's swipe to the side (the stick right) takes the ball off a carrier beside it")
+	var sw_off := dir_melee(false, 2, 5, -1.9, -1.0, right)
+	ok(find(sw_off.events, "steal").is_empty() and (sw_off.c as Athlete).has_ball,
+			"off, the same swipe goes where the crosshair is and misses")
+	var sw_old := dir_melee(false, 2, 5, -1.9, -1.0, Vector2.ZERO, atan2(-1.5, 0.3))
+	ok(not find(sw_old.events, "steal").is_empty(), "(off, the crosshair on the ball still takes it, as ever)")
+	var sw_away := dir_melee(true, 2, 5, -1.9, -1.0, stick_at(90.0))
+	ok(find(sw_away.events, "steal").is_empty() and (sw_away.c as Athlete).has_ball, "on, a swipe the other way doesn't reach it")
+	var sw_far := dir_melee(true, 2, 5, -1.9, 1.0, right)
+	ok(find(sw_far.events, "steal").is_empty() and (sw_far.c as Athlete).has_ball,
+			"on, the ball held on the far side: the body keeps it (the side rule stays)")
+	# The medium's shoulder to the side strips it; off it lunges ahead and never touches them.
+	var sh := dir_melee(true, 1, 4, -1.6, -1.0, right)
+	ok(not find(sh.events, "strip").is_empty() and not (sh.c as Athlete).has_ball,
+			"a medium's shoulder to the side (the stick right) knocks the ball loose from a carrier beside it")
+	var sh_off := dir_melee(false, 1, 4, -1.6, -1.0, right)
+	ok(find(sh_off.events, "strip").is_empty() and find(sh_off.events, "bump").is_empty() and (sh_off.c as Athlete).has_ball,
+			"off, the same shoulder goes where the crosshair is and misses them")
+	var sh_far := dir_melee(true, 1, 4, -1.6, 1.0, right)
+	ok(find(sh_far.events, "strip").is_empty() and not find(sh_far.events, "bump").is_empty() and (sh_far.c as Athlete).has_ball,
+			"on, into the carrier with the ball on the far side: a bump, the ball kept (contact with the body, not the ball)")

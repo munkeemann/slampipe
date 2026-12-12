@@ -204,6 +204,7 @@ func update(m: Match, alpha: float, dt: float) -> void:
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 				hair.set_ability(a.role, a.ability, a.ability_cd, float(Athlete.ROLES[a.role].cooldown))
 				hair.set_loft(_loft_mark(m, a, cell.cam as Camera3D, hair))
+				hair.set_pass_arrow(_pass_arrow(m, a, cell.cam as Camera3D, hair))
 				hair.tick_call(dt)
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
@@ -225,6 +226,24 @@ func _loft_mark(m: Match, a: Athlete, cam: Camera3D, hair: CrossHair) -> Vector2
 		return Vector2(-1, -1)
 	var vp := cam.get_viewport().get_visible_rect().size
 	return cam.unproject_position(p) / vp * hair.size
+
+
+## While a directional pass winds up (Match.dir_pass_way: directional passing on, the crosshair off the hoop when the
+## throw was pressed, the stick pushed): a short arrow along the floor from the robot's feet the way the ball will go,
+## at the teammate it will reach or else along the stick, on this person's overlay. Off: empty.
+func _pass_arrow(m: Match, a: Athlete, cam: Camera3D, hair: CrossHair) -> PackedVector2Array:
+	var way := m.dir_pass_way(a)
+	if way == Vector3.ZERO or a.is_down():
+		return PackedVector2Array()
+	var out := PackedVector2Array()
+	var vp := cam.get_viewport().get_visible_rect().size
+	for d in [CrossHair.ARROW_FROM, CrossHair.ARROW_TO]:
+		var p: Vector3 = a.pos + way * d
+		p.y = maxf(Arena.ground_y(p.x, p.z), a.pos.y - 0.5) + 0.12
+		if cam.is_position_behind(p):
+			return PackedVector2Array()
+		out.append(cam.unproject_position(p) / vp * hair.size)
+	return out
 
 
 ## Kickoff: every camera behind its robot facing the way its team attacks.

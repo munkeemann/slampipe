@@ -499,8 +499,8 @@ func _check_ball_hand() -> void:
 					for j in views.size():
 						views[j].sync(m.athletes[j], alpha, DT * 0.5)
 					bv.sync(m.ball, alpha, DT * 0.5)
-				if a.swap_t > 0.0 or i < 10:
-					continue   # mid cross-over, or just turned
+				if a.swap_t > 0.0 or i < 12:
+					continue   # mid cross-over, or just turned (0.2 s: at the 12 Dec pace a cut takes a little longer)
 				frames += 1
 				var drawn := bv.global_position
 				var local := v.global_transform.affine_inverse() * drawn       # the robot's right is -x

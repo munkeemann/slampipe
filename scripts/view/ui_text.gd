@@ -32,13 +32,15 @@ const ROBOTS := {
 const ROLE_ORDER := ["crusher", "dasher", "hopper"]
 
 ## The controls card: groups of [what, keyboard + mouse keys, gamepad buttons, note]. Several keys: "A|B" (either).
-## A row without keys is a plain line under the row before it (what the same button does where).
+## A row without keys is a plain line under the row before it (what the same button does where). "Try-outs" is
+## Settings > Developer's directional passing and tackles (off to start).
 const CONTROLS := [
 	{"title": "MOVE", "rows": [
 		["Move", "W A S D", "L stick", ""],
 		["Aim", "Mouse", "R stick", ""],
 		["Jump", "Space", "A", ""],
 		["Sprint", "Shift", "RT|L3", ""],
+		["Try-outs", "", "", "L stick aims passes, melee"],
 	]},
 	{"title": "BALL", "rows": [
 		["Throw", "Q", "LT", "Hold for power, let go."],
@@ -121,7 +123,7 @@ const MENU_TEXT := {
 	"howto": "The game in a minute.",
 	"rules": "Every rule, page by page: the ball, hits, robots, the paint, plays.",
 	"controls": "Every button, for keyboard and gamepad.",
-	"settings": "Full screen, sensitivity, field of view, volume.",
+	"settings": "Full screen, sensitivity, field of view, volume, and the Developer try-outs.",
 	"quit": "Close the game.",
 }
 

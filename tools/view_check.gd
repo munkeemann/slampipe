@@ -20,7 +20,10 @@ extends SceneTree
 ## cards' line-ups. Online's menus with a gamepad: Host and Join on
 ## the front menu, the join screen's keypad and Back, hosting (its join screen's line) and stopping (a real port,
 ## nobody joins: tools/net_check.py plays online for real). The rules from the front menu: opened, paged and left with
-## a gamepad, with the keyboard and with clicks, and from How to play. Prints PASS/FAIL lines and ALL PASS.
+## a gamepad, with the keyboard and with clicks, and from How to play. Settings > DEVELOPER with a gamepad (the rows,
+## A and left / right, RESET TO DEFAULTS, back), and its two try-outs through real key presses: directional passing (W +
+## A and Q pass 45 degrees left of the crosshair) and directional tackles (D and E swipe to the right and take the
+## ball). Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -72,6 +75,8 @@ func _main() -> void:
 	await _check_join_picks()
 	await _check_online_menus()
 	await _check_settings()
+	await _check_developer()
+	await _check_directional()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -1737,6 +1742,196 @@ func _check_settings() -> void:
 	same = FileAccess.file_exists(path) == had and (not had or FileAccess.get_modified_time(path) == stamp)
 	_report("full screen: under the headless display the real window is left alone and the file still untouched", same)
 	await _free_game(game)
+	Settings.begin()
+
+
+## Settings > DEVELOPER with a gamepad's d-pad and A: DEVELOPER beside DEFAULTS opens it on its first row; down walks
+## the rows in Menus.DEV_ROWS' order and on to RESET TO DEFAULTS; A flips a switch, right steps a number, and the line
+## under the rows follows the focus; the values reach the devices (Game.apply_settings: Controls.dir_pass ...); RESET
+## TO DEFAULTS puts just these back (Field of view, changed meanwhile, stays); back goes to Settings, then to the menu.
+func _check_developer() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	menus.press("settings")
+	for i in Menus.SETTING_ROWS.size():
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_reset: String = menus.state().focus
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var f_dev: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	var opened: Dictionary = menus.state()
+	_report("developer: Settings' DEVELOPER (beside DEFAULTS: %s -> %s) opens the page on its first row (%s, %s)" % [
+			f_reset, f_dev, opened.screen, opened.focus], f_reset == "settings_reset" and f_dev == "settings_dev"
+			and opened.screen == "developer" and opened.focus == "set_" + Menus.DEV_ROWS[0][1])
+	# Each tab: the d-pad walks its rows and on to the buttons, back up to its top; RB goes on to the next tab (its
+	# first row in focus) and round to the first.
+	var walk := []
+	var abouts := {}
+	var walk_ok := true
+	var tabs_seen := []
+	for t in menus._dev_rows.size():
+		var rows: Array = menus._dev_rows[t]
+		tabs_seen.append("%d:%s" % [menus.state().dev_tab, menus.state().focus])
+		walk_ok = walk_ok and menus.state().dev_tab == t and menus.state().focus == rows[0].get_meta("id")
+		var want := []
+		var got := []
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_DOWN)
+			got.append(menus.state().focus)
+			abouts[menus.state().focus] = menus._dev_about.text
+			want.append(rows[i + 1].get_meta("id") if i + 1 < rows.size() else "dev_reset")
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_UP)
+		walk_ok = walk_ok and got == want and menus.state().focus == rows[0].get_meta("id")
+		walk.append(", ".join(got))
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+	var home: String = menus.state().focus
+	var about_ok := String(abouts.get("set_hoop_wedge", "")).contains(Settings.SPEC.hoop_wedge.help) \
+			and String(abouts.get("set_hoop_wedge", "")).contains("±20° to start")
+	_report("developer: a tab per group (%s); the d-pad walks each tab's rows and on to the buttons (%s), RB goes round the tabs (back to %s); the line under them follows (%s)" % [
+			", ".join(tabs_seen), " / ".join(walk), home, abouts.get("set_hoop_wedge", "")],
+			walk_ok and menus._dev_rows.size() >= 3 and home == "set_" + Menus.DEV_ROWS[0][1] and about_ok)
+	menus._setting_step(1, "fov")
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # robot speed: 145% -> 150%
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # acceleration ramp: off
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # PASSING
+	await _pad(JOY_BUTTON_A)                 # directional passing: on
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # hoop wedge: 20 -> 21
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_LEFT)         # teammate cone: 30 -> 25
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # TACKLES
+	await _pad(JOY_BUTTON_A)                 # directional tackles: on
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_LEFT)         # contact arc: 90 -> 85
+	var kb: Controls = game.controls["kb1"]
+	var rows := []
+	for r in Menus.DEV_ROWS:
+		rows.append("%s %s" % [r[1], (menus._setting_rows[r[1]] as UiOption).value_text()])
+	_report("developer: A flips a switch, left / right step a number, and they reach the devices (%s; kb1: pass %s tackle %s wedge %.0f cone %.0f arc %.0f)" % [
+			", ".join(rows), kb.dir_pass, kb.dir_tackle, kb.wedge, kb.pass_cone, kb.contact_arc],
+			is_equal_approx(float(Settings.val("speed_scale")), 1.5) and Settings.val("accel_curve") == false
+			and Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
+			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
+			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
+			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_btn: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
+	var reset_ok := true
+	for k in Settings.keys_in("developer"):
+		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
+	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; speed %s)" % [
+			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge, Settings.text_of("speed_scale")], f_btn == "dev_reset"
+			and reset_ok and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
+			and Settings.saves == 0)
+	var b1: bool = menus.back()
+	var s1: String = menus.state().screen
+	var b2: bool = menus.back()
+	var s2: String = menus.state().screen
+	_report("developer: back goes to Settings (%s), then to the menu it came from (%s)" % [s1, s2], b1 and b2
+			and s1 == "settings" and s2 == "front")
+	await _free_game(game)
+	Settings.begin()
+
+
+## Directional passing and tackles through the real input layer: the Developer switches on, the keyboard player's
+## keys read by Controls into its intent with its camera's axes, Game's aim ray from its camera. The camera along +x
+## (90 degrees off the hole), W + A held (45 degrees left) and Q tapped: the pass goes to the teammate 45 degrees to the
+## left. Then the light, the camera along +z and a carrier beside it on its right, D held and E: the swipe goes right
+## and takes the ball. Bots stopped, everyone else parked out of the way.
+func _check_directional() -> void:
+	root.size = Vector2i(1600, 900)
+	await process_frame
+	var game = GAME.new()
+	game._join("kb1")
+	game.joined[0]["role"] = "hopper"
+	root.add_child(game)
+	game.set_process(false)
+	game.set_physics_process(false)
+	game._start_match()
+	await process_frame
+	Settings.put("dir_pass", true)
+	Settings.put("dir_tackle", true)
+	game.apply_settings()
+	var m: Match = game.m
+	var id: int = game.players[0].id
+	var a := m.athletes[id]
+	var pc: PlayerCam = game.split.cams[id]
+	for i in int(Match.TIPOFF_HOLD / DT) + 10:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	game.bots.clear()
+	var mate: Athlete = null
+	var foe: Athlete = null
+	var k := 0
+	for o in m.athletes:
+		o.intent.clear()
+		if o == a:
+			continue
+		if o.team == a.team and mate == null:
+			mate = o
+		elif o.team != a.team and foe == null and o.role == "hopper":
+			foe = o
+		else:
+			o.spawn(-20.0, -30.0 + 3.0 * k, Vector3(1, 0, 0))
+			k += 1
+	var tm: int = Match.attack_side(a.team)
+	a.spawn(0.0, -10.0 * tm, Vector3(1, 0, 0))
+	var p := a.pos + Vector3(1, 0, 0).rotated(Vector3.UP, deg_to_rad(45.0)) * 10.0
+	mate.spawn(p.x, p.z, Vector3(-1, 0, 0))
+	foe.spawn(-20.0, 30.0, Vector3(1, 0, 0))
+	m.give_ball(a)
+	pc.set_look(PI / 2.0, -0.14)             # the camera (and crosshair) along +x
+	for i in 3:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	_key(KEY_W, true)
+	_key(KEY_A, true)
+	_key(KEY_Q, true)
+	for i in 12:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	var winding := a.charge >= 0.0 and a.throw_pass
+	var arrow: PackedVector2Array = (game.split.hairs[id] as CrossHair).pass_arrow
+	_key(KEY_Q, false)
+	game.step_tick(DT)
+	_key(KEY_W, false)
+	_key(KEY_A, false)
+	var evs: Array = []
+	for i in 90:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	_report("directional passing, real keys: camera along +x, W + A held and Q tapped: the pass goes to the teammate 45 degrees left (%s has it: %s; a directional wind-up %s, the arrow drawn %s)" % [
+			mate.label, mate.has_ball, winding, arrow.size() == 2], mate.has_ball and winding and arrow.size() == 2
+			and m.stats.get("dir_passes", 0.0) == 1.0)
+	# The tackle: the light with the crosshair ahead (+z), a carrier on its right with the ball toward it.
+	a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	foe.spawn(-1.9, 0.0, Vector3(0, 0, 1))
+	m.give_ball(foe)
+	foe.ball_side = -1.0
+	mate.spawn(20.0, 0.0, Vector3(1, 0, 0))
+	pc.set_look(0.0, -0.14)
+	for i in 2:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	a.tackle_cd = 0.0
+	_key(KEY_D, true)
+	game.step_tick(DT)
+	_key(KEY_E, true)
+	game.step_tick(DT)
+	_key(KEY_E, false)
+	var dir := a.tackle_dir
+	for i in 20:
+		game.step_tick(DT)
+		game.step_frame(DT)
+	_key(KEY_D, false)
+	_report("directional tackles, real keys: crosshair ahead, D held and E: the swipe goes right (%s) and takes the ball off the carrier beside it (has it: %s)" % [
+			dir, a.has_ball], a.has_ball and dir.dot(Vector3(-1, 0, 0)) > 0.95)
+	game.queue_free()
+	await process_frame
 	Settings.begin()
 
 

@@ -11,8 +11,9 @@ extends Node
 ##   - at Start sends START (the seed, who plays which card, both teams' line-ups, its shot power and pass speed: the
 ##     host's settings rule, a keyframe of the whole match);
 ##   - every tick puts each remote person's latest Intent into their robot before Match.step: move, sprint, throw
-##     held, the camera's aim ray, and the one-tick presses (jump, melee, ability, pass, a set play's call) as
-##     counters, so a lost packet loses no press (the call's kind rides along: the last one pressed). A robot whose
+##     held, the camera's aim ray, their own control modes (directional passing and tackles, and their numbers), and
+##     the one-tick presses (jump, melee, ability, pass, a set play's call) as counters, so a lost packet loses no
+##     press (the call's kind rides along: the last one pressed). A robot whose
 ##     PC goes quiet keeps its last intent for SILENT_HOLD, then a bot plays it until its intents come back; a PC that
 ##     leaves hands its robots to bots for good;
 ##   - after every step sends a snapshot (scripts/net/snap.gd: the state as it changed, unreliable) and that step's
@@ -28,8 +29,10 @@ extends Node
 
 # 1: the first online play. 2: START carries both teams' line-ups and the host's shot power and pass speed, LOBBY the
 # robots people picked. 3: INTENT has a fifth press counter, a set play's call, and the last call's kind in flag bits
-# 3-5 (Match.CALLS index + 1).
-const PROTO := 4                 # 4: the pace (12 Dec: faster robots, the ramp; START carries the host's)
+# 3-5 (Match.CALLS index + 1). 4: INTENT carries each person's own try-out modes (Settings' Developer page): flag bits
+# 6-7 directional passing and tackles, and three bytes after the aim, their hoop wedge, pass cone and contact arc in
+# whole degrees (Intent.dir_pass ...). 5: the pace (12 Dec: faster robots, the ramp; START carries the host's).
+const PROTO := 5
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -668,6 +671,8 @@ func remote_player(a: Athlete, dev: String) -> void:
 	_remote[a.id] = {"peer": peer, "dev": dev, "person": person, "got": Time.get_ticks_msec(), "has": false,
 			"seq": -1, "move": Vector3.ZERO, "sprint": false, "shoot": false, "away": false, "pass_dir": Vector3.ZERO,
 			"aim": Vector3.ZERO, "from": Vector3.ZERO, "cnt": PackedByteArray([0, 0, 0, 0, 0]),
+			"dir_pass": false, "dir_tackle": false, "wedge": Match.HOOP_WEDGE, "pass_cone": Match.PASS_CONE,
+			"contact_arc": Match.CONTACT_ARC,
 			"pend": PackedInt32Array([0, 0, 0, 0, 0]), "call": "", "bot": null, "botted": false,
 			"gone": not _peers.has(peer)}
 
@@ -729,6 +734,15 @@ func host_intents(dt: float) -> void:
 			it.pass_dir = r.pass_dir
 			it.aim = r.aim
 			it.aim_from = r.from
+			it.dir_pass = r.dir_pass
+			it.dir_tackle = r.dir_tackle
+			it.wedge = r.wedge
+			it.pass_cone = r.pass_cone
+			it.contact_arc = r.contact_arc
+			if test and r.dir_pass and not r.has("modes_seen"):
+				r.modes_seen = true
+				_log("test: athlete %d's try-out modes on the host: pass %s, tackle %s, wedge %d, cone %d, arc %d" % [
+						id, r.dir_pass, r.dir_tackle, roundi(r.wedge), roundi(r.pass_cone), roundi(r.contact_arc)])
 			var pend: PackedInt32Array = r.pend
 			it.jump = pend[0] > 0
 			it.tackle = pend[1] > 0
@@ -805,7 +819,7 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 	if n != _match_n % 256:
 		return
 	for i in count:
-		if b.get_available_bytes() < 28:
+		if b.get_available_bytes() < 31:
 			return
 		var id := b.get_u8()
 		var flags := b.get_u8()
@@ -814,6 +828,7 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 		var pd := Vector3(b.get_16() / 10000.0, 0.0, b.get_16() / 10000.0)
 		var aim := Vector3(b.get_16() / 30000.0, b.get_16() / 30000.0, b.get_16() / 30000.0)
 		var from_v := NetSnap.get_v3(b)
+		var modes := [b.get_u8(), b.get_u8(), b.get_u8()]   # the hoop wedge, pass cone and contact arc, degrees
 		var r: Dictionary = _remote.get(id, {})
 		if r.is_empty() or r.peer != from or r.gone or seq <= int(r.seq):
 			continue
@@ -830,6 +845,11 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 		var ck := (flags >> 3) & 7
 		if ck >= 1 and ck <= Match.CALLS.size():
 			r.call = Match.CALLS[ck - 1]
+		r.dir_pass = flags & 64 != 0
+		r.dir_tackle = flags & 128 != 0
+		r.wedge = float(modes[0])
+		r.pass_cone = float(modes[1])
+		r.contact_arc = float(modes[2])
 		var last: PackedByteArray = r.cnt
 		var pend: PackedInt32Array = r.pend
 		for k in 5:
@@ -1028,7 +1048,7 @@ func send_intents(away: bool) -> void:
 				_call_k[id] = Match.CALLS.find(it.call) + 1
 		_cnt[id] = c
 		var flags := (1 if it.sprint else 0) | (2 if it.shoot else 0) | (4 if away else 0) \
-				| (int(_call_k.get(id, 0)) << 3)
+				| (int(_call_k.get(id, 0)) << 3) | (64 if it.dir_pass else 0) | (128 if it.dir_tackle else 0)
 		var a: Athlete = game.m.athletes[id]
 		if it.shoot and not away and (int(_held.get(id, 0)) > 0 or a.has_ball):
 			_held[id] = int(_held.get(id, 0)) + 1   # (pressed without the ball it starts no wind-up)
@@ -1048,11 +1068,14 @@ func send_intents(away: bool) -> void:
 		b.put_16(roundi(aim.y * 30000.0))
 		b.put_16(roundi(aim.z * 30000.0))
 		NetSnap.put_v3(b, it.aim_from)
+		for deg in [it.wedge, it.pass_cone, it.contact_arc]:
+			b.put_u8(clampi(roundi(deg), 0, 180))
 	_send_raw(1, b.data_array, false)
 
 
 ## --net-test: for 1.5 s from 0.2 s after the first tip-off drops, the client's first robot sprints back toward its own
-## end (no bot would: they all go for the ball), so the host's log shows the client's input moving it. Then, from 1 s
+## end (no bot would: they all go for the ball), so the host's log shows the client's input moving it; meanwhile it
+## sends the try-out modes on with numbers no setting starts at, so the host's log shows them arrive. Then, from 1 s
 ## after that, it calls SPREAD while its team has the ball here (half a second apart, three times at most), so the
 ## host's log shows a call from another PC counted ("event play_call") and its bots running it ("event call_start").
 func _test_input(id: int, it: Intent) -> void:
@@ -1074,6 +1097,11 @@ func _test_input(id: int, it: Intent) -> void:
 		it.tackle = false
 		it.ability = false
 		it.pass_ball = false
+		it.dir_pass = true
+		it.dir_tackle = true
+		it.wedge = 23.0
+		it.pass_cone = 37.0
+		it.contact_arc = 61.0
 		return
 	if _rt >= int(_test_move.get("next", int(_test_move.to) + 60)) and int(_test_move.calls) < 3 \
 			and m.phase == Match.Phase.PLAY and m.ball.holder != null and m.ball.holder.team == m.athletes[id].team:

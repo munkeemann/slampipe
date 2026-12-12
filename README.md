@@ -120,6 +120,21 @@ further than standing.
 
 Tackles and abilities go where you look.
 
+Two try-outs change that, each off to start and each person's own, online too (Settings > DEVELOPER, below):
+
+- **Directional passing.** Press throw with the crosshair off the hoop and the left stick (WASD on the keyboard) picks
+  the pass's way as you let go, relative to the crosshair: the stick 45 degrees left passes 45 degrees left of where
+  you look. "Off the hoop" is decided as you press: more than 20 degrees either side of the line to the hole, wider
+  close in (the hole's own width as you see it plus 10 degrees: 28 at 4 m, 43 at 2 m). A teammate within 30 degrees
+  of the stick's way gets it, the best lined up (and nearer breaks a tie), led to where they're running; nobody that
+  way, a flat pass along it, chest high 8 to 26 m out by the power. Pressed with the crosshair on the hoop, or the
+  stick centred as you let go, it's the throw above. Hold for power and the fake work the same. While you hold, an
+  arrow on the floor from your robot shows where it will go.
+- **Directional tackles.** The melee move without the ball (tackle, shoulder, swipe) goes the way the left stick
+  points, relative to the crosshair; stick centred, at the crosshair. The shoulder and swipe get the ball by reaching
+  it, not by being aimed at it: the ball anywhere within 90 degrees either side of the lunge's way (not 35 of the
+  crosshair), still only from the ball's side and within the move's reach.
+
 |                    | Keyboard + mouse              | Gamepad                         |
 |--------------------|-------------------------------|---------------------------------|
 | move               | WASD                          | left stick                      |
@@ -247,6 +262,24 @@ on the right (down walks them in the order below). Saved as you change them to
 
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
+**DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs and numbers to play with: a tab per group
+(SPEED, PASSING, TACKLES) with rows of switches and sliders, a line under the rows saying what the row in focus does
+and its range, and RESET TO DEFAULTS for the whole page. Off and the defaults are the game as it plays now. LB / RB (Q /
+E, or a click on a tab) change the tab, the d-pad (or W / S) moves, left / right (A / D) changes a slider, A (Enter)
+flips a switch, B (Esc) goes back to Settings. Saved like the rest. The SPEED rows are game rules: online the host's
+count for everyone (START). The PASSING and TACKLES ones are each person's own, online too (a client's go to the host
+with its input). A new row is one entry in `Settings.SPEC` (section `developer`, with `lo`/`hi`/`step`, `fmt` and
+`help`) and one in `Menus.DEV_ROWS`, whose first field is its tab.
+
+| Developer | Values |
+|-----------|--------|
+| Robot speed, Time to top speed, Acceleration ramp, Mound feel kept | The pace, below (`speed_scale`, `accel_ramp`, `accel_curve`, `mound_fix`) |
+| Directional passing | Off / On (Controls above) |
+| Hoop wedge (stays a shot) | ±10° to ±45° (±20°): how close to the line to the hole the crosshair must be as you press for the throw to stay a shot (close in it widens to the hole's width plus 10°) (`Match.HOOP_WEDGE`) |
+| Teammate cone | ±10° to ±60° in 5° steps (±30°): how far off the stick's way a teammate can be and still get the pass (`Match.PASS_CONE`) |
+| Directional tackles | Off / On (Controls above) |
+| Contact arc | ±30° to ±90° in 5° steps (±90°): with Directional tackles, how far off the lunge's way the ball can be and the shoulder or swipe still gets it (`Match.CONTACT_ARC`; off it's 35°, `Match.MELEE_CONE`) |
+
 Shot power and Pass speed are the match's (`Match.shot_power`, `pass_speed`, defaults `Match.SHOT_POWER` and
 `PASS_SPEED_X`): a match takes them from the settings as it starts (`Game.ball_power`), so tools and tests set them on
 the match. One changed from the pause menu reaches the match on at once (practice too: its arc and reach line move).
@@ -256,7 +289,7 @@ one run, and `tools/selfplay.gd` takes the same two flags. Neither goes below th
 heavy can't pass out of the paint or shoot from outside it, and bot games stall (selfplay at 70% / 70%: the heavies
 held the ball 2 minutes a game, 2.7 points a game, and 14 of 40 games were still level at selfplay's 400 s limit).
 
-**Developer settings** (`settings.gd` section `dev`; the Developer page in Settings): how fast the robots move, held
+**The pace** (the Developer page's SPEED tab): how fast the robots move, held
 like Shot power and Pass speed (the match's `Match.speed_scale`, `accel_ramp`, `accel_curve`, `mound_fix`; the
 host's go to everyone online in START; `--speed-scale=145` (%) / `--accel-ramp=1.75` (s) set them for one run, and
 `tools/selfplay.gd` takes those and `--accel-curve=off`, `--mound-fix=100`):
@@ -577,7 +610,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   straight across, as you look at the hole you attack; the right if you're not moving). Winding up a throw brings it in to the throwing
   spot in front of you, so every throw leaves from the same place. Keep your body between the ball and a defender.
 - The medium's shoulder and the light's swipe only get the ball from its side: the hit has to land on the half of the
-  carrier the ball is on, and be aimed at the ball (within 35 degrees). The shoulder is a body blow, so it also jars it
+  carrier the ball is on, and be aimed at the ball (within 35 degrees; with Directional tackles on, the lunge only has
+  to reach it: within the contact arc, 90 degrees either side to start). The shoulder is a body blow, so it also jars it
   loose from straight behind or beside the ball (only a ball held clearly on the far side, more than about 110 degrees
   round, is safe from it), and its lunge is longer and faster than the heavy's tackle (0.28 s, up to 24.7 m/s: from
   3.5 m behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
@@ -585,7 +619,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
   (the heavy's tackle), by getting at the ball (the shoulder or swipe, from its side), or by a swat (the paint, Size).
-- People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own
+- People's throws follow their crosshair (above; with Directional passing on, one pressed off the hoop goes the left
+  stick's way). Anyone can catch one, either team. Bots pass and shoot their own
   way: their charge meter's green band is best, and distance (less for a strong arm), defenders close by (more the
   taller they are than the shooter: see Size) and throwing in the air all add spread. A person's meter has no green band: it only fills and empties.
 - Every throw, bots' too, carries 60% of the thrower's velocity (not dunks or fumbles). The arm only has to make up
@@ -614,18 +649,28 @@ far the ball sinks into each part in each carry, and `scene_shot.gd --shot=lineu
 side with N holding the ball.
 
 What you see while they play is the skin: Meshy also rigged each model (a 24-bone humanoid skeleton, the same mesh and
-UVs) and animated it walking and running. Put each robot's `<name>_run.glb` and `<name>_walk.glb` from Meshy in one
-folder and run
+UVs) and animated it walking and running. Meshy gave all three the same jog, so the Vector's and the Sentinel's runs are
+reshaped in Blender first: the Vector sprints (forward lean, high knee drive, toe-first landings, a hard arm pump with
+the elbows at a right angle) and the Sentinel lumbers (the body drops onto each heavy footfall, legs a little apart,
+the shoulders swing round and roll against the legs, the arms swing wide and loose). Put each robot's
+`<name>_run.glb` and `<name>_walk.glb` from Meshy in one folder and run
 
 ```
+blender -b --factory-startup --python tools/edit_runs.py -- <that folder>
 blender -b --factory-startup --python tools/build_rigs.py -- <that folder> [--only=relay]
 ```
 
-It writes `assets/robots/<role>_skin.glb` (the skinned mesh and skeleton, scaled and placed like the cut model, no
+The first writes `vector_run_sprint.glb` and `sentinel_run_lumber.glb` next to Meshy's files (the knobs are its
+`STYLES`); the second plays those as their robots' runs (`--run=vector:vector_run` puts Meshy's jog back).
+
+`build_rigs.py` writes `assets/robots/<role>_skin.glb` (the skinned mesh and skeleton, scaled and placed like the cut model, no
 animation, no images: the game puts the team's texture on it) and `assets/robots/gait.json` (the skeleton's joints at
 rest and at 32 steps round each clip). `scripts/view/robot_gait.gd` turns those steps into the robot's pose channels
-(chest turn, arm pitch, yaw and roll, elbow, hip, knee, ankle, how high the hips ride), so Meshy's walk and run go
-through the same pose code as the tackles, throws and dunks, and the hand still goes onto the ball. The robot's pivots
+(chest turn, arm pitch, yaw and roll, elbow, hip, knee, ankle, how high the hips ride; for the reshaped runs also the
+chest's roll and how far the thighs swing out), so Meshy's walk and run go
+through the same pose code as the tackles, throws and dunks, and the hand still goes onto the ball (carrying it,
+a robot runs a little guarded: less of the shoulder swing toward the ball, of the drop and of the knee drive on that
+side, so none of them pushes the body into it). The robot's pivots
 sit on the skeleton's joints and its bones follow them each frame. The Relay doesn't use the run: it bounds on both
 feet like a kangaroo, longer bounds the faster it goes. When a robot blows apart the skin hides and the cut parts fly
 off; they come back together and the skin takes over again. With a thick forearm (the Sentinel's) the carrying hand
@@ -686,8 +731,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   `tools/net_check.py`: online play end to end: a host and a client on this PC over 127.0.0.1 (two people on each),
   plus a game of another build; checks the client gets in and plays two robots on the host, a robot picked on the
   client's join screen is the one it plays in the host's match (and the client builds the host's line-ups), its input
-  moves them, its set play call reaches the host's bots (and its chirp plays on the client once a call), its picture
-  matches the host's to the centimetre, the host's Shot power and Pass speed are its match's (not its own), goals
+  moves them, its try-out modes (Settings > Developer) reach the host, its set play call reaches the host's bots
+  (and its chirp plays on the client once a call), its picture matches the host's to the centimetre, the host's Shot power and Pass speed are its match's (not its own), goals
   reach it with their sounds and replay, leaving hands its robots to bots, the other build is turned away, and what
   the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
@@ -697,7 +742,9 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   screen (robot picks with keys and a gamepad, the bots' fill, the note, the match and play log playing the cards),
   online's Host / Join menus with a gamepad and the settings (their
   two columns walked in order; Shot power and Pass speed reaching the match and practice's reach line and arc; the
-  ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  ticks a goal's replay holds the match are left to replay_check), the Developer page with a gamepad, and its two
+  try-outs through real key presses (W + A and Q pass to the teammate 45 degrees left; D and E swipe the ball off a
+  carrier beside you). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.

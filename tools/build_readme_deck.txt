@@ -45,6 +45,12 @@ PLAYING
   - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
     Settings > Game has Shot power (how far every robot can throw at the hole) and Pass speed
     (how fast passes fly): 100% is each robot's own arm; they start at 120% and 130%.
+    Settings > DEVELOPER has two try-outs, both off to start (off is the game as it was).
+    Directional passing: throw with the crosshair off the hoop and the pass goes the way the
+    left stick points as you let go (45 degrees left of where you look: 45 left), to a
+    teammate that way if there is one. Directional tackles: the tackle, shoulder or swipe goes
+    the way the stick points, and gets the ball by reaching it, not by aim. Sliders there
+    tune them (how close to the hoop stays a shot, and so on).
   - Quit: Quit on the game's front menu, or the Steam button > Exit Game.
 
 PLAYING ONLINE

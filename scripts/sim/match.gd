@@ -150,6 +150,19 @@ const PASS_SPEED_X := 1.3
 #   mound_fix: 0..1, how much the mounds and the air keep the old pace (Athlete.MOUND_BLEND, air_div).
 const SPEED_SCALE := Athlete.PACE
 const ACCEL_RAMP := Athlete.RAMP_TIME
+# Directional passing and tackles: each person's own try-out modes (Intent.dir_pass / dir_tackle, from Settings'
+# Developer page; bots never use them, and off is the game as it always played).
+# The hoop wedge decides a press of throw with the ball: the crosshair's heading (flat) within it stays a shot, exactly
+# as ever; outside it the throw is a directional pass, its way read off the stick when it's let go. The wedge's point
+# is the robot and it opens toward the hole they attack (the user's sketch: narrow at the player, widening up to the
+# hoop): +-Intent.wedge degrees of the line to the hole (HOOP_WEDGE, 20), and close in wide enough to take in the hole
+# itself as seen from there plus WEDGE_MARGIN (10 m out: +-17.4, so 20; 4 m out: +-28; on the deck at 2 m: +-43).
+const HOOP_WEDGE := 20.0
+const WEDGE_MARGIN := 10.0
+const PASS_CONE := 30.0         # degrees: a teammate within this of the stick's way gets the directional pass (led)
+const DIR_PASS_NEAR := 8.0      # m: with nobody that way, a flat pass along the stick reaches this far at no power...
+const DIR_PASS_FAR := 26.0      # ...and this far at full power (chest high where it gets to)
+const CONTACT_ARC := 90.0       # degrees: a directional lunge's path reaches a ball this far round either side of it
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -496,6 +509,9 @@ func _actions(dt: float) -> void:
 				_event({"type": "dunk_lock", "who": a.id})
 			elif shoot_press and a.charge < 0.0:
 				a.charge = 0.0
+				# Directional passing: shot or pass is decided here, on the press, by the hoop wedge.
+				a.throw_pass = it.dir_pass and not in_hoop_wedge(a.pos, it.aim, Arena.hole_center(attack_side(a.team)),
+						it.wedge)
 			elif a.charge >= 0.0:
 				if it.shoot:
 					a.charge += dt
@@ -658,10 +674,12 @@ func _aim(a: Athlete, move: Vector3) -> Vector3:
 
 # --- melee: the tackle button ---
 
-## Without the ball: the class's defensive move, where the person aims (bots: the way they push). The heavy's area
-## tackle and the medium's shoulder are the same lunge (state TACKLE); the light's is a swipe at the ball.
+## Without the ball: the class's defensive move, where the person aims (bots: the way they push); with directional
+## tackles (Intent.dir_tackle) the way their stick points, the crosshair's way when it's centred (_move_dir: the stick
+## is turned with the camera, so that's relative to the crosshair). The heavy's area tackle and the medium's shoulder
+## are the same lunge (state TACKLE); the light's is a swipe at the ball.
 func _defence(a: Athlete) -> bool:
-	var dir := _aim_dir(a)
+	var dir := _move_dir(a) if a.intent.dir_tackle and aiming(a) else _aim_dir(a)
 	if a.defence == "swipe":
 		a.start_swipe(dir)
 		_count("swipes")
@@ -705,7 +723,11 @@ func held_ball(b: Athlete) -> Vector3:
 
 ## Whether a move by a going `aim` gets at b's ball: the ball is on the side of b that faces a, and the move is aimed
 ## within MELEE_CONE of the line from a to the ball (all flat).
-func ball_exposed(a: Athlete, b: Athlete, aim: Vector3, behind: float = 0.0) -> bool:
+## Directional tackles (a person's Intent.dir_tackle) go by contact instead of aim (cone: _melee_cone): the same side
+## rule (b's body between a and the ball keeps it), and the ball on the lunge's path: ahead of a, within the person's
+## contact arc (CONTACT_ARC, 90: anywhere in front) of the way the lunge goes. How near it must be is the move's own
+## reach, as ever (the swipe's SWIPE_REACH from the chest, the shoulder's body contact); the crosshair plays no part.
+func ball_exposed(a: Athlete, b: Athlete, aim: Vector3, behind: float = 0.0, cone: float = MELEE_CONE) -> bool:
 	var bp := held_ball(b)
 	var off := Vector3(bp.x - b.pos.x, 0, bp.z - b.pos.z)
 	var to_a := Vector3(a.pos.x - b.pos.x, 0, a.pos.z - b.pos.z)
@@ -715,7 +737,13 @@ func ball_exposed(a: Athlete, b: Athlete, aim: Vector3, behind: float = 0.0) -> 
 	var flat := Vector3(aim.x, 0, aim.z)
 	if line.length() < 0.05 or flat.length_squared() < 1e-6:
 		return true
-	return rad_to_deg(flat.angle_to(line)) <= MELEE_CONE
+	return rad_to_deg(flat.angle_to(line)) <= cone
+
+
+## How far round from a's lunge its move gets at a ball (ball_exposed's cone): MELEE_CONE of where it was aimed, or
+## with directional tackles (Intent.dir_tackle) the person's contact arc: the lunge's path reaching it.
+static func _melee_cone(a: Athlete) -> float:
+	return a.intent.contact_arc if a.intent.dir_tackle else MELEE_CONE
 
 
 # --- the ball hand ---
@@ -917,6 +945,10 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 
 
 func _throw_person(a: Athlete, from: Vector3) -> void:
+	var dp := dir_pass_of(a)
+	if not dp.is_empty():
+		_dir_pass(a, from, dp.way, dp.to)
+		return
 	var pt := person_throw(a, from)
 	var mate := _play_mate(a, pt)
 	if mate != null:
@@ -970,6 +1002,115 @@ func _play_mate(a: Athlete, pt: Dictionary) -> Athlete:
 	if who >= 0 and who != to and athletes[who].team == a.team:
 		return null
 	return r
+
+
+# --- directional passing (a person's Intent.dir_pass; see HOOP_WEDGE) ---
+
+## The hoop wedge's half-width (degrees) for a robot `dist` m (flat) from the hole: at least `wedge`, and close in wide
+## enough to take in the hole itself as seen from there, plus WEDGE_MARGIN.
+static func wedge_half(dist: float, wedge: float = HOOP_WEDGE) -> float:
+	return maxf(wedge, rad_to_deg(atan2(Arena.HOLE_R, maxf(dist, 0.01))) + WEDGE_MARGIN)
+
+
+## Whether an aim (`aim`: the crosshair's ray, only its heading counts) from a robot standing at `at` points into the
+## hoop wedge round the hole `hole` (half-width wedge_half): a throw pressed so stays a shot. Aiming straight up or
+## down (no heading) counts as in.
+static func in_hoop_wedge(at: Vector3, aim: Vector3, hole: Vector3, wedge: float = HOOP_WEDGE) -> bool:
+	var to := Vector2(hole.x - at.x, hole.z - at.z)
+	var f := Vector2(aim.x, aim.z)
+	if to.length() < 0.01 or f.length() < 0.0001:
+		return true
+	return rad_to_deg(absf(f.angle_to(to))) <= wedge_half(to.length(), wedge)
+
+
+## The way a person's stick points, flat and unit (Intent.move is the stick turned with their camera, so its forward
+## is the crosshair's heading: the stick 45 degrees left is 45 degrees left of where they aim); ZERO when it's centred.
+static func stick_dir(a: Athlete) -> Vector3:
+	var d := Vector3(a.intent.move.x, 0, a.intent.move.z)
+	return d.normalized() if d.length_squared() >= 0.04 else Vector3.ZERO
+
+
+## The teammate a directional pass the way `way` (flat, unit) goes to: of those on their feet within `cone` degrees of
+## it, the best lined up (a degree counts as 4 m nearer, so of two about as well lined up the nearer); null for none.
+func dir_receiver(a: Athlete, way: Vector3, cone: float = PASS_CONE) -> Athlete:
+	var best: Athlete = null
+	var best_score := INF
+	for t in athletes:
+		if t == a or t.team != a.team or t.is_down():
+			continue
+		var to := Vector3(t.pos.x - a.pos.x, 0, t.pos.z - a.pos.z)
+		if to.length() < 0.5:
+			continue
+		var ang := rad_to_deg(way.angle_to(to))
+		if ang > cone:
+			continue
+		var sc := ang + to.length() * 0.25
+		if sc < best_score:
+			best_score = sc
+			best = t
+	return best
+
+
+## A person's directional pass if they let go now: {way: the stick's way (flat, unit), to: the teammate it goes to (or
+## null: a flat pass along the way)}. Empty when it isn't one: directional passing off, a wind-up that started with
+## the crosshair in the hoop wedge (a shot), or the stick centred (the crosshair decides, as ever).
+func dir_pass_of(a: Athlete) -> Dictionary:
+	if not (a.throw_pass and a.intent.dir_pass and a.has_ball and a.charge >= 0.0 and aiming(a)):
+		return {}
+	var way := stick_dir(a)
+	if way == Vector3.ZERO:
+		return {}
+	return {"way": way, "to": dir_receiver(a, way, a.intent.pass_cone)}
+
+
+## Where a's directional pass would go if let go now (flat, unit: at the teammate it reaches, else along the stick):
+## the HUD's arrow. ZERO when it isn't one (dir_pass_of).
+func dir_pass_way(a: Athlete) -> Vector3:
+	var dp := dir_pass_of(a)
+	if dp.is_empty():
+		return Vector3.ZERO
+	var r: Athlete = dp.to
+	if r == null:
+		return dp.way
+	var to := Vector3(r.pos.x - a.pos.x, 0, r.pos.z - a.pos.z)
+	return to.normalized()
+
+
+## A directional pass: to teammate r the way an aimed pass at them goes from the bots and called plays (_lead_pass: led
+## to where they'll be, homing in; their called play's own pass if r is who it's for), or with nobody that way a flat
+## pass along `way` that reaches DIR_PASS_NEAR up to DIR_PASS_FAR m by the held power, chest high, at passing pace.
+func _dir_pass(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> void:
+	var power := throw_power(a)
+	var face := way if r == null else Vector3(r.pos.x - a.pos.x, 0, r.pos.z - a.pos.z).normalized()
+	if face.length_squared() > 0.0001:
+		a.facing = face
+	_count("dir_passes")
+	var extra := {"dir": true, "power": power, "from": from}
+	if r != null:
+		if r.id == a.intent.play_to:
+			_count("play_passes")
+			extra["play"] = true
+			if a.intent.pass_time > 0.0:
+				pass_to_point(a, r, a.intent.pass_at, a.intent.pass_time, extra, a.intent.pass_exact)
+				return
+		_lead_pass(a, r, extra)
+		return
+	var dist := lerpf(DIR_PASS_NEAR, DIR_PASS_FAR, power)
+	# (no further than the glass that way)
+	if absf(way.x) > 0.001:
+		dist = minf(dist, ((Arena.HALF_WID - 0.5) * signf(way.x) - a.pos.x) / way.x)
+	if absf(way.z) > 0.001:
+		dist = minf(dist, ((Arena.BACK_Z - 0.5) * signf(way.z) - a.pos.z) / way.z)
+	var p := a.pos + way * maxf(dist, 1.0)
+	var target := Vector3(p.x, Arena.ground_y(p.x, p.z) + 1.1, p.z)
+	var w := inherited(a)
+	var pace := pace_of(a)
+	var v := within_arm(from, target, through(from, target, pace), a.arm * pace, w)
+	_release(a, from, v, "pass")
+	_count("passes")
+	var e := {"type": "pass", "who": a.id, "to": -1, "inherit": w, "v": v, "point": target}
+	e.merge(extra)
+	_event(e)
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
@@ -1617,7 +1758,8 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	var winding := b.charge >= 0.0
 	var wall := anchored(b)
 	var strip := had and not wall and b.state != Athlete.State.TRUCK \
-			and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND if b.power < a.power * HOLDS_ON or dunking else -HOLDS_SIDE)
+			and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND if b.power < a.power * HOLDS_ON or dunking else -HOLDS_SIDE,
+					_melee_cone(a))
 	var bp := held_ball(b) if had else b.center()
 	if wall:
 		b.shove(dir, maxf(impact, BUMP_IMPACT) * PAINT_PUSH)   # a heavy in his paint: a shoulder just bounces off
@@ -1662,7 +1804,7 @@ func _swipes() -> void:
 			# A bigger carrier (HOLDS_ON x the swiper's power: the light on the medium or the heavy) keeps the ball
 			# tucked: the swipe has to find it held well toward it (too big for the guards).
 			if near and b.state != Athlete.State.TRUCK and b.state != Athlete.State.DASH and not anchored(b) \
-					and ball_exposed(a, b, a.tackle_dir, -b.tuck if b.power >= a.power * HOLDS_ON else 0.0):
+					and ball_exposed(a, b, a.tackle_dir, -b.tuck if b.power >= a.power * HOLDS_ON else 0.0, _melee_cone(a)):
 				_steal(a, b)
 				break
 			if (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
