@@ -59,6 +59,7 @@ func _init() -> void:
 	_tipoff_bots()
 	_bot_positions()
 	_bot_plays()
+	_lineups()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2360,3 +2361,73 @@ func _bot_plays() -> void:
 				break
 		bombs += Bot.book(m).stats[0].bomb.done
 	ok(bombs >= 3, "go route: the long lob is caught on the run past halfway (%d of 4)" % bombs)
+
+
+## The join screen's line-ups (Match.fill_lineup, an unofficial rule for now): the bots make sure of a heavy unless
+## the team is three people, then play what the team is missing (the medium first, then the light), each keeping its
+## own slot's robot when it can; and a match built with per-team line-ups plays them from the first tick.
+func _lineups() -> void:
+	var cases := [
+		[["", "", ""], ["crusher", "dasher", "hopper"], "no people: one of each, by slot"],
+		[["hopper", "hopper", ""], ["hopper", "hopper", "crusher"], "people light + light: the bot is the heavy"],
+		[["crusher", "crusher", ""], ["crusher", "crusher", "dasher"], "people heavy + heavy: the bot is the medium"],
+		[["hopper", "hopper", "hopper"], ["hopper", "hopper", "hopper"], "three people, three lights: no heavy, allowed"],
+		[["dasher", "dasher", "dasher"], ["dasher", "dasher", "dasher"], "three people, three mediums"],
+		[["", "dasher", ""], ["crusher", "dasher", "hopper"], "one person on the medium's card: as before"],
+		[["dasher", "", ""], ["dasher", "crusher", "hopper"], "one person medium: the bots are the heavy and the light"],
+		[["hopper", "", ""], ["hopper", "dasher", "crusher"], "one person light: heavy and medium, the medium on its own card"],
+		[["", "crusher", "crusher"], ["dasher", "crusher", "crusher"], "heavy + heavy on cards 2 and 3: the bot is the medium"],
+		[["", "", "dasher"], ["crusher", "hopper", "dasher"], "one person medium on the light's card"],
+		[["crusher", "dasher", ""], ["crusher", "dasher", "hopper"], "heavy + medium where they were: as before"],
+	]
+	for c in cases:
+		var got := Match.fill_lineup(c[0])
+		ok(got == c[1], "line-up: %s (%s -> %s)" % [c[2], str(c[0]), str(got)])
+	# Every way people can sit and pick: their robots are kept, a team with a bot always has a heavy, bots never
+	# double up on a robot while another is missing, and three bots are one of each by slot.
+	var kinds := ["", "crusher", "dasher", "hopper"]
+	var bad := []
+	for a in kinds:
+		for b in kinds:
+			for c in kinds:
+				var picks := [a, b, c]
+				var got := Match.fill_lineup(picks)
+				var bots := picks.count("")
+				var why := ""
+				for s in 3:
+					if picks[s] != "" and got[s] != picks[s]:
+						why = "a person's robot changed"
+				if bots > 0 and not got.has("crusher"):
+					why = "a team with a bot has no heavy"
+				var distinct := 0
+				for r in Match.LINEUP:
+					distinct += int(got.has(r))
+				var people_distinct := 0
+				for r in Match.LINEUP:
+					people_distinct += int(picks.has(r))
+				if bots > 0 and distinct < mini(3, people_distinct + bots):
+					why = "the bots doubled up while a robot was missing"
+				if bots == 3 and got != Match.LINEUP:
+					why = "three bots aren't one of each"
+				if why != "":
+					bad.append("%s -> %s: %s" % [str(picks), str(got), why])
+	ok(bad.is_empty(), "line-up: all 64 ways to sit and pick keep the rules (%s)" % ("ok" if bad.is_empty() else bad[0]))
+	# A match built with per-team line-ups: the same as one of each when that's what they are, and otherwise each
+	# team's robots from the first tick (the tip-off ring by class, the bots' positions by size).
+	var a0 := Match.new(5)
+	var a1 := Match.new(5, [Match.LINEUP, Match.LINEUP])
+	var same := a0.ball.pos == a1.ball.pos
+	for i in 6:
+		same = same and a0.athletes[i].pos == a1.athletes[i].pos and a0.athletes[i].role == a1.athletes[i].role
+	ok(same, "line-ups: one of each a side builds exactly the default match")
+	var lines := [["hopper", "hopper", "hopper"], ["dasher", "crusher", "hopper"]]
+	var mm := Match.new(5, lines)
+	var ring := true
+	for x in mm.athletes:
+		var want: float = Match.TIPOFF_RING[x.role]
+		ring = ring and absf(Vector2(x.pos.x, x.pos.z).length() - want) < 0.05
+	var pos := Bot.team_positions(mm, 1)
+	ok(mm.lineups() == lines and mm.athletes[0].arm == Athlete.ROLES.hopper.arm and mm.athletes[4].role == "crusher"
+			and ring and pos[4] == "centre" and pos[3] == "wing" and pos[5] == "guard",
+			"line-ups: each team plays its own (%s), on the tip-off ring by class (%s), teal's positions by size (%s)"
+			% [str(mm.lineups()), ring, str(pos)])

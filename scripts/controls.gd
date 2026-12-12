@@ -16,7 +16,10 @@ extends RefCounted
 ##   back      Esc                     Back
 ##   cancel    -                       B                  (menus and pause: back / resume)
 ##   practice  P                       Y                  (join screen: to practice setup)
-## On the join screen WASD / the left stick pick team (left/right) and robot (up/down).
+##   pick_prev Q                       LB                 (join screen: your robot, the one before / after:
+##   pick_next E                       RB                  Sentinel, Vector, Relay)
+##   skill     -                       X                  (join screen: bot skill; F3 on the keyboard is Game's)
+## On the join screen WASD / the left stick pick team (left/right) and spot (up/down).
 ## Sandbox keys (scripts/sandbox.gd reads them; they mean nothing elsewhere):
 ##   sb_reset  R                       Back               the ball back to you
 ##   sb_heavy / sb_medium / sb_light   1 / 2 / 3          robot class
@@ -93,6 +96,8 @@ func held() -> Dictionary:
 		h.up = _key(KEY_W)
 		h.down = _key(KEY_S)
 		h.practice = _key(KEY_P)
+		h.pick_prev = _key(KEY_Q)
+		h.pick_next = _key(KEY_E)
 		h.sb_reset = _key(KEY_R)
 		h.sb_heavy = _key(KEY_1) or _key(KEY_KP_1)
 		h.sb_medium = _key(KEY_2) or _key(KEY_KP_2)
@@ -116,6 +121,9 @@ func held() -> Dictionary:
 		h.up = st.y < -0.6
 		h.down = st.y > 0.6
 		h.practice = _btn(JOY_BUTTON_Y)
+		h.pick_prev = _btn(JOY_BUTTON_LEFT_SHOULDER)
+		h.pick_next = _btn(JOY_BUTTON_RIGHT_SHOULDER)
+		h.skill = _btn(JOY_BUTTON_X)
 		h.sb_reset = _btn(JOY_BUTTON_BACK)
 		h.sb_prev = _btn(JOY_BUTTON_DPAD_LEFT)
 		h.sb_next = _btn(JOY_BUTTON_DPAD_RIGHT)

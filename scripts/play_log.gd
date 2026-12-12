@@ -14,8 +14,10 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
-##            role, ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
-##            camera), person (a real person plays it; cam without person = a --humans bot)}]
+##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
+##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
+##            camera), person (a real person plays it; cam without person = a --humans bot), picked (a person picked
+##            this robot on the join screen; false: their card's own, or a bot's)}]
 ##   ev       one sim event (Match.take_events): every field as the sim wrote it ("type", ids, Vector3s as arrays,
 ##            athletes as their id), plus "@p": every robot's feet by id and "@b": the ball, right after that tick.
 ##            Throws ("shot", "pass") carry inherit: the velocity the ball took from the thrower's own motion (run-up,
@@ -125,6 +127,10 @@ func match_start(g: Node) -> void:
 	_pending.clear()
 	_sandbox_tally = {}
 	var robots := []
+	var picked := {}   # athlete id -> true: a person picked its robot on the join screen (Game.joined's role)
+	for j in g.joined:
+		if String(j.get("role", "")) != "":
+			picked[int(j.team) * 3 + int(j.slot)] = true
 	for a in m.athletes:
 		var dev: String = g.humans.get(a.id, "")
 		var cam = g.split.cams.get(a.id) if g.split != null else null
@@ -142,7 +148,7 @@ func match_start(g: Node) -> void:
 		if g.humans.has(a.id):
 			_person[a.id] = true
 		robots.append({"id": a.id, "team": a.team, "role": a.role, "ability": a.ability, "tag": g.tags.get(a.id, ""),
-				"ctrl": ctrl, "dev": dev, "cam": cam != null, "person": g.humans.has(a.id)})
+				"ctrl": ctrl, "dev": dev, "cam": cam != null, "person": g.humans.has(a.id), "picked": picked.has(a.id)})
 	var skill := -1.0
 	for b in g.bots:
 		skill = (b as Bot).skill
