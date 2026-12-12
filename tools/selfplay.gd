@@ -40,17 +40,8 @@ func _init() -> void:
 	var t0 := Time.get_ticks_msec()
 	for g in games:
 		var seed_value := int(opts.seed) + g
-		var m: Match
-		if teams.is_empty():
-			m = Match.new(seed_value)
-		else:
-			m = Match.new(seed_value, teams[0])
-			for a in m.athletes:
-				a.set_role(teams[a.team][a.id % teams[0].size()])
-			# Start again as if built with these roles: the same rng draws, and the tip-off ring by class.
-			m.rng.seed = seed_value
-			m.kickoff()
-			m.take_events()
+		# Per-team line-ups the way the join screen's picks reach a match (Game._start_match).
+		var m := Match.new(seed_value) if teams.is_empty() else Match.new(seed_value, teams)
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))

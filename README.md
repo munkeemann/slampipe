@@ -3,7 +3,7 @@
 3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole on top of the other team's mound: throw it in from
 anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. A sprinting tackle into
 someone's side blows them apart (they reassemble a second later); slow or glancing ones just bump. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
-each in third person (the screen splits), and bots play the rest. Online too: one PC hosts, others join it from their
+each in third person (the screen splits), each picking which of the three robots, and bots play the rest. Online too: one PC hosts, others join it from their
 own PCs (see Playing online), each with its own couch.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
@@ -40,14 +40,15 @@ and bots for the other three all works.
 
 - **Host** (front menu): the join screen opens with a gold line on top: this PC's addresses (its Tailscale one first,
   then the home-network one) and the port. Read one out to whoever joins. People from other PCs show up on the cards
-  as "Online: Gamepad 1" and the like, and pick their team and robot themselves. The host picks the bot skill and
+  as "Online: Gamepad 1" and the like, and pick their team, spot and robot themselves (their presses go to the host,
+  which decides; the host's line-ups go out with the match, so every PC plays the same robots). The host picks the bot skill and
   starts, and at the final score it's the host's Rematch or Change teams. The host pausing pauses everyone. Stop
   hosting (Back on the join screen, or leaving from the pause menu or the final score) sends everyone else back to
   their front menu with a note saying so.
 - **Join** (front menu): type the host's address (like `100.101.102.103` or `192.168.1.20`; a name works too) and the
   port if the host changed it, then Connect. The keypad under the boxes types digits and dots with a gamepad (on a
   Steam Deck, Steam + X opens its keyboard); the last hosts you joined are buttons under it. Once in, you're on the
-  host's join screen: A / Space takes a card as usual, and the host starts. Pausing doesn't stop the match for
+  host's join screen: A / Space takes a card and Q / E or LB / RB picks your robot as usual, and the host starts. Pausing doesn't stop the match for
   anyone: a bot plays your robot until you resume. Leave the game hands your robot to a bot for good. If the
   connection drops or the host stops, you're back on the front menu with a note saying why.
 - **The same release on every PC.** A game of another build is turned away: "Update your game: the host has 1a2b3c4,
@@ -151,9 +152,11 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
 - **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
   (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
 - **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
-  team, up / down a robot, Start / Enter plays, Back / B / Esc leaves your spot (again: back to the front menu).
-  Bots fill the empty cards; bot skill is the row under the cards (click, F3, or X on a gamepad). F2 watches six
-  bots, P / Y goes to practice setup.
+  team, up / down a spot, Q / E (LB / RB on a gamepad) steps your robot through Sentinel, Vector and Relay (you
+  start on your spot's own robot, and a pick goes with you to another spot), Start / Enter plays, Back / B / Esc
+  leaves your spot (again: back to the front menu). The footer and the line under the title say so. Bots fill the
+  empty cards, and every card shows the robot it will play, the bots' too (Picking robots, under Robots). Bot skill
+  is the row under the cards (click, F3, or X on a gamepad). F2 watches six bots, P / Y goes to practice setup.
 - **Pause** (Esc / Start in a match): Resume, Controls, Settings, Leave to menu. Esc / Start / B resumes;
   Backspace (or Back on a gamepad) leaves to the front menu.
 - **Final score**: Rematch (Enter / Start), Change teams (Esc / Back: the join screen), Main menu.
@@ -322,6 +325,17 @@ The roles, as the user sees them in basketball terms: the heavy is the centre (S
 blocks shots, wins anything close to him), the medium the star wing (Kobe / LeBron: the slasher and dunker, too fast
 for bigs and too big for guards, no real weakness), the light the point guard (Iverson: fast passes, quick handles
 and hands, range; attacking the rim is a prayer). Any robot can be picked, so a team can be three of one kind.
+
+**Picking robots** (an unofficial rule for now). On the join screen each person picks their robot (Q / E, LB / RB;
+until they do, they play their card's own: Sentinel, Vector, Relay down the column). Bots fill the other cards so
+that every team has a Sentinel: when none of a team's people picked one, one of its bots plays it. Its other bots
+play what the team is missing, the Vector first, then the Relay (then whatever there's least of), each staying on
+its own card's robot when that's one of them. So two people on Relays get a bot Sentinel, two Sentinels get a bot
+Vector, and one person on the Vector gets a bot Sentinel and a bot Relay; a team of bots alone is one of each. Only a
+team of three people can do without a Sentinel, or play any mix (three Relays is fine): its column says "No
+Sentinel: nobody owns the paint". The cards show it all before Start, and the match plays exactly that, one line-up
+per team (`Match.new(seed, [orange's, teal's])`, `Match.fill_lineup`; the same line-ups `tools/selfplay.gd`'s
+`--orange=` / `--teal=` play). Practice is unaffected: it has its own robot pick.
 
 Bots play positions (`scripts/sim/bot.gd`). Each team's line-up decides them: the biggest robot is the centre, the
 next the wing, the smallest the guard. With three of a kind they go by slot, so one plays each position. The
@@ -564,14 +578,16 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   view back exactly, skips (Space, Enter, click), pauses, none in practice or with the setting off, the match-ending
   goal, and that the same seed ends in exactly the same state with and without replays.
   `tools/net_check.py`: online play end to end: a host and a client on this PC over 127.0.0.1 (two people on each),
-  plus a game of another build; checks the client gets in and plays two robots on the host, its input moves them,
+  plus a game of another build; checks the client gets in and plays two robots on the host, a robot picked on the
+  client's join screen is the one it plays in the host's match (and the client builds the host's line-ups), its input moves them,
   its picture matches the host's to the centimetre, goals reach it with their sounds and replay, leaving hands its
   robots to bots, the other build is turned away, and what the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
   then the menus, the pause menu, the rules (opened, paged and left with a gamepad, the keyboard and clicks), the join
-  screen, online's Host / Join menus with a gamepad and the settings (the
+  screen (robot picks with keys and a gamepad, the bots' fill, the note, the match and play log playing the cards),
+  online's Host / Join menus with a gamepad and the settings (the
   ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
@@ -613,7 +629,8 @@ Online: `--host` (host from the start: the join screen, with the `--humans` peop
 every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
 host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
 goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
-`--leave-after=goal` (a client leaves then, or 12 s after the first goal). The smoke line adds what online play did. The smoke line also
+`--leave-after=goal` (a client leaves then, or 12 s after the first goal), `--net-pick=ROLE` (a client's first
+`--humans` bot picks that robot, `crusher` / `dasher` / `hopper`, through the host before the others join). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
 `docs/renders/ui_*.png` are `ui_shot` mock-ups of the menus and the HUD: flat drawings of the real layout (every
@@ -650,7 +667,7 @@ light; `melee_dash.png` the medium mid-dash.
 
 Matches people play in a window are recorded, so they can be read afterwards: one JSON line per event in
 `%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
-every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
+which robot each player plays (the team line-ups, and whether a person picked theirs), every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
 release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint), pauses,
 menu picks and settings changes,

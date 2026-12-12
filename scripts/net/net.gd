@@ -5,9 +5,10 @@ extends Node
 ## own PCs; each end's couch can split the screen as usual.
 ##
 ## The host (Game, with this node as its child "Net"):
-##   - takes joins on its join screen: a joining PC's devices press join / team / robot / leave like local ones
-##     ("net<peer>:kb1", "net<peer>:pad0", ...; Start is the host's), and every change goes out as LOBBY;
-##   - at Start sends START (the seed, who plays which robot, a keyframe of the whole match);
+##   - takes joins on its join screen: a joining PC's devices press join / team / spot / robot / leave like local
+##     ones ("net<peer>:kb1", "net<peer>:pad0", ...; Start is the host's), and every change goes out as LOBBY (who is
+##     on which card and the robot they picked: a client works out the bots' robots from it as the host does);
+##   - at Start sends START (the seed, who plays which card, both teams' line-ups, a keyframe of the whole match);
 ##   - every tick puts each remote person's latest Intent into their robot before Match.step: move, sprint, throw
 ##     held, the camera's aim ray, and the one-tick presses (jump, melee, ability) as counters, so a lost packet
 ##     loses no press. A robot whose PC goes quiet keeps its last intent for SILENT_HOLD, then a bot plays it until
@@ -23,7 +24,7 @@ extends Node
 ## mismatch with a message saying which version each has. If the host leaves, clients go back to the menu and say so.
 ## Not here: prediction, lag compensation, NAT punch-through, relays (see README, Playing online).
 
-const PROTO := 1
+const PROTO := 2
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -45,6 +46,8 @@ const MODE_LOBBY := 0            # Game.Mode.LOBBY and PAUSE (game.gd's enum, in
 const MODE_PAUSE := 2
 const MODE_MATCH := 1
 enum Msg { HELLO = 1, WELCOME, REFUSE, LOBBY, PRESS, START, SNAP, EVENTS, INTENT, STATUS, BYE }
+## What a joining PC's devices may press on the host's join screen (Game._lobby_input does them; Start is the host's).
+const LOBBY_PRESSES := ["join", "left", "right", "up", "down", "back", "cancel", "pick_prev", "pick_next"]
 
 var game: Node                   # scripts/game.gd
 var role := Role.OFF
@@ -107,6 +110,8 @@ var _rematch_at := -1.0          # --net-rematch-at=SECONDS (a test host): a rem
 var _goal_at := -1.0             # --net-goal-at=SECONDS (a test host): drop the ball into a hole then, until one counts
 const ALONE_QUIT := 6.0          # --net-test host: quit this long after the last online PC left
 var _fakes_sent := false
+var _pick := ""                  # --net-pick=ROLE (a test client): its first --humans bot picks this robot, then the rest join
+var _pick_step := 0
 var bytes_sent := 0              # (tools) payload bytes and packets this PC sent, and snapshots
 var packets_sent := 0
 var snap_bytes := 0
@@ -131,6 +136,8 @@ func _ready() -> void:
 			_goal_at = float(a.substr(14))
 		elif a == "--leave-after=goal":
 			_leave_goal = true
+		elif a.begins_with("--net-pick="):
+			_pick = a.substr(11)
 		elif a.begins_with("--leave-after="):
 			_leave_at = float(a.substr(14))
 
@@ -405,7 +412,7 @@ func _on_packet(from: int, pkt: PackedByteArray) -> void:
 					var dev := "net%d:%s" % [from, String(d.get("dev", ""))]
 					var p := []
 					for x in d.get("p", []):
-						if String(x) in ["join", "left", "right", "up", "down", "back", "cancel"]:
+						if String(x) in LOBBY_PRESSES:
 							p.append(String(x))
 					if not _presses.has(dev):
 						_presses[dev] = []
@@ -426,15 +433,8 @@ func _on_packet(from: int, pkt: PackedByteArray) -> void:
 			Msg.LOBBY:
 				_log("lobby: %d joined" % (d.get("joined", []) as Array).size())
 				game.net_lobby(d)
-				var mine := 0
-				for j in d.get("joined", []):
-					if String(j.device).begins_with("net%d:" % my_id):
-						mine += 1
-				# Tools: --humans=N bots on this PC take spots the first time the join screen shows.
-				if mine == 0 and game.fake_humans > 0 and not _fakes_sent:
-					_fakes_sent = true
-					for k in game.fake_humans:
-						send_press("fake%d" % k, ["join"])
+				if game.fake_humans > 0:
+					_test_join(d.get("joined", []))
 			Msg.START:
 				_on_start(d)
 			Msg.EVENTS:
@@ -453,6 +453,44 @@ func _on_packet(from: int, pkt: PackedByteArray) -> void:
 				host_paused = bool(d.get("paused", false))
 			Msg.BYE:
 				_lost(String(d.get("why", "The host left the game.")))
+
+
+## Tools: --humans=N bots on this PC take spots the first time the join screen shows. With --net-pick=ROLE the first
+## one joins, picks that robot through the host (pick_next presses, one a tick there) and only then do the others join
+## (the host may start as soon as they're all in).
+func _test_join(list: Array) -> void:
+	var first := {}
+	var mine := 0
+	for j in list:
+		if String(j.device).begins_with("net%d:" % my_id):
+			mine += 1
+			if String(j.device) == "net%d:fake0" % my_id:
+				first = j
+	if _pick == "" or not (_pick in Match.LINEUP):
+		if mine == 0 and not _fakes_sent:
+			_fakes_sent = true
+			for k in game.fake_humans:
+				send_press("fake%d" % k, ["join"])
+		return
+	if _pick_step == 0 and mine == 0:
+		_pick_step = 1
+		send_press("fake0", ["join"])
+	elif _pick_step == 1 and not first.is_empty():
+		_pick_step = 2
+		var n := posmod(Match.LINEUP.find(_pick) - Match.LINEUP.find(game.person_role(first)), Match.LINEUP.size())
+		_log("test: fake0 picks %s (%d presses)" % [_pick, n])
+		for i in n:
+			send_press("fake0", ["pick_next"])
+	if _pick_step == 2 and not first.is_empty() and game.person_role(first) == _pick:
+		_pick_step = 3
+		_log("test: fake0 plays %s on the host's join screen" % _pick)
+		for k in range(1, game.fake_humans):
+			send_press("fake%d" % k, ["join"])
+
+
+## [orange's roles, teal's] as one line for the log.
+static func lineup_text(lines: Array) -> String:
+	return "orange %s teal %s" % [",".join(PackedStringArray(lines[0])), ",".join(PackedStringArray(lines[1]))]
 
 
 # --- host: joining ---
@@ -639,16 +677,17 @@ func match_started() -> void:
 	_broadcast(Msg.START, _start_msg(false))
 	var roster := []
 	for id in _remote:
-		roster.append("athlete %d <- %s (%s)" % [id, _remote[id].dev, game.tags.get(id, "")])
-	_log("match %d start, seed %d, %d people online: %s" % [_match_n, game.m.rng.seed, _remote.size(),
-			", ".join(roster)])
+		roster.append("athlete %d <- %s (%s, %s)" % [id, _remote[id].dev, game.tags.get(id, ""), game.m.athletes[id].role])
+	_log("match %d start, seed %d, line-ups %s, %d people online: %s" % [_match_n, game.m.rng.seed,
+			lineup_text(game.m.lineups()), _remote.size(), ", ".join(roster)])
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
 
 
 func _start_msg(full_now: bool) -> Dictionary:
 	var key := _snap.encode(NetSnap.grab(game.m), _tick, true)
-	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "skill": game.skill_i,
+	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
+			"skill": game.skill_i,
 			"replays": bool(Settings.val("replays")), "tick": _tick, "key": key, "late": full_now}
 
 
@@ -814,7 +853,8 @@ func _on_start(d: Dictionary) -> void:
 	var mine := []
 	for p in game.players:
 		mine.append(p.id)
-	_log("match %d start at tick %d, my athletes %s" % [_match_n, _first, str(mine)])
+	_log("match %d start at tick %d, my athletes %s, line-ups %s" % [_match_n, _first, str(mine),
+			lineup_text(game.m.lineups())])
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1}
 	for pkt in early:

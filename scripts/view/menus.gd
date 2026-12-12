@@ -7,8 +7,9 @@ extends CanvasLayer
 ##
 ## Game owns what happens: a button here calls press(id), which calls back into Game. Esc / B / Back come in from
 ## Game's own device reading (back()), so a press never counts twice. The join screen is the exception: there every
-## device does its own thing (join, pick a team and a robot), so nothing has focus and Game reads the devices; its
-## buttons are for the mouse.
+## device does its own thing (join, pick a team, a spot and a robot), so nothing has focus and Game reads the devices;
+## its buttons are for the mouse. Its cards show the robot each spot plays, the people's picks and the bots' (Game's
+## lineups()), and a team of three people with no heavy gets a note by its name.
 ##
 ## The rules (RULES on the front menu, next to How to play): pages (RulesText) stepped with left / right (arrows, A D,
 ## d-pad, stick) or the shoulder buttons; Enter / A on NEXT reads on and the last page's DONE goes back.
@@ -46,7 +47,8 @@ var _practice_rows := {}       # "foes" / "spot" -> UiOption
 var _practice_text := {}       # "foes" / "spot" -> Label under it
 var _practice_dev: Label
 var _setting_rows := {}        # key -> UiOption
-var _slots: Array[Dictionary] = []   # join screen, team-then-slot order: {panel, who, dev}
+var _slots: Array[Dictionary] = []   # join screen, team-then-slot order: {panel, name, sub, line, who, dev, role}
+var _team_notes: Array[Label] = []   # join screen, per team: "No <heavy>: nobody owns the paint" (three people, no heavy)
 var _skill_chips: Array[Button] = []
 var _lobby_hint: Label
 var _over_title: Label
@@ -226,8 +228,13 @@ func state() -> Dictionary:
 			focus = String(owner.get_meta("id", owner.name))
 	var slots := []
 	for s in _slots:
-		slots.append({"who": (s.who as Label).text, "dev": (s.dev as Label).text})
+		slots.append({"who": (s.who as Label).text, "dev": (s.dev as Label).text, "role": s.role,
+				"name": (s.name as Label).text})
+	var notes := []
+	for n in _team_notes:
+		notes.append(n.text if n.visible else "")
 	return {"screen": screen, "focus": focus, "practice": practice.duplicate(), "from": _from, "slots": slots,
+			"team_notes": notes, "hint": _lobby_hint.text,
 			"over": _over_title.text, "device": _practice_dev.text, "online": _online.duplicate(),
 			"join_status": _join_status.text, "notice": _notice_text.text, "rules_page": rules_page}
 
@@ -563,9 +570,17 @@ func _build_lobby() -> void:
 	for team in 2:
 		var col := UiTheme.vbox(10)
 		cols.add_child(col)
-		var head := _title("ORANGE" if team == 0 else "TEAL", "H2")
-		head.add_theme_color_override("font_color", UiTheme.team(team))
-		col.add_child(head)
+		# The team's name, and beside it a note when its three people play no heavy (allowed, just worth knowing).
+		var head_row := UiTheme.hbox(18)
+		head_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		var head := UiTheme.label("ORANGE" if team == 0 else "TEAL", "H2", UiTheme.team(team))
+		head_row.add_child(head)
+		var note := UiTheme.label("", "Small", UiTheme.GOLD)
+		note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		note.visible = false
+		head_row.add_child(note)
+		_team_notes.append(note)
+		col.add_child(head_row)
 		for slot in 3:
 			col.add_child(_slot_card(UiText.ROLE_ORDER[slot]))
 	var skill := UiTheme.hbox(10)
@@ -591,16 +606,14 @@ func _build_lobby() -> void:
 
 
 func _lobby_footer() -> void:
+	var pick := [["Join", "Space", "A"], ["Team / spot", "W A S D", "L stick"], ["Robot", "Q E", "LB RB"]]
 	match String(_online.role):
 		"host":
-			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
-					["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""]])
+			_footer("lobby", pick + [["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""]])
 		"client":
-			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
-					["Leave / back", "Esc", "B"]])
+			_footer("lobby", pick + [["Leave / back", "Esc", "B"]])
 		_:
-			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
-					["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""],
+			_footer("lobby", pick + [["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""],
 					["Practice", "P", "Y"]])
 
 
@@ -614,8 +627,10 @@ func _slot_card(role: String) -> PanelContainer:
 	var left := UiTheme.vbox(0)
 	left.custom_minimum_size.x = 164
 	left.alignment = BoxContainer.ALIGNMENT_CENTER
-	left.add_child(UiTheme.label(r.name, "H2"))
-	left.add_child(UiTheme.label("%s  -  %s" % [r.weight, r.ability], "Small"))
+	var nm := UiTheme.label(r.name, "H2")
+	left.add_child(nm)
+	var sub := UiTheme.label("%s  -  %s" % [r.weight, r.ability], "Small")
+	left.add_child(sub)
 	h.add_child(left)
 	var line := UiTheme.label(r.line, "Small")
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -632,19 +647,33 @@ func _slot_card(role: String) -> PanelContainer:
 	dev.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	right.add_child(dev)
 	h.add_child(right)
-	_slots.append({"panel": p, "who": who, "dev": dev})
+	_slots.append({"panel": p, "name": nm, "sub": sub, "line": line, "who": who, "dev": dev, "role": role})
 	return p
 
 
-## rows: six dictionaries in team-then-slot order {role, tag, device}; tag "" for a bot.
+## rows: six dictionaries in team-then-slot order {role, tag, device, here}: the robot that card plays (a person's
+## pick or a bot's fill), tag "" for a bot, here: a person on this PC.
 func update_lobby(rows: Array, skill_i: int, pads: int) -> void:
 	var people := 0
+	var here := 0
+	var team_people := [0, 0]
+	var team_heavy := [false, false]
 	for i in mini(rows.size(), _slots.size()):
 		var r: Dictionary = rows[i]
 		var s: Dictionary = _slots[i]
 		var team := i / 3
 		var on: bool = r.tag != ""
 		people += int(on)
+		here += int(on and bool(r.get("here", false)))
+		team_people[team] += int(on)
+		var role := String(r.get("role", s.role))
+		team_heavy[team] = team_heavy[team] or role == "crusher"
+		if role != s.role:
+			var rb := UiText.robot(role)
+			s.role = role
+			(s.name as Label).text = rb.name
+			(s.sub as Label).text = "%s  -  %s" % [rb.weight, rb.ability]
+			(s.line as Label).text = rb.line
 		(s.who as Label).text = r.tag if on else "BOT"
 		(s.who as Label).add_theme_color_override("font_color", UiTheme.team(team) if on else Color(UiTheme.DIM, 0.6))
 		(s.dev as Label).text = r.device if on else ""
@@ -662,13 +691,20 @@ func update_lobby(rows: Array, skill_i: int, pads: int) -> void:
 		else:
 			_skill_chips[i].remove_theme_stylebox_override("normal")
 			_skill_chips[i].remove_theme_color_override("font_color")
+	var heavy := String(UiText.robot("crusher").name).capitalize()
+	for t in _team_notes.size():
+		_team_notes[t].visible = team_people[t] == 3 and not team_heavy[t]
+		_team_notes[t].text = "No %s: nobody owns the paint" % heavy
 	var pad_text := "no gamepad connected" if pads == 0 else ("1 gamepad connected" if pads == 1 else "%d gamepads connected" % pads)
+	var join := "Press Space (keyboard + mouse) or A (gamepad) to join."
+	var pick := "Q / E or LB / RB changes your robot."
 	if _online.role == "client":
-		_lobby_hint.text = "Press Space (keyboard + mouse) or A (gamepad) to join.   The host starts.   (%s)" % pad_text
+		_lobby_hint.text = "%s   The host starts.   (%s)" % [pick if here > 0 else join, pad_text]
 	elif people == 0:
-		_lobby_hint.text = "Press Space (keyboard + mouse) or A (gamepad) to join.   Bots fill the empty spots.   (%s)" % pad_text
+		_lobby_hint.text = "%s   Bots fill the empty spots.   (%s)" % [join, pad_text]
 	else:
-		_lobby_hint.text = "%d playing.   Bots fill the empty spots.   (%s)" % [people, pad_text]
+		var bots := ("   Bots fill the rest and make sure of a %s." % heavy) if people < 6 else ""
+		_lobby_hint.text = "%d playing.   %s%s   (%s)" % [people, pick, bots, pad_text]
 
 
 # --- settings ---

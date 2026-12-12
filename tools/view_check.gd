@@ -15,7 +15,9 @@ extends SceneTree
 ## for the cameras near it). Then the menus (scripts/view/menus.gd): front menu -> practice setup -> practice with the
 ## robot picked, the controls card at the first kickoff and on F1, the pause menu, the join screen's cards, and the
 ## settings: they reach the cameras and devices, are never saved under the headless display, and F11 / Alt+Enter ask
-## for the right window mode (a hook stands in for the DisplayServer). Online's menus with a gamepad: Host and Join on
+## for the right window mode (a hook stands in for the DisplayServer). The join screen's robot picks (Q / E, LB / RB),
+## the bots filling round them (a heavy unless a team is three people, and the note then) and the match playing the
+## cards' line-ups. Online's menus with a gamepad: Host and Join on
 ## the front menu, the join screen's keypad and Back, hosting (its join screen's line) and stopping (a real port,
 ## nobody joins: tools/net_check.py plays online for real). The rules from the front menu: opened, paged and left with
 ## a gamepad, with the keyboard and with clicks, and from How to play. Prints PASS/FAIL lines and ALL PASS.
@@ -67,6 +69,7 @@ func _main() -> void:
 	await _check_menus()
 	await _check_rules()
 	await _check_join_screen()
+	await _check_join_picks()
 	await _check_online_menus()
 	await _check_settings()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
@@ -1499,6 +1502,124 @@ func _check_join_screen() -> void:
 			and game.humans.values()[0] == "kb1")
 	await _free_game(game)
 	Settings.begin()
+
+
+## The robots on the join screen's cards: what each card plays, [orange's, teal's] by slot.
+func _card_roles(menus: Menus) -> Array:
+	var out := [[], []]
+	var slots: Array = menus.state().slots
+	for i in slots.size():
+		out[i / 3].append(slots[i].role)
+	return out
+
+
+## A gamepad button pressed for a tick and let go, through Input as a real pad's state (Controls reads it), device 0.
+func _pad_tap(game, button: JoyButton) -> void:
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = button
+		e.device = 0
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		game.step_tick(DT)
+		game.step_frame(DT)
+
+
+## The join screen's robot picks: Q / E (keyboard) and LB / RB (a gamepad) step a person's robot round, the card shows
+## it, the pick goes with them to another spot, the bots fill round the people (a heavy unless the team is three
+## people: then a note, no heavy allowed), X still steps bot skill (RB doesn't), and the match plays the cards.
+func _check_join_picks() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var CDH := ["crusher", "dasher", "hopper"]
+	menus.press("play")
+	game.step_tick(DT)
+	_sb_tap(game, KEY_SPACE)   # orange's medium card
+	var r0 := _card_roles(menus)
+	var hint: String = menus.state().hint
+	_sb_tap(game, KEY_E)
+	var r1 := _card_roles(menus)
+	var name1: String = menus.state().slots[1].name
+	_sb_tap(game, KEY_E)
+	var r2 := _card_roles(menus)
+	_report("picks: joining keeps the card's robot (%s); E steps it on: light (%s, card '%s'; the bots heavy and medium), heavy (%s; the bots medium and light); the hint says how ('%s')" % [
+			str(r0[0]), str(r1[0]), name1, str(r2[0]), hint.left(60)], r0 == [CDH, CDH]
+			and r1 == [["crusher", "hopper", "dasher"], CDH] and name1 == UiText.robot("hopper").name
+			and r2 == [["dasher", "crusher", "hopper"], CDH] and hint.contains("Q / E or LB / RB"))
+	_sb_tap(game, KEY_W)   # up to orange's first card: the pick goes along
+	var r3 := _card_roles(menus)
+	var j: Dictionary = game.joined[0]
+	var role3 := String(j.role)
+	_sb_tap(game, KEY_Q)
+	_sb_tap(game, KEY_Q)
+	var r4 := _card_roles(menus)
+	_report("picks: W takes the heavy to the first card (%s, slot %d), Q Q steps back round to the medium (%s)" % [
+			str(r3[0]), int(j.slot), str(r4[0])], r3 == [CDH, CDH] and int(j.slot) == 0 and role3 == "crusher"
+			and r4 == [["dasher", "crusher", "hopper"], CDH])
+	# A gamepad (its state through Input, as a real pad's): A joins, RB / LB step its robot, X is still bot skill.
+	game.controls["pad0"] = Controls.new("pad0")
+	_pad_tap(game, JOY_BUTTON_A)   # teal has fewer: teal's medium card
+	var skill0: int = game.skill_i
+	_pad_tap(game, JOY_BUTTON_RIGHT_SHOULDER)
+	var p1 := _card_roles(menus)
+	var skill1: int = game.skill_i
+	_pad_tap(game, JOY_BUTTON_LEFT_SHOULDER)
+	_pad_tap(game, JOY_BUTTON_LEFT_SHOULDER)
+	var p2 := _card_roles(menus)
+	_pad_tap(game, JOY_BUTTON_X)
+	var skill2: int = game.skill_i
+	_report("picks: a gamepad's RB steps its robot on (teal %s), LB back twice (teal %s), RB leaves bot skill alone (%d -> %d), X steps it (%d)" % [
+			str(p1[1]), str(p2[1]), skill0, skill1, skill2], game.joined.size() == 2 and p1[1] == ["crusher", "hopper", "dasher"]
+			and p2[1] == ["dasher", "crusher", "hopper"] and skill1 == skill0 and skill2 == (skill0 + 1) % 3)
+	game.controls.erase("pad0")
+	# Teal's person on the heavy, the bots round it; the match plays exactly the cards, and its play log says who
+	# plays what and which robots people picked.
+	var log_dir := ProjectSettings.globalize_path("user://view_check_picks")
+	game.play_log.log_dir = log_dir
+	var cards := _card_roles(menus)
+	_sb_tap(game, KEY_ENTER)
+	var played: Array = game.m.lineups() if game.m != null else []
+	var bots_ok: bool = game.bots.size() == 4
+	_report("picks: Start plays the cards' line-ups (%s; %d bots)" % [str(played), game.bots.size()],
+			game.mode == GAME.Mode.MATCH and played == cards and bots_ok and game.m.athletes[0].role == "dasher"
+			and game.m.athletes[4].role == "crusher")
+	game.play_log.flush()
+	var logged := [[], []]
+	var picked := []
+	for line in FileAccess.get_file_as_string(String(game.play_log.dir).path_join("log.jsonl")).split("\n", false):
+		var d = JSON.parse_string(line)
+		if d is Dictionary and d.get("log") == "match":
+			for r in d.get("robots", []):
+				logged[int(r.team)].append(r.role)
+				if r.get("picked", false):
+					picked.append(int(r.id))
+	_report("picks: the play log's match line has every robot's type (%s) and who picked theirs (athletes %s)" % [
+			str(logged), str(picked)], logged == cards and picked == [0, 4])
+	# Three people on orange, all lights: no heavy, allowed, and a note says so; two lights and a bot get one.
+	game._enter_lobby()
+	game.joined = [{"device": "fake0", "team": 0, "slot": 0, "tag": "P1", "role": "hopper"},
+			{"device": "fake1", "team": 0, "slot": 1, "tag": "P2", "role": "hopper"},
+			{"device": "fake2", "team": 0, "slot": 2, "tag": "P3", "role": "hopper"},
+			{"device": "fake3", "team": 1, "slot": 0, "tag": "P4", "role": "hopper"},
+			{"device": "fake4", "team": 1, "slot": 2, "tag": "P5", "role": "hopper"}]
+	game._refresh_lobby()
+	var notes: Array = menus.state().team_notes
+	var three := _card_roles(menus)
+	var note_shown: bool = menus._team_notes[0].visible and not menus._team_notes[1].visible
+	_report("picks: three people as lights play no heavy (%s) with a note ('%s'); two lights and a bot get a heavy (%s, no note)" % [
+			str(three[0]), notes[0], str(three[1])], three[0] == ["hopper", "hopper", "hopper"]
+			and three[1] == ["hopper", "crusher", "hopper"] and String(notes[0]).contains("nobody owns the paint")
+			and notes[1] == "" and note_shown)
+	game._start_match()
+	played = game.m.lineups()
+	_report("picks: and the match plays them (%s)" % str(played), played == three)
+	await _free_game(game)
+	Settings.begin()
+	for f in DirAccess.get_directories_at(log_dir):
+		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
+		DirAccess.remove_absolute(log_dir.path_join(f))
+	DirAccess.remove_absolute(log_dir)
 
 
 ## Settings reach what they steer, never save under the headless display, and the full-screen toggle asks the
