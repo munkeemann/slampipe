@@ -19,16 +19,20 @@ ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 
 def personal_strings() -> list:
     """This machine's home folder (both slash styles) and its name if it's long enough not to turn up by chance, and
-    the git author email if one is set. Lower-cased; matching ignores case."""
+    the git emails (and their names) except GitHub no-reply ones. Lower-cased; matching ignores case."""
     home = os.path.expanduser("~")
     out = {home, home.replace("\\", "/")}
     name = os.path.basename(home.rstrip("\\/"))
     if len(name) >= 5:
         out.add(name)
-    for cmd in (["config", "user.email"], ["log", "-1", "--format=%ae"]):   # set here, or the last commit's author
+    # The emails git knows: this repo's, the user-wide one (the repo's may be GitHub's no-reply address, set so the real
+    # one stays out of commits) and the last commit's author. GitHub no-reply addresses are public by design: skipped.
+    for cmd in (["config", "user.email"], ["config", "--global", "user.email"], ["log", "-1", "--format=%ae"]):
         r = subprocess.run(["git", "-C", ROOT] + cmd, capture_output=True, text=True)
-        if "@" in r.stdout:
-            out.add(r.stdout.strip())
+        email = r.stdout.strip()
+        if "@" in email and not email.endswith("users.noreply.github.com"):
+            out.add(email)
+            out.add(email.split("@")[0])   # the address's own name, if long enough (the length rule below)
     return sorted({s.lower() for s in out if len(s) >= 5}, key=len, reverse=True)
 
 
