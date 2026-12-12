@@ -355,11 +355,13 @@ settled, with the possession at least 5 s old), its share of that time in the pa
 points, moves, steals, strips, hits, blocks and swats. A heavy needs about 9-10 s to cross the court and possessions
 last about 4 s, so the centre spends much of a game running between its two jobs.
 
+The names are placeholders (Sentry, Vector, Relay); the code still calls them `crusher`, `dasher` and `hopper`.
+
 | Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
 |---------|--------|----------------|-----------|-------|---------------------|---------|
-| Crusher | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Dasher  | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 27 m standing, the light from 19 m, the heavy from 16 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
-| Hopper  | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the pace); shoots in from about 19 m; easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 that puts the ball in the other hand at once and swings your run up to 70 degrees | BOOST (7 s): 1.6 s of rocket speed |
+| Sentry (`crusher`) | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Vector (`dasher`) | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 27 m standing, the light from 19 m, the heavy from 16 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
+| Relay (`hopper`) | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the pace); shoots in from about 19 m; easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 that puts the ball in the other hand at once and swings your run up to 70 degrees | BOOST (7 s): 1.6 s of rocket speed |
 
 **The paint.** Round each hole, out to 10 m from its centre (the mound and a step round its foot), the heavy is the
 centre: in either paint no hit knocks him down (he leans into it and keeps the ball and his wind-up), nobody strips or
@@ -390,7 +392,7 @@ aimed a little off the way you're running.
 ## Sandbox
 
 Practise alone, with no clock and no score limit: Practice on the front menu (pick your robot, the opponents and
-the starting spot first), or `play.bat --sandbox` (straight in as the dasher, keyboard + mouse; press A on a gamepad
+the starting spot first), or `play.bat --sandbox` (straight in as the Vector, keyboard + mouse; press A on a gamepad
 to hand it over). You play orange's robot and start at the practice spot with the ball. It comes back to you after every goal (no kickoff), on a key, and with no
 opponents after it lies dead for 3 s. The throw works exactly as in a match, but the sandbox shows guides (G turns
 them all off):
@@ -428,7 +430,7 @@ no loft: it goes exactly there.
 | guides (arc, reach line, trail)      | G         | B                    |
 | pause menu (Leave to menu)           | Esc       | Start                |
 
-Spots: short 12 m, medium 22 m (only the dasher reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
+Spots: short 12 m, medium 22 m (only the Vector reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
 then free (the ball comes to you where you stand). Opponents: none (the other five stand along the far end glass and never
 touch the ball), dummies (three teal robots standing at midfield, a heavy and a light 2 m apart for the heavy's area
 tackle; they catch throws that hit them, get blown apart and walk back), or bots (the other five play a real 3v3,
@@ -453,7 +455,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
 - How hard a tackle (the heavy's, or a trucking heavy running into you) lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
   a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
   counts: square into the side or head on is full force, a shallow angle or a chase from behind is little.
-  Weight helps (crushers hit harder, hoppers go down easier) and anyone in the air is easier to flatten.
+  Weight helps (Sentries hit harder, Relays go down easier) and anyone in the air is easier to flatten.
   - Hard enough: the target blows apart and the ball comes loose.
   - Not hard enough: a bump. Both robots are knocked aside and the target staggers and has to start any throw
     again, but stays on its feet with the ball.
@@ -549,7 +551,7 @@ Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir
 blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
 
-Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's dasher), `--sandbox`
+Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's Vector), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
