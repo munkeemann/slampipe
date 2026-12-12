@@ -9,14 +9,15 @@ extends SceneTree
 ##   Godot_console.exe --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720]
 ##                                                                              [--only=front,lobby]
 ##   python tools/ui_shot.py <out_dir>          (draws <out_dir>/*.json to PNGs beside them)
-## Ends with "ui_shot: N layouts, M problems".
+## Ends with "ui_shot: N layouts, M problems". "rules" is every page of the rules (rules_1, rules_2, ...:
+## RulesText.PAGES); --only=rules_3 is one of them.
 
 const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
 const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1280, 800)]
-const SCENES := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "pause_controls", "over",
-		"hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad", "join", "join_error",
-		"host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
+const SCENES := ["front", "practice", "lobby", "settings", "howto", "rules", "controls", "pause", "pause_controls",
+		"over", "hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad", "join",
+		"join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
 const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
@@ -49,6 +50,14 @@ func _main() -> void:
 	root.content_scale_mode = Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
 	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 	root.content_scale_size = Vector2i(1600, 900)
+	var scenes := []
+	for scene in only:
+		if scene == "rules":
+			for i in RulesText.PAGES.size():
+				scenes.append("rules_%d" % (i + 1))
+		else:
+			scenes.append(scene)
+	only = scenes
 	for size in sizes:
 		for scene in only:
 			await _shoot(scene, size)
@@ -99,6 +108,9 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game._refresh_lobby()
 		"settings", "howto", "controls":
 			menus.press(scene)
+		_ when scene.begins_with("rules_"):
+			menus.press("rules")
+			menus.show_rules_page(int(scene.substr(6)) - 1)
 		"join":
 			menus.press("join")
 		"join_error":

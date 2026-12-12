@@ -17,7 +17,8 @@ extends SceneTree
 ## settings: they reach the cameras and devices, are never saved under the headless display, and F11 / Alt+Enter ask
 ## for the right window mode (a hook stands in for the DisplayServer). Online's menus with a gamepad: Host and Join on
 ## the front menu, the join screen's keypad and Back, hosting (its join screen's line) and stopping (a real port,
-## nobody joins: tools/net_check.py plays online for real). Prints PASS/FAIL lines and ALL PASS.
+## nobody joins: tools/net_check.py plays online for real). The rules from the front menu: opened, paged and left with
+## a gamepad, with the keyboard and with clicks, and from How to play. Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -64,6 +65,7 @@ func _main() -> void:
 	await _check_shockwave_event()
 	await _check_sandbox()
 	await _check_menus()
+	await _check_rules()
 	await _check_join_screen()
 	await _check_online_menus()
 	await _check_settings()
@@ -1284,6 +1286,160 @@ func _check_menus() -> void:
 		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
 		DirAccess.remove_absolute(log_dir.path_join(f))
 	DirAccess.remove_absolute(log_dir)
+
+
+## The rules (RULES beside How to play on the front menu). A gamepad: d-pad down to How to play, right to Rules, A
+## opens them on the first page; RB steps through every page (one shown at a time, its tab lit) and round to the
+## first, A on NEXT reads on, the d-pad and LB step back (round to the last), B goes back to the front menu. The
+## keyboard: arrows there and Enter, right / D / left / A page, Enter on NEXT, the last page's DONE goes back, Esc
+## too. The mouse: a click on a tab, on PREV and on BACK. How to play's RULES button opens them too.
+func _check_rules() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var n: int = RulesText.PAGES.size()
+	# A gamepad.
+	for i in 4:
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+	var f_howto: String = menus.state().focus
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var f_rules: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	var st: Dictionary = menus.state()
+	_report("rules: d-pad down x4 is How to play ('%s'), right is Rules ('%s'), A opens them on page 1 (screen '%s', page %d, focus '%s')" % [
+			f_howto, f_rules, st.screen, st.rules_page + 1, st.focus], f_howto == "howto" and f_rules == "rules"
+			and st.screen == "rules" and st.rules_page == 0 and st.focus == "rules_next" and _rules_shown(menus) == 0)
+	var seen := [_rules_shown(menus)]
+	for i in n:
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+		seen.append(_rules_shown(menus))
+	var want := range(n)
+	want.append(0)
+	_report("rules: RB steps through all %d pages, one at a time with its tab lit, and round to the first (%s)" % [n,
+			seen], seen == want)
+	var steps := []
+	for b in [JOY_BUTTON_A, JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_LEFT_SHOULDER]:
+		await _pad(b)
+		steps.append(_rules_shown(menus))
+	st = menus.state()
+	var done := String((menus._buttons["rules_next"] as Button).text)
+	_report("rules: A on NEXT, d-pad right / left, LB, LB go %s (focus stays '%s'; the last page's button says '%s')" % [
+			steps, st.focus, done], steps == [1, 2, 1, 0, n - 1] and st.screen == "rules" and st.focus == "rules_next"
+			and done == "DONE")
+	await _pad_b(game)
+	st = menus.state()
+	_report("rules: a gamepad's B goes back to the front menu (screen '%s', focus '%s')" % [st.screen, st.focus],
+			st.screen == "front" and st.focus == "play" and game.mode == GAME.Mode.MENU)
+	# The keyboard.
+	for i in 4:
+		await _tap(KEY_DOWN)
+	f_howto = menus.state().focus
+	await _tap(KEY_RIGHT)
+	f_rules = menus.state().focus
+	await _tap(KEY_ENTER)
+	game.step_tick(DT)
+	st = menus.state()
+	var opened: bool = st.screen == "rules" and _rules_shown(menus) == 0
+	steps = []
+	for k in [KEY_RIGHT, KEY_D, KEY_A, KEY_LEFT, KEY_ENTER]:
+		await _tap(k)
+		steps.append(_rules_shown(menus))
+	_report("rules: keyboard: down x4 ('%s'), right ('%s'), Enter opens them (%s); right, D, A, left, Enter go %s" % [
+			f_howto, f_rules, opened, steps], f_howto == "howto" and f_rules == "rules" and opened
+			and steps == [1, 2, 1, 0, 1])
+	for i in n - 2:
+		await _tap(KEY_RIGHT)
+	var last: int = _rules_shown(menus)
+	await _tap(KEY_ENTER)
+	game.step_tick(DT)
+	var after_done: String = menus.state().screen
+	menus.press("rules")
+	game.step_tick(DT)
+	var reopened: int = _rules_shown(menus)
+	_sb_tap(game, KEY_ESCAPE)
+	_report("rules: Enter on the last page (%d) is DONE: back to '%s'; they open again on page %d; Esc goes back to '%s'" % [
+			last + 1, after_done, reopened + 1, menus.state().screen], last == n - 1 and after_done == "front"
+			and reopened == 0 and menus.state().screen == "front")
+	# The mouse.
+	menus.press("rules")
+	game.step_tick(DT)
+	await _click(menus._rules_tabs[4])
+	var on_tab: int = _rules_shown(menus)
+	await _click(menus._buttons["rules_prev"])
+	var on_prev: int = _rules_shown(menus)
+	await _click(menus._buttons["rules_back"])
+	game.step_tick(DT)
+	_report("rules: clicks: tab 5 (page %d), PREV (page %d), BACK ('%s')" % [on_tab + 1, on_prev + 1,
+			menus.state().screen], on_tab == 4 and on_prev == 3 and menus.state().screen == "front")
+	# From How to play.
+	menus.press("howto")
+	(menus._buttons["howto_rules"] as Button).pressed.emit()
+	game.step_tick(DT)
+	st = menus.state()
+	var from_howto: bool = st.screen == "rules" and _rules_shown(menus) == 0
+	menus.press("back")
+	game.step_tick(DT)
+	_report("rules: How to play's RULES button opens them (%s); Back goes to '%s'" % [from_howto, menus.state().screen],
+			from_howto and menus.state().screen == "front")
+	await _free_game(game)
+
+
+## The rules' page on screen: its number (from 0) when that page alone shows and only its tab is lit, else -1.
+func _rules_shown(menus: Menus) -> int:
+	var shown := -1
+	for i in menus._rules_pages.size():
+		var vis: bool = menus._rules_pages[i].visible
+		if vis != menus._rules_tabs[i].has_theme_stylebox_override("normal"):
+			return -1
+		if vis:
+			if shown >= 0:
+				return -1
+			shown = i
+	return shown if shown == menus.rules_page else -1
+
+
+## A key pressed and let go through the real viewport (the menus' focus and buttons see it, as from a keyboard).
+func _tap(k: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = k
+		e.physical_keycode = k
+		e.pressed = down
+		root.push_input(e)
+	await process_frame
+
+
+## A gamepad's B, as Game reads it (the pad's held state, a tick each way): menus' Back.
+func _pad_b(game) -> void:
+	if not game.controls.has("pad0"):
+		game.controls["pad0"] = Controls.new("pad0")
+	game.step_tick(DT)   # (the tick after a menu press is swallowed)
+	for down in [true, false]:
+		var e := InputEventJoypadButton.new()
+		e.button_index = JOY_BUTTON_B
+		e.device = 0
+		e.pressed = down
+		Input.parse_input_event(e)
+		Input.flush_buffered_events()
+		game.step_tick(DT)
+	await process_frame
+
+
+## A left click on the middle of a control, through the real viewport.
+func _click(c: Control) -> void:
+	var at: Vector2 = root.get_final_transform() * c.get_global_rect().get_center()
+	var move := InputEventMouseMotion.new()
+	move.position = at
+	move.global_position = at
+	root.push_input(move)
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = at
+		e.global_position = at
+		e.pressed = down
+		root.push_input(e)
+	await process_frame
 
 
 func controls_sandbox_any(game) -> bool:

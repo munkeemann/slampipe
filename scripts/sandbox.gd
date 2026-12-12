@@ -221,7 +221,7 @@ func frame(dt: float) -> void:
 func panel_text() -> String:
 	var t := tally
 	return "%s  %s (%s)  reach %d m standing\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
-			game.tags.get(me.id, "P1"), me.role.to_upper(), CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
+			game.tags.get(me.id, "P1"), UiText.robot(me.role).name, CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
 			t.throws_in, t.throws,
 			("  (%d%%)" % roundi(100.0 * t.throws_in / t.throws)) if t.throws > 0 else "", t.dunks_in, t.dunks,
 			FOE_NAMES[foes], spot_name(), "" if trail_on else "      Guides: off"]
