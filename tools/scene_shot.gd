@@ -482,6 +482,7 @@ func _init() -> void:
 		mmi.get_parent().add_child(baked)
 		mmi.get_parent().remove_child(mmi)
 		mmi.free()
+	_bake_skins(world)
 	if shot == "sandbox":
 		_add_guides(world, m.athletes[who], guide, m.arm_of(m.athletes[who]))
 	# What glTF can't carry: drop decals, labels and particles from the export.
@@ -553,3 +554,59 @@ func _init() -> void:
 				cam_pos.distance_to(pc.head_point(a)), pc.boom_out(), pc.boom_full(), str(aim)])
 		print("  (the aim info is for judging the framing only: the game shows a plain crosshair)")
 	quit()
+
+
+## The robots' skins (meshes bent by a skeleton) as they're posed now, as plain meshes in world space: glTF would carry
+## the skin in its rest pose, and headless there's no renderer to bake it, so each vertex is skinned here (its bones'
+## poses x their bind poses, weighted).
+func _bake_skins(world: Node3D) -> void:
+	for n in world.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.skin == null or not mi.is_visible_in_tree():
+			continue
+		var skel := mi.get_node_or_null(mi.skeleton) as Skeleton3D
+		if skel == null:
+			continue
+		skel.force_update_all_bone_transforms()
+		var mats: Array[Transform3D] = []
+		for b in mi.skin.get_bind_count():
+			var bone := mi.skin.get_bind_bone(b)
+			if bone < 0:
+				bone = skel.find_bone(mi.skin.get_bind_name(b))
+			mats.append(skel.global_transform * skel.get_bone_global_pose(bone) * mi.skin.get_bind_pose(b))
+		var out := ArrayMesh.new()
+		for si in mi.mesh.get_surface_count():
+			var arrs := mi.mesh.surface_get_arrays(si)
+			var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+			var norms: PackedVector3Array = arrs[Mesh.ARRAY_NORMAL]
+			var bones: PackedInt32Array = arrs[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrs[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / maxi(1, verts.size())
+			var pv := PackedVector3Array()
+			var pn := PackedVector3Array()
+			pv.resize(verts.size())
+			pn.resize(verts.size())
+			for i in verts.size():
+				var at := Vector3.ZERO
+				var nn := Vector3.ZERO
+				for w in per:
+					var k := i * per + w
+					var t := mats[bones[k]]
+					at += (t * verts[i]) * weights[k]
+					nn += (t.basis * norms[i]) * weights[k]
+				pv[i] = at
+				pn[i] = nn.normalized()
+			var keep := []
+			keep.resize(Mesh.ARRAY_MAX)
+			keep[Mesh.ARRAY_VERTEX] = pv
+			keep[Mesh.ARRAY_NORMAL] = pn
+			keep[Mesh.ARRAY_TEX_UV] = arrs[Mesh.ARRAY_TEX_UV]
+			keep[Mesh.ARRAY_INDEX] = arrs[Mesh.ARRAY_INDEX]
+			out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, keep)
+			out.surface_set_material(si, mi.material_override if mi.material_override else mi.mesh.surface_get_material(si))
+		var baked := MeshInstance3D.new()
+		baked.name = String(mi.name) + "_posed"
+		baked.mesh = out
+		world.add_child(baked)
+		mi.visible = false
+

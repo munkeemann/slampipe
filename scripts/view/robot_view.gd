@@ -1,6 +1,9 @@
 class_name RobotView
 extends Node3D
-## One robot player, drawn from an Athlete's state every frame. Three builds, made only from primitive meshes:
+## One robot player, drawn from an Athlete's state every frame. Each role is its Meshy model: a skinned mesh bent by
+## its skeleton while it plays (SKIN_DRIVE, walking and running from Meshy's clips: RobotGait; the Relay bounds), and
+## the same model cut at the joints into parts that fly off when it blows apart (_build_model). With no model files the
+## role is built from primitive meshes instead:
 ##   crusher: wide and heavy, block torso, huge shoulder blocks, piston arms, stubby legs. SLAM: a shockwave ring.
 ##   dasher:  athletic and sleek, round head with a visor band, two rocket nozzles on the back. BOOST: nozzle flames.
 ##   hopper:  small and round, long spring legs, antenna, a little jetpack. JET: a thrust burst.
@@ -54,10 +57,18 @@ const MODEL_DIR := "res://assets/robots/"   # <role>.glb + textures, from tools/
 ## How far each robot's arms roll out at rest: the models' arms hang straight down from the shoulder, which would put
 ## them into the hips and thighs.
 const REST_ROLL := {"crusher": 0.34, "dasher": 0.14, "hopper": 0.36}
+## The skin (MODEL_DIR + <role>_skin.glb, from tools/build_rigs.py): Meshy's rig of the same mesh, bent by its skeleton.
+## While it's up the cut parts are hidden; they still follow the pivots and fly off when the robot blows apart. Its
+## bones follow the pivots (the chest at Spine02, the arms from hanging straight down, the legs from rest) and its gait
+## comes from Meshy's walk and run (RobotGait). The Relay bounds instead, both feet together (_hop_pose).
+const SKIN_DRIVE := {"Spine02": 0, "LeftArm": 1, "RightArm": 2, "LeftForeArm": 3, "RightForeArm": 4, "LeftUpLeg": 5,
+		"RightUpLeg": 6, "LeftLeg": 7, "RightLeg": 8, "LeftFoot": 9, "RightFoot": 10}
+const GAIT_STRETCH := 1.25      # the clips' strides are a person's: the robots go a bit further each one
+const HOP_RATE := 2.6           # the Relay's bounds a second at speed (they get longer, not quicker)
 
 # Pose channels (radians, except BOB in metres at size 1).
 enum { ARM_L_P, ARM_L_Y, ARM_L_R, ARM_R_P, ARM_R_Y, ARM_R_R, ELB_L, ELB_R, LEG_L, LEG_R, KNEE_L, KNEE_R,
-		LEAN, TWIST, ROLL, BOB, CROUCH, N_POSE }
+		LEAN, TWIST, ROLL, BOB, CROUCH, FOOT_L, FOOT_R, N_POSE }
 
 
 ## A part of the robot that flies off when it blows apart. Its node is a leaf-ish MeshInstance3D (it may carry small
@@ -111,7 +122,19 @@ var _tip_r: Node3D
 var _arm_len := PackedFloat32Array([0.6, 0.0])   # shoulder to elbow and elbow to hand (0: no elbow), size 1
 var _rest_roll := 0.0           # REST_ROLL: the arms' roll out at rest (a model's)
 var _hand_r := 0.0              # a model's hand: its radius (size 1); _tip_l / _tip_r are its middle
+var _fore_r := 0.0              # a model's forearm: how thick it is, as a radius (size 1)
 var _model := false             # built from the role's model (MODEL_DIR), not from shapes
+var _skin: Node3D               # the skinned model (null: the cut parts are the robot)
+var _skel: Skeleton3D
+var _gait := {}                 # RobotGait.role_data(role)
+var _bone_order := PackedInt32Array()     # parents before children
+var _bone_parent := PackedInt32Array()
+var _bone_drive := PackedInt32Array()     # SKIN_DRIVE's pivot turn, or -1: rides on its parent
+var _bone_pre: Array[Quaternion] = []     # driven: the hang (arms) times its rest turn, skeleton space
+var _bone_local: Array[Quaternion] = []   # its rest turn in its parent
+var _bone_g: Array[Quaternion] = []
+var _kq := Quaternion.IDENTITY  # the skeleton's turn in the body
+var _gait_tmp := PackedFloat32Array()
 var _grip := PackedFloat32Array([0.0, 0.0])      # how much the left / right arm holds the ball, easing 0..1
 var _pieces: Array[Piece] = []
 var _core: Piece
@@ -229,6 +252,7 @@ func sync(a: Athlete, alpha: float, dt: float) -> void:
 	_grip_arms(a, p, dt)
 	if _exploded:
 		_update_pieces(a, p, dt)
+	_pose_skin()
 	_update_fx(a, p, dt)
 	_prev_state = a.state
 	_prev_timer = a.timer
@@ -561,6 +585,14 @@ func _build_model() -> bool:
 	var piv := {"body": Vector3.ZERO}
 	for k in ["chest", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r"]:
 		piv[k] = marks["pivot_" + k]
+	# With a skin the pivots go on its joints, so the hands the grip poses are the skin's (the cut parts keep their
+	# places: each hangs off its pivot by what's left).
+	var joints := _load_skin(mat)
+	for k in joints:
+		if String(k).begins_with("tip"):
+			marks[k] = joints[k]
+		else:
+			piv[k] = joints[k]
 	_chest = _pivot(_body, piv.chest)
 	_arm_l = _pivot(_chest, piv.arm_l - piv.chest)
 	_arm_r = _pivot(_chest, piv.arm_r - piv.chest)
@@ -590,6 +622,9 @@ func _build_model() -> bool:
 		pc.rest = mi.transform
 		pc.half = mesh.get_aabb().size * 0.5
 		pc.core = k == "chest"
+		mi.visible = _skin == null
+		if k == "fore_l":
+			_fore_r = minf(pc.half.x, pc.half.z) * 0.8
 		_pieces.append(pc)
 		if pc.core:
 			_core = pc
@@ -600,6 +635,130 @@ func _build_model() -> bool:
 		i += 1
 	_rest_roll = float(REST_ROLL.get(role, 0.0))
 	return true
+
+
+## Loads the role's skin (SKIN_DRIVE) under the body in the material mat and readies its bones; returns where its
+## joints put the pivots (body space, size 1; the arms hanging straight down): chest, arm_*, fore_*, tip_*, leg_*,
+## shin_*. {} with no skin or no gait for it.
+func _load_skin(mat: Material) -> Dictionary:
+	var path := MODEL_DIR + role + "_skin.glb"
+	_gait = RobotGait.role_data(role)
+	if _gait.is_empty() or not ResourceLoader.exists(path):
+		return {}
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return {}
+	var root := scene.instantiate() as Node3D
+	var skel: Skeleton3D = null
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if n is Skeleton3D and skel == null:
+			skel = n
+		elif n is MeshInstance3D:
+			(n as MeshInstance3D).material_override = mat
+		elif n is AnimationPlayer:
+			n.queue_free()
+	var need := ["Hips", "Spine02", "LeftArm", "LeftForeArm", "LeftHand", "RightArm", "RightForeArm", "RightHand",
+			"LeftUpLeg", "LeftLeg", "LeftFoot", "RightUpLeg", "RightLeg", "RightFoot"]
+	for b in need:
+		if skel == null or skel.find_bone(b) < 0:
+			push_warning("robot skin %s has no bone %s" % [path, b])
+			root.free()
+			return {}
+	var k := Transform3D.IDENTITY   # skeleton space to body space
+	var up: Node = skel
+	while up is Node3D:
+		k = (up as Node3D).transform * k
+		if up == root:
+			break
+		up = up.get_parent()
+	_kq = k.basis.get_rotation_quaternion()
+	var nb := skel.get_bone_count()
+	_bone_parent.resize(nb)
+	_bone_drive.resize(nb)
+	_bone_pre.resize(nb)
+	_bone_local.resize(nb)
+	_bone_g.resize(nb)
+	var rest: Array[Transform3D] = []
+	rest.resize(nb)
+	var queue: Array[int] = []
+	for b in nb:
+		_bone_parent[b] = skel.get_bone_parent(b)
+		if _bone_parent[b] < 0:
+			queue.append(b)
+	_bone_order.clear()
+	while not queue.is_empty():
+		var b: int = queue.pop_front()
+		_bone_order.append(b)
+		var lr := skel.get_bone_rest(b)
+		rest[b] = lr if _bone_parent[b] < 0 else rest[_bone_parent[b]] * lr
+		_bone_local[b] = lr.basis.get_rotation_quaternion()
+		for c in skel.get_bone_children(b):
+			queue.append(c)
+	var at := func(bone: String) -> Vector3: return k * rest[skel.find_bone(bone)].origin
+	var down := (_kq.inverse() * Vector3.DOWN).normalized()
+	var joints := {"chest": at.call("Spine02")}
+	for b in nb:
+		var name := skel.get_bone_name(b)
+		_bone_drive[b] = int(SKIN_DRIVE.get(name, -1))
+		_bone_pre[b] = rest[b].basis.get_rotation_quaternion()
+	for side in [["Left", "_l", "hand_l"], ["Right", "_r", "hand_r"]]:
+		var arm := skel.find_bone(side[0] + "Arm")
+		var fore := skel.find_bone(side[0] + "ForeArm")
+		var hand := skel.find_bone(side[0] + "Hand")
+		# The arms hang straight down at rest, as the cut model's do (REST_ROLL rolls them out).
+		var hang_arm := Quaternion((rest[fore].origin - rest[arm].origin).normalized(), down)
+		var hang_fore := Quaternion((rest[hand].origin - rest[fore].origin).normalized(), down)
+		_bone_pre[arm] = hang_arm * _bone_pre[arm]
+		_bone_pre[fore] = hang_fore * _bone_pre[fore]
+		var shoulder: Vector3 = at.call(side[0] + "Arm")
+		var elbow0: Vector3 = at.call(side[0] + "ForeArm")
+		var elbow := shoulder + Vector3.DOWN * shoulder.distance_to(elbow0)
+		var mid: Array = _gait.rest.get(side[2], [])
+		var hand_mid: Vector3 = Vector3(mid[0], mid[1], mid[2]) if mid.size() == 3 else at.call(side[0] + "Hand")
+		joints["arm" + side[1]] = shoulder
+		joints["fore" + side[1]] = elbow
+		joints["tip" + side[1]] = elbow + (_kq * hang_fore * _kq.inverse()) * (hand_mid - elbow0)
+		joints["leg" + side[1]] = at.call(side[0] + "UpLeg")
+		joints["shin" + side[1]] = at.call(side[0] + "Leg")
+	for b in nb:
+		skel.set_bone_pose_position(b, skel.get_bone_rest(b).origin)
+		skel.set_bone_pose_scale(b, Vector3.ONE)
+	_body.add_child(root)
+	_skin = root
+	_skel = skel
+	_gait_tmp.resize(N_POSE)
+	return joints
+
+
+## Bends the skin's bones to the pivots (after the pose and the grip): see SKIN_DRIVE.
+func _pose_skin() -> void:
+	if _skel == null or not _skin.visible:
+		return
+	var qc := _chest.quaternion
+	var qal := qc * _arm_l.quaternion
+	var qar := qc * _arm_r.quaternion
+	var qkl := _leg_l.quaternion * _knee_l.quaternion
+	var qkr := _leg_r.quaternion * _knee_r.quaternion
+	var drive := [qc, qal, qar, qal * _elb_l.quaternion, qar * _elb_r.quaternion, _leg_l.quaternion,
+			_leg_r.quaternion, qkl, qkr, qkl * Quaternion(Vector3.RIGHT, _pose[FOOT_L]),
+			qkr * Quaternion(Vector3.RIGHT, _pose[FOOT_R])]
+	var kqi := _kq.inverse()
+	for b in _bone_order:
+		var parent := _bone_parent[b]
+		var d := _bone_drive[b]
+		var g: Quaternion
+		if d >= 0:
+			g = kqi * (drive[d] as Quaternion) * _kq * _bone_pre[b]
+		elif parent >= 0:
+			g = _bone_g[parent] * _bone_local[b]
+		else:
+			g = _bone_local[b]
+		_bone_g[b] = g
+		_skel.set_bone_pose_rotation(b, (g if parent < 0 else _bone_g[parent].inverse() * g).normalized())
 
 
 func _build_dasher() -> void:
@@ -838,10 +997,18 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 	var moved := Vector2(p.x - _last_p.x, p.z - _last_p.z).length()
 	if moved > 3.0:
 		moved = 0.0   # teleported (kickoff)
-	var stride := 1.1 * _size
+	var gait := not _gait.is_empty()
+	var hop := gait and role == "hopper"   # the Relay bounds along, both feet together
+	var cycle := 2.2 * _size      # metres a cycle (two strides; one bound)
+	var wr := 0.0                 # the run's share of the gait (the walk has the rest)
+	if hop:
+		cycle = maxf(0.9 * _size, spd / HOP_RATE)
+	elif gait:
+		wr = smoothstep(2.5, 5.0, spd)
+		cycle = lerpf(_gait.walk.cycle, _gait.run.cycle, wr) * _size * GAIT_STRETCH
 	if a.grounded:
-		_phase = fmod(_phase + moved / stride * PI, TAU)
-	var run := clampf(spd / Athlete.RUN_SPEED, 0.0, 1.0) if a.grounded else 0.0
+		_phase = fmod(_phase + moved / cycle * TAU, TAU)
+	var run := clampf(spd / (2.0 if gait else Athlete.RUN_SPEED), 0.0, 1.0) if a.grounded else 0.0
 	_amp = move_toward(_amp, run, dt * 6.0)
 	var sprint := clampf((spd - Athlete.RUN_SPEED) / (Athlete.SPRINT_SPEED - Athlete.RUN_SPEED), 0.0, 1.0)
 	if not a.grounded:
@@ -862,24 +1029,12 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 			bob_amp = 0.14
 	# (writes straight into _want: no per-frame copies)
 	_want.fill(0.0)
-	# Running gait.
-	_want[LEG_L] = -s * leg_amp * _amp
-	_want[LEG_R] = s * leg_amp * _amp
-	_want[KNEE_L] = _amp * (0.2 + 0.9 * maxf(0.0, c))
-	_want[KNEE_R] = _amp * (0.2 + 0.9 * maxf(0.0, -c))
-	_want[ARM_L_P] = s * arm_amp * _amp
-	_want[ARM_R_P] = -s * arm_amp * _amp
-	_want[ELB_L] = -(0.3 + 0.9 * _amp)
-	_want[ELB_R] = -(0.3 + 0.9 * _amp)
-	_want[BOB] = (absf(c) - 0.6) * bob_amp * _amp
-	_want[LEAN] = 0.08 * _amp + 0.2 * sprint
-	match role:
-		"crusher":
-			_want[ROLL] = s * 0.07 * _amp
-		"hopper":
-			_want[ROLL] = s * 0.1 * _amp
-			_want[ARM_L_R] = 0.3 + 0.3 * _amp
-			_want[ARM_R_R] = -(0.3 + 0.3 * _amp)
+	if hop:
+		_hop_pose(a, cycle / _size)
+	elif gait:
+		_gait_pose(wr, sprint)
+	else:
+		_sine_gait(s, c, leg_amp, arm_amp, bob_amp, sprint)
 	if not a.grounded:
 		_want[LEG_L] = -0.45
 		_want[LEG_R] = 0.3
@@ -891,6 +1046,8 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 		_want[ARM_R_R] = -0.5
 		_want[BOB] = 0.0
 		_want[LEAN] = 0.05
+		_want[FOOT_L] = 0.35
+		_want[FOOT_R] = 0.25
 		if a.dunk_lock >= 0.0:
 			# A locked-in dunk: knees tucked up, leaning in, the free arm out for balance (the ball arm windmills).
 			_want[LEG_L] = -1.1
@@ -1080,6 +1237,81 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 	_spin = a.spin_angle()
 
 
+## The old gait, made up of sines: for robots with no skin.
+func _sine_gait(s: float, c: float, leg_amp: float, arm_amp: float, bob_amp: float, sprint: float) -> void:
+	_want[LEG_L] = -s * leg_amp * _amp
+	_want[LEG_R] = s * leg_amp * _amp
+	_want[KNEE_L] = _amp * (0.2 + 0.9 * maxf(0.0, c))
+	_want[KNEE_R] = _amp * (0.2 + 0.9 * maxf(0.0, -c))
+	_want[ARM_L_P] = s * arm_amp * _amp
+	_want[ARM_R_P] = -s * arm_amp * _amp
+	_want[ELB_L] = -(0.3 + 0.9 * _amp)
+	_want[ELB_R] = -(0.3 + 0.9 * _amp)
+	_want[BOB] = (absf(c) - 0.6) * bob_amp * _amp
+	_want[LEAN] = 0.08 * _amp + 0.2 * sprint
+	match role:
+		"crusher":
+			_want[ROLL] = s * 0.07 * _amp
+		"hopper":
+			_want[ROLL] = s * 0.1 * _amp
+			_want[ARM_L_R] = 0.3 + 0.3 * _amp
+			_want[ARM_R_R] = -(0.3 + 0.3 * _amp)
+
+
+## Meshy's walk blended into its run (wr: the run's share) at the stride's phase, eased in from standing (_amp).
+func _gait_pose(wr: float, sprint: float) -> void:
+	_gait_tmp.fill(0.0)
+	RobotGait.blend_into(_gait_tmp, _gait.walk, _phase / TAU, 1.0 - wr)
+	RobotGait.blend_into(_gait_tmp, _gait.run, _phase / TAU, wr)
+	for i in N_POSE:
+		_want[i] = _gait_tmp[i] * _amp
+	_want[ELB_L] = lerpf(-0.3, _want[ELB_L], _amp)
+	_want[ELB_R] = lerpf(-0.3, _want[ELB_R], _amp)
+	_want[LEAN] = 0.15 * sprint
+
+
+## The Relay's bound, both feet together: planted (the first STANCE of the cycle) the legs sweep back under it and the
+## knees give, then it pushes off toes first, tucks its feet up and swings them forward to land. cycle: metres a bound
+## at size 1 (longer bounds go higher). The arms stay tucked up in front, kangaroo style.
+func _hop_pose(a: Athlete, cycle: float) -> void:
+	const STANCE := 0.35
+	var p := _phase / TAU
+	var lift := (0.05 + 0.05 * cycle) * (0.5 if a.has_ball else 1.0)
+	var leg: float
+	var knee: float
+	var foot: float
+	var bob: float
+	if p < STANCE:
+		var t := p / STANCE
+		leg = lerpf(-0.55, 0.6, t)
+		knee = 0.35 + 0.5 * sin(PI * t)
+		foot = lerpf(-0.15, 0.55, t)
+		bob = -0.03 - 0.07 * sin(PI * t)
+	else:
+		var u := (p - STANCE) / (1.0 - STANCE)
+		leg = lerpf(0.6, -0.55, smoothstep(0.0, 1.0, u))
+		knee = 0.35 + 0.7 * sin(PI * u)
+		foot = lerpf(0.55, -0.15, u)
+		bob = lift * sin(PI * u)
+	_want[LEG_L] = leg * _amp
+	_want[LEG_R] = leg * _amp
+	_want[KNEE_L] = knee * _amp
+	_want[KNEE_R] = knee * _amp
+	_want[FOOT_L] = foot * _amp
+	_want[FOOT_R] = foot * _amp
+	_want[BOB] = bob * _amp
+	_want[LEAN] = 0.2 * _amp
+	_want[CROUCH] = (0.06 + 0.06 * sin(TAU * p)) * _amp
+	# Upper arms close to the body, forearms level in front of the belly, bobbing a little with the bound.
+	var arm := (-0.12 - 0.08 * sin(TAU * p)) * _amp
+	_want[ARM_L_P] = arm
+	_want[ARM_R_P] = arm
+	_want[ARM_L_R] = -0.25 * _amp
+	_want[ARM_R_R] = 0.25 * _amp
+	_want[ELB_L] = -(0.3 + 1.05 * _amp)
+	_want[ELB_R] = -(0.3 + 1.05 * _amp)
+
+
 func _apply_pose() -> void:
 	_body.position = Vector3(0, _pose[BOB] * _size, 0)
 	_body.rotation = Vector3(_pose[LEAN], _spin, _pose[ROLL])
@@ -1150,8 +1382,8 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 
 
 ## A model's hand is solid: its middle sits a hand's radius off the ball, so the palm is on the surface. Where the arm
-## can't reach that far round, the hand comes up onto the top of the ball (palmed, a little past the middle: the arm
-## then lies over the ball, not through it) until it can.
+## can't reach that far round, or its forearm (thick on the big robots) would go through the ball on the way, the hand
+## comes round toward the shoulder's side of the ball (the forearm then comes straight in at it) until it can.
 func _model_spot(arm: Node3D, ball: Vector3, spot: Vector3, up: Vector3) -> Vector3:
 	var off := spot - ball
 	if off.length_squared() < 0.000001:
@@ -1160,15 +1392,35 @@ func _model_spot(arm: Node3D, ball: Vector3, spot: Vector3, up: Vector3) -> Vect
 	var shoulder := arm.global_position
 	var reach := (_arm_len[0] + _arm_len[1]) * _size * 0.96
 	var from := off.normalized()
-	var away := ball - shoulder
-	away -= up * away.dot(up)
-	var to := (up + away.normalized() * 0.3).normalized() if away.length_squared() > 0.0001 else up
+	var home := shoulder - ball
+	home = home.normalized() if home.length_squared() > 0.0001 else up
+	var clear := Ball.RADIUS + _fore_r * _size
 	for k in 11:
-		var dir := from.slerp(to, k / 10.0).normalized()
+		var dir := from.slerp(home, k / 10.0).normalized()
 		var at := ball + dir * d
-		if at.distance_to(shoulder) <= reach:
+		if at.distance_to(shoulder) > reach:
+			continue
+		var el := _elbow_for(arm, at)
+		if Geometry3D.get_closest_point_to_segment(ball, el, at).distance_to(ball) >= clear or k == 10:
 			return at
-	return ball + to * d
+	return ball + home * d
+
+
+## Where the elbow ends up when _reach puts the arm's hand on spot (world).
+func _elbow_for(arm: Node3D, spot: Vector3) -> Vector3:
+	var chest := arm.get_parent() as Node3D
+	var d := chest.global_transform.affine_inverse() * spot - arm.position
+	var dist := d.length()
+	if dist < 0.01 or _arm_len[1] <= 0.0:
+		return arm.global_position
+	var l1 := _arm_len[0]
+	var l2 := _arm_len[1]
+	var reach := clampf(dist, absf(l1 - l2) + 0.02, l1 + l2 - 0.002)
+	var inner := acos(clampf((l1 * l1 + l2 * l2 - reach * reach) / (2.0 * l1 * l2), -1.0, 1.0))
+	var bend := -(PI - inner)
+	var e := (Vector3(0, -l1, 0) + Vector3(0, -cos(bend), -sin(bend)) * l2).normalized()
+	var q := Quaternion(e, d / dist)
+	return chest.global_transform * (arm.position + q * Vector3(0, -l1, 0))
 
 
 func _hand_off() -> float:
@@ -1237,6 +1489,7 @@ func _explode(a: Athlete, p: Vector3) -> void:
 	_exploded = true
 	_reassembling = false
 	_down_t = 0.0
+	_show_skin(false)
 	_boot_t = -1.0
 	_slam_t = -1.0
 	_pose.fill(0.0)
@@ -1273,6 +1526,16 @@ func _snap_home() -> void:
 	_exploded = false
 	_reassembling = false
 	_boot_t = 0.0
+	_show_skin(true)
+
+
+## The skin up and the cut parts hidden, or the parts out (blowing apart, coming back) and the skin hidden.
+func _show_skin(on: bool) -> void:
+	if _skin == null:
+		return
+	_skin.visible = on
+	for pc in _pieces:
+		pc.node.visible = not on
 
 
 func _update_pieces(a: Athlete, p: Vector3, dt: float) -> void:
