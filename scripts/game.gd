@@ -1057,7 +1057,7 @@ func _who(id: int) -> String:
 	if id < 0:
 		return ""
 	var a := m.athletes[id]
-	return tags.get(id, a.role.to_upper())
+	return tags.get(id, UiText.robot(a.role).name)
 
 
 func _on_event(e: Dictionary) -> void:

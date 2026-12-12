@@ -1188,7 +1188,9 @@ func _check_menus() -> void:
 			Sandbox.FOE_NAMES[sb.foes] if sb != null else "-", sb.spot_name() if sb != null else "-", hs.role],
 			ok_start and role == "crusher" and sb.foes == Sandbox.Foes.DUMMIES and sb.spot_name() == "wide 14 m"
 			and sb.me.has_ball and sb.me.team == 0 and hs.role == "crusher" and hs.panel_visible and "SENTINEL" in hs.panel
-			and hud.match_state().visible)
+			and hud.match_state().visible, "started %s ball %s team %d panel %s '%s' hud %s" % [ok_start,
+			sb.me.has_ball if sb != null else false, sb.me.team if sb != null else -1, hs.panel_visible,
+			str(hs.panel).left(60).replace("\n", " / "), hud.match_state().visible])
 	# The controls card shows at this first kickoff, goes by itself, and F1 brings it back and closes it.
 	var card0: bool = hud.card_visible()
 	hud._process(Hud.CARD_SECS + 1.0)
