@@ -38,6 +38,7 @@ const AOE_SHARE := 0.65        # ...each at least this share of his speed, which
 const TACKLE_REACH := 0.5     # on top of both bodies' radii
 const GRAB_REACH := 0.95       # from the body's axis
 const DUNK_REACH := 3.2        # horizontal distance to the hole a dunk can start from
+const DUNK_LOCK_SLACK := 0.6    # a person's dunk locks in early when the flight passes this close to DUNK_REACH
 const SLAM_R := 4.0            # crusher's ground pound reach: bumps everyone in it
 const SLAM_HARD_R := 1.6       # and blows apart those this close
 const SLAM_IMPACT := 9.0
@@ -337,6 +338,14 @@ func _actions(dt: float) -> void:
 		var it := a.intent
 		var shoot_press := it.shoot and not a.shoot_was
 		a.shoot_was = it.shoot
+		if a.dunk_lock >= 0.0:
+			# A dunk locked in mid-air: it goes as soon as the dunk can start, or is off once it can't come.
+			if a.grounded or not a.has_ball or a.state != Athlete.State.RUN or not ball_live:
+				a.dunk_lock = -1.0
+			else:
+				a.dunk_lock += dt
+				if can_dunk(a):
+					start_dunk(a)
 		if a.state != Athlete.State.RUN:
 			if a.charge >= 0.0 and not a.has_ball:
 				a.charge = -1.0
@@ -360,9 +369,16 @@ func _actions(dt: float) -> void:
 		elif aiming(a):
 			# A person's throw: press to start winding up, hold for power (up to full, then back down), let go to
 			# throw. Held to the bottom it's a fake: called off, ball kept, and it takes a fresh press to wind up again.
-			# Pressed in the air near the hole it's a dunk.
-			if shoot_press and not a.grounded and can_dunk(a):
+			# Pressed in the air near the hole it's a dunk; pressed in the air on its way there (the flight as it goes
+			# carries it near enough), the dunk locks in and goes by itself when it gets there.
+			if a.dunk_lock >= 0.0:
+				pass
+			elif shoot_press and not a.grounded and can_dunk(a):
 				start_dunk(a)
+			elif shoot_press and not a.grounded and a.charge < 0.0 and dunk_path(a):
+				a.dunk_lock = 0.0
+				_count("dunk_locks")
+				_event({"type": "dunk_lock", "who": a.id})
 			elif shoot_press and a.charge < 0.0:
 				a.charge = 0.0
 			elif a.charge >= 0.0:
@@ -1010,7 +1026,27 @@ func can_dunk(a: Athlete) -> bool:
 	return hd < DUNK_REACH and a.pos.y > Arena.HOLE_Y - 0.4
 
 
+## Whether a's flight from here, as it goes now with no more input, passes where a dunk can start (DUNK_REACH, give
+## or take DUNK_LOCK_SLACK) before it lands: a person's throw press then locks the dunk in.
+func dunk_path(a: Athlete) -> bool:
+	if a.grounded or not a.has_ball:
+		return false
+	var c := Arena.hole_center(attack_side(a.team))
+	var p := a.pos
+	var v := a.vel
+	var step := 1.0 / 60.0
+	for i in 150:
+		v.y -= Athlete.GRAVITY * step
+		p += v * step
+		if Vector2(p.x - c.x, p.z - c.z).length() < DUNK_REACH + DUNK_LOCK_SLACK and p.y > Arena.HOLE_Y - 0.4 - DUNK_LOCK_SLACK:
+			return true
+		if v.y < 0.0 and p.y < Arena.ground_y(p.x, p.z):
+			return false
+	return false
+
+
 func start_dunk(a: Athlete) -> void:
+	a.dunk_lock = -1.0
 	a.state = Athlete.State.DUNK
 	a.dunk_t = 0.0
 	a.dunk_from = a.pos

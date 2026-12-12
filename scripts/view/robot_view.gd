@@ -780,6 +780,15 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 		_want[ARM_R_R] = -0.5
 		_want[BOB] = 0.0
 		_want[LEAN] = 0.05
+		if a.dunk_lock >= 0.0:
+			# A locked-in dunk: knees tucked up, leaning in, the free arm out for balance (the ball arm windmills).
+			_want[LEG_L] = -1.1
+			_want[LEG_R] = -0.5
+			_want[KNEE_L] = 1.5
+			_want[KNEE_R] = 1.0
+			_want[LEAN] = 0.25
+			_want[ARM_L_R] = 0.9
+			_want[ARM_R_R] = -0.9
 	# Abilities (before the ball so carrying still wins the arms).
 	if a.ability_t > 0.0:
 		match a.ability:
@@ -988,7 +997,7 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		_grip.fill(0.0)
 		return
 	var want := [0.0, 0.0]
-	var how := a.carry_now()
+	var how := "windmill" if a.dunk_lock >= 0.0 else a.carry_now()
 	if a.has_ball and a.charge < 0.0 and a.state != Athlete.State.DUNK:
 		want[1 if _hold_side(a) > 0.0 else 0] = 1.0
 		if how == "cover":
@@ -1021,6 +1030,9 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 				spot = ball + (-up * 0.45 + fwd * 0.6 + out * 0.2) * r_ball
 			"cover":
 				spot = ball + ((-up * 0.4 + fwd * 0.65) if i == holder else (up * 0.45 + fwd * 0.6)) * r_ball
+			"windmill":
+				# A straight arm: the hand on the ball's near side, toward the shoulder.
+				spot = ball + (arm.global_position - ball).normalized() * (0.7 * r_ball)
 		_reach(arm, elbow, spot, _grip[i])
 
 
