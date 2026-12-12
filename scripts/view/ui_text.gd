@@ -64,6 +64,10 @@ const CONTROLS_PLAYS := ["Plays", "1-4", "D-pad", "1 Up: Lob     2 Left: Screen\
 
 ## A set play called on offence (Match.CALLS): the word on the caller's team's screens.
 const CALL_WORDS := {"lob": "LOB", "screen": "SCREEN", "spread": "SPREAD", "long": "GO LONG"}
+## ... and lined up for a kickoff, the formation it picks (Match.KICK_FORMS): receiving Up wedge, Left / Right the
+## return wall that side, Down everyone deep; kicking Up onside, anything else cover.
+const KICK_WORDS := {"wedge": "WEDGE", "left": "WALL LEFT", "right": "WALL RIGHT", "deep": "ALL DEEP",
+		"onside": "ONSIDE", "cover": "COVER"}
 
 ## At most two, one line each (under the controls card).
 const TIPS := [

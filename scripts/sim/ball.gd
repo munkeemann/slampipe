@@ -22,6 +22,15 @@ var rimmed := false             # touched a rim since it was thrown
 var at_hole := false            # a person's throw aimed at the hole (an opponent taking it is a block)
 var tipoff := false             # the opening drop: hanging over centre court or falling, nobody has touched it and it
 								# hasn't hit the floor yet (the view marks the spot under it)
+# The kickoff after a score (Match: "the kickoff"), kept on the ball so the views draw it, the bots play it, and it goes
+# online and onto the replay's tape with the ball.
+var kick := ""                  # "set": lined up, the kicker holding it; "air": kicked, nobody has had it yet; "" else
+var kick_team := -1             # the last kickoff's kicking team (-1: none since the tip-off)
+var kick_t := 0.0               # s since the line-up ("set") or the kick ("air")
+var kick_far := false           # "air": it has gone Match.kick_onside past the line: the kicking team may take it
+var kick_ret := -1              # the receivers' returner (athlete id) while the return runs; -1 none
+var kick_call0 := ""            # orange's formation called while lined up (Match.KICK_FORMS); "" none called
+var kick_call1 := ""            # teal's
 
 
 ## Moves the loose ball one tick. Returns the side (+1 / -1) of a ring it dropped through, else 0.
@@ -55,11 +64,12 @@ func _home(h: float) -> void:
 	# Steer for where the receiver will be when the ball gets there, not where they are now.
 	var c := pass_target.center()
 	var left := Vector2(c.x - pos.x, c.z - pos.z).length() / sp
-	var tgt := c + Vector3(pass_target.vel.x, 0, pass_target.vel.z) * left
+	var tgt := c + pass_target.run_ahead(left)   # (speeding up the ramp, maybe: Athlete.run_ahead)
 	var to := Vector3(tgt.x - pos.x, 0, tgt.z - pos.z)
 	if to.length() < 0.5:
 		return
-	var nv := hv.lerp(to.normalized() * sp, clampf(2.5 * h, 0.0, 1.0))
+	# (x the pace: receivers change course that much quicker, Athlete.pace)
+	var nv := hv.lerp(to.normalized() * sp, clampf(2.5 * Athlete.pace * h, 0.0, 1.0))
 	vel.x = nv.x
 	vel.z = nv.z
 

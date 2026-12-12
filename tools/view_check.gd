@@ -1763,30 +1763,46 @@ func _check_developer() -> void:
 	_report("developer: Settings' DEVELOPER (beside DEFAULTS: %s -> %s) opens the page on its first row (%s, %s)" % [
 			f_reset, f_dev, opened.screen, opened.focus], f_reset == "settings_reset" and f_dev == "settings_dev"
 			and opened.screen == "developer" and opened.focus == "set_" + Menus.DEV_ROWS[0][1])
+	# Each tab: the d-pad walks its rows and on to the buttons, back up to its top; RB goes on to the next tab (its
+	# first row in focus) and round to the first.
 	var walk := []
 	var abouts := {}
-	for i in Menus.DEV_ROWS.size():
-		await _pad(JOY_BUTTON_DPAD_DOWN)
-		walk.append(menus.state().focus)
-		abouts[menus.state().focus] = menus._dev_about.text
-	var want := []
-	for i in range(1, Menus.DEV_ROWS.size()):
-		want.append("set_" + Menus.DEV_ROWS[i][1])
-	want.append("dev_reset")
-	for i in Menus.DEV_ROWS.size():
-		await _pad(JOY_BUTTON_DPAD_UP)
-	var top: String = menus.state().focus
+	var walk_ok := true
+	var tabs_seen := []
+	for t in menus._dev_rows.size():
+		var rows: Array = menus._dev_rows[t]
+		tabs_seen.append("%d:%s" % [menus.state().dev_tab, menus.state().focus])
+		walk_ok = walk_ok and menus.state().dev_tab == t and menus.state().focus == rows[0].get_meta("id")
+		var want := []
+		var got := []
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_DOWN)
+			got.append(menus.state().focus)
+			abouts[menus.state().focus] = menus._dev_about.text
+			want.append(rows[i + 1].get_meta("id") if i + 1 < rows.size() else "dev_reset")
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_UP)
+		walk_ok = walk_ok and got == want and menus.state().focus == rows[0].get_meta("id")
+		walk.append(", ".join(got))
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+	var home: String = menus.state().focus
 	var about_ok := String(abouts.get("set_hoop_wedge", "")).contains(Settings.SPEC.hoop_wedge.help) \
 			and String(abouts.get("set_hoop_wedge", "")).contains("±20° to start")
-	_report("developer: the d-pad walks the rows in order and on to the buttons (%s), back up to the top (%s); the line under them follows (%s)" % [
-			", ".join(walk), top, abouts.get("set_hoop_wedge", "")], walk == want and top == "set_dir_pass" and about_ok)
+	_report("developer: a tab per group (%s); the d-pad walks each tab's rows and on to the buttons (%s), RB goes round the tabs (back to %s); the line under them follows (%s)" % [
+			", ".join(tabs_seen), " / ".join(walk), home, abouts.get("set_hoop_wedge", "")],
+			walk_ok and menus._dev_rows.size() >= 3 and home == "set_" + Menus.DEV_ROWS[0][1] and about_ok)
 	menus._setting_step(1, "fov")
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # robot speed: 145% -> 150%
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # acceleration ramp: off
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # PASSING
 	await _pad(JOY_BUTTON_A)                 # directional passing: on
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_RIGHT)        # hoop wedge: 20 -> 21
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_LEFT)         # teammate cone: 30 -> 25
-	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # TACKLES
 	await _pad(JOY_BUTTON_A)                 # directional tackles: on
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_LEFT)         # contact arc: 90 -> 85
@@ -1796,45 +1812,40 @@ func _check_developer() -> void:
 		rows.append("%s %s" % [r[1], (menus._setting_rows[r[1]] as UiOption).value_text()])
 	_report("developer: A flips a switch, left / right step a number, and they reach the devices (%s; kb1: pass %s tackle %s wedge %.0f cone %.0f arc %.0f)" % [
 			", ".join(rows), kb.dir_pass, kb.dir_tackle, kb.wedge, kb.pass_cone, kb.contact_arc],
-			Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
+			is_equal_approx(float(Settings.val("speed_scale")), 1.5) and Settings.val("accel_curve") == false
+			and Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
 			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
 			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
 			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
-	# The contact rules (the right-hand column, after the try-outs): A flips each switch off, right steps each number
-	# up one; the match on takes them at once (Game.contact_rules).
-	var rule_keys := []
-	for r in Menus.DEV_ROWS:
-		if Settings.SPEC[r[1]].get("rule", false):
-			rule_keys.append(String(r[1]))
-	var rule_walk := []
-	for k in rule_keys:
-		await _pad(JOY_BUTTON_DPAD_DOWN)
-		rule_walk.append(menus.state().focus)
-		await _pad(JOY_BUTTON_A if Settings.SPEC[k].def is bool else JOY_BUTTON_DPAD_RIGHT)
-	var rules_ok := rule_walk == rule_keys.map(func(k): return "set_" + k)
-	var got := []
-	for k in rule_keys:
-		var sp: Dictionary = Settings.SPEC[k]
-		var want_v: Variant = (not sp.def) if sp.def is bool else snappedf(float(sp.def) + float(sp.step), 0.01)
-		rules_ok = rules_ok and Settings.val(k) == want_v
-		if game.m != null:
-			rules_ok = rules_ok and game.m.get(k) == want_v
-		got.append("%s %s" % [k, (menus._setting_rows[k] as UiOption).value_text()])
-	_report("developer: the contact rules' column follows the try-outs (%s); A flips, right steps, and the match on takes them (%s; match %s)" % [
-			", ".join(rule_walk), ", ".join(got), Net.rules_text(game.m.rules()) if game.m != null else "none"], rules_ok
-			and rule_keys.size() == 8)
+	# The CONTACT tab (two on from TACKLES, past KICKOFF): A flips sacks off, right steps the sack stagger up one; the
+	# match on takes them at once (Game.contact_rules: the match's rules, the host's online).
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # KICKOFF
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # CONTACT
+	var c_tab: int = menus.state().dev_tab
+	var c_first: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)                 # sacks: off
 	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # sack stagger: 1.5x -> 1.6x
+	var c_rows: Array = menus._dev_rows[c_tab]
+	var c_ok := c_first == "set_sacks" and Settings.val("sacks") == false \
+			and is_equal_approx(float(Settings.val("sack_stagger")), Match.SACK_STAGGER + 0.1)
+	if game.m != null:
+		c_ok = c_ok and not game.m.sacks and is_equal_approx(game.m.sack_stagger, Match.SACK_STAGGER + 0.1)
+	_report("developer: the CONTACT tab (tab %d, %d rows, from %s): A flips, right steps, and the match on takes them (match: %s)" % [
+			c_tab, c_rows.size(), c_first, Net.rules_text(game.m.rules()) if game.m != null else "none"], c_ok
+			and c_rows.size() == Match.RULES.size())
+	for i in c_rows.size() - 1:
+		await _pad(JOY_BUTTON_DPAD_DOWN)      # on down the tab to the buttons
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true
 	for k in Settings.keys_in("developer"):
 		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
 	if game.m != null:
-		reset_ok = reset_ok and game.m.sacks and game.m.lead_blocks and game.m.pick_burst \
-				and game.m.block_lock == Match.BLOCK_LOCK
-	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; the match's rules too)" % [
-			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge], f_btn == "dev_reset" and reset_ok
-			and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
+		reset_ok = reset_ok and game.m.sacks and game.m.sack_stagger == Match.SACK_STAGGER
+	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; speed %s; the match's contact rules too)" % [
+			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge, Settings.text_of("speed_scale")], f_btn == "dev_reset"
+			and reset_ok and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
 			and Settings.saves == 0)
 	var b1: bool = menus.back()
 	var s1: String = menus.state().screen

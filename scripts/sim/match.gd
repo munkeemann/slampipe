@@ -23,15 +23,18 @@ const TIPOFF_HOLD := 3.0 * TIPOFF_BEAT
 const DROP_Y := 24.0            # m: the ball hangs (and drops from) this high, 2 m under the ceiling
 const DROP_OFF := 1.2           # m: and up to this far off the centre spot, somewhere new each match
 const TIPOFF_ANGLE := 60.0      # degrees: the side spots on the ring, round from straight behind the centre
-# How far out each class stands (m): the heavy gets going slowest, the light fastest, so sprinting straight in they
-# all get under the ball within about a tenth of a second of each other, a moment before it comes down.
-const TIPOFF_RING := {"crusher": 8.0, "dasher": 10.8, "hopper": 13.4}
+# How far out each class stands: as far as it sprints from a standstill in TIPOFF_RUN s at the match's pace
+# (Athlete.sprint_dist; at the default pace the heavy 7.8 m, the medium 11.3, the light 15.1), so sprinting straight in
+# they all get under the ball together, a moment before it comes down (it falls to hand height in about 1.5 s).
+const TIPOFF_RUN := 1.3
 const LINEUP := ["crusher", "dasher", "hopper"]   # a team's robots by slot when nobody picks: one of each
 const GOAL_TIME := 2.6
 const POINTS_THROW := 2
 const POINTS_DUNK := 3
 const PASS_SPEED := 19.0
-const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
+# An impact (see hit_impact) is a speed, so it goes with the pace (Athlete.set_pace): x Athlete.pace of these.
+const HARD_HIT_1 := 12.0       # the impact a tackle needs to blow someone apart (at pace 1); less is a bump
+static var HARD_HIT := HARD_HIT_1 * Athlete.PACE
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
@@ -87,7 +90,8 @@ const SWIPE_REACH := 1.2       # a swipe takes the ball if it's this close to th
 const SWIPE_BODY := 0.3        # a swipe that gets this close to the carrier (on top of both radii) without the ball whiffs
 const STRIP_SPEED := 6.0       # a stripped ball flies off along the shoulder's lunge this fast (and up STRIP_UP)
 const STRIP_UP := 3.5
-const BUMP_IMPACT := 8.0       # a shoulder's bump shoves at least this hard
+const BUMP_IMPACT_1 := 8.0     # a shoulder's bump shoves at least this hard (at pace 1)
+static var BUMP_IMPACT := BUMP_IMPACT_1 * Athlete.PACE
 const BUMP_STAGGER := 0.6
 const TRUCK_REACH := 0.3       # the truck runs into defenders this close in front of him (on top of both radii)
 # The ball hand: a carrier cutting toward one side wants the ball in that hand, judged by which way it runs up or down
@@ -135,6 +139,17 @@ const INHERIT := 0.6            # share of the thrower's velocity the ball leave
 # full-power shot reaches about 40 m (27 at 1); passes fly 30% quicker.
 const SHOT_POWER := 1.2
 const PASS_SPEED_X := 1.3
+# The pace (Athlete.set_pace): the Developer settings, the same for everyone in a match like the ball's two (Game sets
+# them as a match starts; online the host's, Net's START). Every new Match starts at the defaults.
+#   speed_scale: x every speed along the ground (1 is the game before 12 Dec; 1.45 is the user's "about 40% faster").
+#     Passes still outrun every carrier: the slowest pass flies 19 x PASS_SPEED_X = 24.7 m/s, the fastest carrier (the
+#     light boosting with the ball) runs 19.1 m/s, 17.5 sprinting; so the throws and the arms stay as they were.
+#   accel_ramp: s the medium takes to get to 90% of its sprint from a standstill (Athlete.RAMP_TIME); the others in
+#     their ratios.
+#   accel_curve: the ramp on; off, the old even push (top speed in half a second), x the speed scale.
+#   mound_fix: 0..1, how much the mounds and the air keep the old pace (Athlete.MOUND_BLEND, air_div).
+const SPEED_SCALE := Athlete.PACE
+const ACCEL_RAMP := Athlete.RAMP_TIME
 # Directional passing and tackles: each person's own try-out modes (Intent.dir_pass / dir_tackle, from Settings'
 # Developer page; bots never use them, and off is the game as it always played).
 # The hoop wedge decides a press of throw with the ball: the crosshair's heading (flat) within it stays a shot, exactly
@@ -166,9 +181,9 @@ const BLOCK_LOCK := 1.0         # s a block ties a defender up (a blocker his si
 const BLOCK_HOLD_MIN := 0.3     # a smaller blocker holds that share of it at least (the power ratio, down to this)
 const BLOCK_REACH := 0.35       # m on top of both bodies' radii: a block lunge touches
 const PANCAKE_RATIO := 2.0      # a blocker this many times the defender's power (the heavy on the light) ...
-const PANCAKE_SPEED := 6.0      # ... closing at this (m/s) or more flattens him
+const PANCAKE_SPEED := 6.0      # ... closing at this (m/s, at pace 1: x Athlete.pace) or more flattens him
 const BLOCK_DRAG := 0.5         # a locked pair slides at this share of the stronger push
-const BLOCK_EASE := 10.0        # m/s per s: how quickly the pair's slide follows the pushes
+const BLOCK_EASE := 10.0        # m/s per s (at pace 1: x Athlete.pace): how quickly the pair's slide follows the pushes
 const BLOCK_APART := 1.5        # m beyond touching: a pair pulled this far apart (a hit) is let go
 const BLOCK_SPACE := 0.45       # m between the two bodies of a tied-up pair: arms' length, hands on each other
 const BURST_TIME := 1.0
@@ -176,6 +191,24 @@ const BURST_SPEED := 1.3
 ## The contact rules' settings, by name: the Match var, the Settings key and START's (Net) are all the same word.
 const RULES := ["sacks", "sack_stagger", "lead_blocks", "block_lock", "pancake_ratio", "pick_burst", "burst_time",
 		"burst_speed"]
+# The kickoff after a score: football's, the ball thrown (see "the kickoff" near the end). kick_rule, kick_time and
+# kick_onside are the match's (Settings' Developer page: kickoff, kick_time, kick_onside; online the host's, like Shot
+# power); off, a score is followed by kickoff()'s old restart.
+const KICK_RULE := true
+const KICK_TIME := 5.0          # s the kicker has to kick; then the game kicks deep for them
+const KICK_ONSIDE := 10.0       # m past the kick line a kick must go before the kicking team may take it
+const KICK_NEUTRAL := 10.0      # m: lined up, the receivers keep at least this far back from the line
+const KICK_DEEP := Vector2(24.0, 31.0)     # m past the line a deep kick (the game's, the bots') comes down
+const KICK_SHORT := Vector2(2.5, 6.0)      # m past kick_onside a short one (an onside try) comes down
+const KICK_HANG := 2.3          # s a deep kick hangs in the air...
+const KICK_HANG_SHORT := 1.3    # ...and a short one
+const KICK_CATCH_Y := 1.5       # m: the height those kicks are aimed to come down through (chest high)
+# The formations, picked with the play calls (Intent.call: 1-4, the d-pad) while lined up: the call -> the formation,
+# for the receivers (wall left: screen, the d-pad's left; wall right: spread, its right; a wedge up the middle: lob, up;
+# everyone back deep: long, down; left and right as they face up the floor) and the kickers (onside, bunched round
+# the kicker to chase a short kick: lob, up; any other call spreads them out to cover). Unpicked: wedge and cover.
+const KICK_FORMS := {"recv": {"screen": "left", "spread": "right", "lob": "wedge", "long": "deep"},
+		"kick": {"lob": "onside", "screen": "cover", "spread": "cover", "long": "cover"}}
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -193,6 +226,22 @@ var shot_error_scale := 1.0    # tests set 0 for perfect throws
 var possession := [0.0, 0.0]
 var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
 var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
+var speed_scale := SPEED_SCALE:  # the pace (see SPEED_SCALE): setting any of these four sets Athlete's
+	set(v):
+		speed_scale = v
+		_pace()
+var accel_ramp := ACCEL_RAMP:
+	set(v):
+		accel_ramp = v
+		_pace()
+var accel_curve := true:
+	set(v):
+		accel_curve = v
+		_pace()
+var mound_fix := 1.0:
+	set(v):
+		mound_fix = v
+		_pace()
 var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
 # The contact rules (see SACK_STAGGER): Game sets them from the Developer page as a match starts (online the host's).
 var sacks := true
@@ -203,6 +252,11 @@ var pancake_ratio := PANCAKE_RATIO
 var pick_burst := true
 var burst_time := BURST_TIME
 var burst_speed := BURST_SPEED
+var kick_rule := KICK_RULE     # the kickoff after a score (see "the kickoff"); off: kickoff()'s old restart
+var kick_time := KICK_TIME
+var kick_onside := KICK_ONSIDE
+var _ret := {}                 # the receivers' return under way: {who, team, from (z), t, shot (its end waits on it)}
+var _kick_note := {}           # a bot's or the game's kick this tick, for its event: {aim, power}
 
 
 static func attack_side(team: int) -> int:
@@ -217,6 +271,7 @@ static func team_name(team: int) -> String:
 ## [orange's, teal's] (the join screen's picks, fill_lineup; tools/selfplay.gd's --orange / --teal).
 func _init(seed_value: int = 1, roles: Array = LINEUP) -> void:
 	rng.seed = seed_value
+	_pace()
 	var per_team := not roles.is_empty() and roles[0] is Array
 	for team in 2:
 		var list: Array = roles[team] if per_team else roles
@@ -228,6 +283,16 @@ func _init(seed_value: int = 1, roles: Array = LINEUP) -> void:
 			a.label = "%s %d" % [team_name(team).substr(0, 1), i + 1]
 			athletes.append(a)
 	kickoff()
+
+
+## The match's pace into Athlete (and the impacts that go with it). At the tip-off, before the drop, everyone moves to
+## their ring for the new pace.
+func _pace() -> void:
+	Athlete.set_pace(speed_scale, accel_ramp, accel_curve, mound_fix)
+	HARD_HIT = HARD_HIT_1 * Athlete.pace
+	BUMP_IMPACT = BUMP_IMPACT_1 * Athlete.pace
+	if phase == Phase.KICKOFF and ball.tipoff and not athletes.is_empty():
+		_tipoff_places(ball.pos)
 
 
 ## A team's line-up for the join screen's picks: picks[slot] is the robot a person plays there, "" where a bot plays.
@@ -278,6 +343,7 @@ func kickoff() -> void:
 	if restart_team < 0:
 		_tipoff()
 		return
+	_kick_clear()
 	var spots := [Vector2(0, -8), Vector2(-12, -15), Vector2(12, -15)]
 	var count := [0, 0]
 	for a in athletes:
@@ -319,7 +385,7 @@ func kickoff() -> void:
 ## on its own left and right. The other team's ring is this one turned half round the centre spot (not mirrored, so
 ## its left and right, and the ball's hands, match), and each class faces its opposite number across the circle.
 static func tipoff_spot(team: int, slot: int, role: String) -> Vector3:
-	var r: float = TIPOFF_RING.get(role, 11.0)
+	var r := Athlete.sprint_dist(role if Athlete.ROLES.has(role) else "dasher", TIPOFF_RUN)
 	var ang := deg_to_rad(TIPOFF_ANGLE) * (0.0 if slot % 3 == 0 else (-1.0 if slot % 3 == 1 else 1.0))
 	var s := attack_side(team)
 	return Vector3(s * r * sin(ang), 0.0, -s * r * cos(ang))
@@ -328,14 +394,9 @@ static func tipoff_spot(team: int, slot: int, role: String) -> Vector3:
 ## The opening: everyone on the ring facing the ball, the ball hanging up high over (nearly) the centre spot, and the
 ## countdown starts. Emits "kickoff" with tipoff: true and the first "tipoff_count" (3).
 func _tipoff() -> void:
-	var count := [0, 0]
 	var off := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * DROP_OFF
 	var hang := Vector3(off.x, DROP_Y, off.y)
-	for a in athletes:
-		var sp := tipoff_spot(a.team, count[a.team], a.role)
-		count[a.team] += 1
-		var face := Vector3(hang.x - sp.x, 0, hang.z - sp.z)
-		a.spawn(sp.x, sp.z, face.normalized() if face.length() > 0.1 else Vector3(0, 0, attack_side(a.team)))
+	_tipoff_places(hang)
 	ball.holder = null
 	ball.pos = hang
 	ball.prev_pos = ball.pos
@@ -348,10 +409,21 @@ func _tipoff() -> void:
 	ball.rimmed = false
 	ball.at_hole = false
 	ball.tipoff = true
+	_kick_clear()
 	phase = Phase.KICKOFF
 	phase_t = TIPOFF_HOLD
 	_event({"type": "kickoff", "team": -1, "tipoff": true, "drop_at": hang, "hold": TIPOFF_HOLD})
 	_event({"type": "tipoff_count", "n": 3})
+
+
+## Everyone on their tip-off ring (tipoff_spot), facing the ball hanging at `hang`.
+func _tipoff_places(hang: Vector3) -> void:
+	var count := [0, 0]
+	for a in athletes:
+		var sp := tipoff_spot(a.team, count[a.team], a.role)
+		count[a.team] += 1
+		var face := Vector3(hang.x - sp.x, 0, hang.z - sp.z)
+		a.spawn(sp.x, sp.z, face.normalized() if face.length() > 0.1 else Vector3(0, 0, attack_side(a.team)))
 
 
 ## Where the tip-off ball will come down (on the floor under it), or where it hangs before the drop.
@@ -367,6 +439,8 @@ func step(dt: float) -> void:
 	match phase:
 		Phase.OVER:
 			return
+		Phase.KICKOFF when ball.kick == "set":
+			pass   # lined up for the kickoff after a score: play goes on, held at the lines (_kick_step; the clock waits)
 		Phase.KICKOFF:
 			var beat := ceili(phase_t / TIPOFF_BEAT - 0.001)
 			phase_t -= dt
@@ -391,6 +465,8 @@ func step(dt: float) -> void:
 			if phase_t <= 0.0:
 				if overtime or (clock <= 0.0 and score[0] != score[1]):
 					_end()
+				elif kick_rule:
+					_kick_lineup()   # the kickoff after a score (see "the kickoff")
 				else:
 					kickoff()
 				return
@@ -422,6 +498,7 @@ func step(dt: float) -> void:
 	_hands(dt)
 	_contacts()
 	_lead_blocks(dt)
+	_kick_step(dt)   # the kickoff after a score: the lines, the kick, the return (see "the kickoff")
 	_swats()
 	_ball_step(dt)
 
@@ -452,7 +529,7 @@ func _count(key: String, n: float = 1.0) -> void:
 # --- actions from intents ---
 
 func _actions(dt: float) -> void:
-	var ball_live := phase == Phase.PLAY
+	var ball_live := phase == Phase.PLAY or ball.kick == "set"   # (lined up for a kickoff: the kicker kicks)
 	for a in athletes:
 		var it := a.intent
 		var shoot_press := it.shoot and not a.shoot_was
@@ -529,6 +606,9 @@ func _actions(dt: float) -> void:
 
 ## A set play called (Intent.call). It counts on offence, in play: the caller's team has the ball.
 func _call(a: Athlete, call: String) -> void:
+	if ball.kick == "set":
+		_kick_call(a, call)   # lined up for a kickoff: the calls pick the formations (see "the kickoff")
+		return
 	var h := ball.holder
 	if phase != Phase.PLAY or h == null or h.team != a.team or not (call in CALLS):
 		return
@@ -839,6 +919,9 @@ func open_space(t: Athlete) -> float:
 
 
 func pass_ball(a: Athlete) -> void:
+	if ball.kick == "set" and not aiming(a):
+		_kick_to(a, a.intent.pass_at, a.intent.pass_time)   # a bot's kickoff (see "the kickoff")
+		return
 	if aiming(a):
 		_throw_person(a, a.throw_point())
 		return
@@ -859,7 +942,6 @@ func _lead_pass(a: Athlete, r: Athlete, extra: Dictionary = {}) -> void:
 		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
 	else:
 		var c := r.center()
-		var rv := Vector3(r.vel.x, 0, r.vel.z)
 		target = c
 		for i in 4:   # lead the receiver: where they'll be when the ball arrives (the arm may make it a lob)
 			var d0 := target - from
@@ -868,7 +950,7 @@ func _lead_pass(a: Athlete, r: Athlete, extra: Dictionary = {}) -> void:
 			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
 					a.arm * pace, w)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
-			target = c + rv * est
+			target = c + r.run_ahead(est)   # (still speeding up the ramp, maybe)
 		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
 	var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * pace), 0.25 / pace, 1.6)
@@ -1971,9 +2053,10 @@ static func winding_up(b: Athlete) -> bool:
 	return b.has_ball and (b.charge >= 0.0 or b.dunk_lock >= 0.0) and b.state != Athlete.State.DUNK
 
 
-## A defensive hit landing on b now is a sack: sacks on, b winding up, and not a heavy in the paint (he keeps that).
+## A defensive hit landing on b now is a sack: sacks on, in play (never the kicker lined up for a kickoff, Ball.kick
+## "set"), b winding up, and not a heavy in the paint (he keeps that).
 func sackable(b: Athlete) -> bool:
-	return sacks and winding_up(b) and not anchored(b)
+	return sacks and phase == Phase.PLAY and ball.kick != "set" and winding_up(b) and not anchored(b)
 
 
 ## A sacked carrier still on its feet (bumped by a tackle, a shoulder or a slam): the ball pops loose along the hit,
@@ -2082,7 +2165,7 @@ func _engage(a: Athlete, b: Athlete) -> void:
 	a.state = Athlete.State.RUN
 	a.timer = 0.0
 	a.hit_someone = true
-	if ratio >= pancake_ratio - 0.001 and closing >= PANCAKE_SPEED:
+	if ratio >= pancake_ratio - 0.001 and closing >= PANCAKE_SPEED * Athlete.pace:
 		_pancake(a, b, n, closing)
 		return
 	if b.lunging() or b.state == Athlete.State.BLOCK:
@@ -2148,7 +2231,7 @@ func _hold_pair(a: Athlete, dt: float) -> void:
 	var pb := b.power
 	var cur := (Vector3(a.vel.x, 0, a.vel.z) * pa + Vector3(b.vel.x, 0, b.vel.z) * pb) / (pa + pb)
 	var want := (_push(a) * pa + _push(b) * pb) / (pa + pb) * BLOCK_DRAG
-	var v := cur.move_toward(want, BLOCK_EASE * dt)
+	var v := cur.move_toward(want, BLOCK_EASE * Athlete.pace * dt)
 	for x: Athlete in [a, b]:
 		if x.grounded:
 			x.set_ground_vel(v, v.length())
@@ -2207,6 +2290,8 @@ func _ball_step(dt: float) -> void:
 		ball.vel = h.vel
 		return
 	var side := ball.fly(dt)
+	if ball.kick == "air" and _kick_dead(side):
+		return   # a kick never scores: into a hole, onto a deck or the rim it's a touchback (see "the kickoff")
 	if side != 0 and phase == Phase.PLAY:
 		_score(side)
 	if phase == Phase.PLAY:
@@ -2245,6 +2330,8 @@ func _try_grab() -> void:
 	for a in athletes:
 		if not a.can_grab():
 			continue
+		if ball.kick == "air" and a.team == ball.kick_team and not ball.kick_far:
+			continue   # a kick: its kicking team may take it only once it's gone kick_onside past the line (onside)
 		if ball.kind == "shot" and a.team == ball.shot_team:
 			continue
 		if (ball.kind == "shot" or ball.kind == "pass") and ball.flight < CATCH_GRACE and ball.thrower != null \
@@ -2265,6 +2352,9 @@ func _try_grab() -> void:
 		how = "catch" if ball.thrower.team == best.team else ("block" if ball.at_hole else "intercept")
 	elif ball.kind == "shot":
 		how = "block"
+	var kicked := ball.kick == "air"   # (a kick caught or recovered is never a pick-six burst)
+	if kicked:
+		_kick_touched(best)   # the first hand on a kick (see "the kickoff")
 	ball.holder = best
 	best.has_ball = true
 	best.charge = -1.0
@@ -2274,7 +2364,7 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
-	if how == "intercept" and pick_burst:
+	if how == "intercept" and pick_burst and not kicked:
 		_pick_burst(best)
 	if ball.tipoff:
 		# The first hand on the tip-off: caught on its way down, before it ever hit the floor.
@@ -2290,6 +2380,387 @@ func _dist_to_body(a: Athlete, p: Vector3) -> float:
 	var seg := hi - lo
 	var t := clampf((p - lo).dot(seg) / seg.length_squared(), 0.0, 1.0)
 	return p.distance_to(lo + seg * t)
+
+
+# --- the kickoff (after a score) ---
+# The user (12 Dec): "i like the kickoff! ... let the player who scored launch the ball like a shot." With kick_rule on,
+# the restart after a goal is football's kickoff with the ball thrown, instead of kickoff()'s reset with the ball in
+# hand (the tip-off still opens a match):
+#   The line-up (_kick_lineup, after the goal pause and any replay; Phase.KICKOFF with Ball.kick "set", the clock
+#   stopped): the team that scored kicks from its side of the kick line across centre court (z = 0), the robot that
+#   scored on the centre spot with the ball (an own goal: a person of theirs, else the strongest arm), the rest along
+#   the line. The team that let it in receives, deep in its own half (the end it defends, where the kick goes): one or
+#   two returners deepest, the rest in front of them, none nearer the line than KICK_NEUTRAL. Everyone moves about
+#   freely in their own area (_kick_hold stops them at its edge). The play calls pick each team's formation
+#   (KICK_FORMS, kick_spots; Ball.kick_call0 / 1).
+#   The kick: the kicker's throw, the very same as any (a person's crosshair and power; a bot's pass to a point,
+#   kick_spot: deep into the receivers' half, now and then short), at the kicker's shot arm (arm_of). Not thrown within
+#   kick_time, the game kicks deep for them.
+#   In the air (Ball.kick "air"; play on, the clock running) until the first hand on it: the receivers can take it
+#   anywhere; the kicking team only once it has gone kick_onside past the line (Ball.kick_far: football's onside
+#   kick). It can't score: into a hole, off a rim or onto a deck it's a touchback, the receivers' ball at the top of
+#   that paint (the nearest of them put there with it, a person first).
+#   The return: a receiver's catch or pickup starts it (Ball.kick_ret) and it runs until the returner lets go of the
+#   ball or loses it.
+# Events: "kickoff" {team (kicking), kick: true, kicker} and "kick_lineup" {team, receivers, kicker, scorer (-1: an own
+# goal), forms [orange's, teal's], time, onside}; "kick_call" {who, team, call, form, kicking}; "kick" {who, team,
+# from, v, speed, power (0..1 of the arm), aim (where it was aimed to come down), past (m past the line), auto (the
+# game kicked it), short}; "kick_touch" {who, team, how: catch (in the air) / pickup (off the floor) / onside (the
+# kicking team's, past kick_onside) / touchback, onside, air, pos, secs (since the kick), past}; "return_end" {who,
+# team, why: tackled (how: hit / strip / steal) / passed / shot / scored, gain (m up the floor from the catch), secs,
+# from, to (z)}.
+
+## The way the kick goes (the kicking team's attack side), +1 toward +z.
+func kick_side() -> int:
+	return attack_side(ball.kick_team) if ball.kick_team >= 0 else 1
+
+
+## Team t's kickoff formation now (KICK_FORMS' values): its call, else wedge (receiving) or cover (kicking).
+func kick_form(t: int) -> String:
+	var f: String = ball.kick_call0 if t == 0 else ball.kick_call1
+	if f != "":
+		return f
+	return "cover" if t == ball.kick_team else "wedge"
+
+
+## Team t in the order kick_spots places them: the kicking team's kicker first (the robot with the ball), the
+## receivers' returners first (people, then the smallest robots: the quickest), each then by id.
+func kick_order(t: int) -> Array[Athlete]:
+	var list: Array[Athlete] = []
+	for a in athletes:
+		if a.team == t:
+			list.append(a)
+	if t == ball.kick_team:
+		list.sort_custom(func(x, y): return x.has_ball if x.has_ball != y.has_ball else x.id < y.id)
+	else:
+		list.sort_custom(func(x, y):
+			if x.human != y.human:
+				return x.human
+			if absf(x.size - y.size) > 0.001:
+				return x.size < y.size
+			return x.id < y.id)
+	return list
+
+
+## Where n robots line up for a kickoff in formation `form` (KICK_FORMS), in kick_order's order; s: the way the kick
+## goes (kick_side). Kicking: the kicker on the centre spot, the rest just behind the line, spread across it (cover) or
+## bunched beside him (onside). Receiving, measured from the line toward the end they defend: the returner deep in the
+## middle (deep: two side by side, everyone back), the rest in front of him in a wedge, or off to the side the return
+## will go (left / right as they face up the floor, toward the line: their right is +s x).
+static func kick_spots(form: String, n: int, s: int) -> Array[Vector3]:
+	var flat := []   # Vector2(x as the receivers' right, distance past the line)
+	match form:
+		"cover":
+			flat = [Vector2(0, 0), Vector2(-11, -1.5), Vector2(11, -1.5), Vector2(-19, -1.5), Vector2(19, -1.5)]
+		"onside":
+			flat = [Vector2(0, 0), Vector2(-2.5, -1.0), Vector2(2.5, -1.0), Vector2(-5, -1.0), Vector2(5, -1.0)]
+		"left", "right":
+			var k := -1.0 if form == "left" else 1.0
+			flat = [Vector2(0, 29), Vector2(k * 6, 19), Vector2(k * 12, 21), Vector2(k * 17, 23), Vector2(-k * 5, 21)]
+		"deep":
+			flat = [Vector2(-6, 29), Vector2(6, 29), Vector2(0, 25), Vector2(-12, 27), Vector2(12, 27)]
+		_:   # wedge
+			flat = [Vector2(0, 29), Vector2(-4, 19), Vector2(4, 19), Vector2(-8, 21), Vector2(8, 21)]
+	var out: Array[Vector3] = []
+	for i in n:
+		var f: Vector2 = flat[mini(i, flat.size() - 1)]
+		out.append(Arena.ground_point(f.x * s, f.y * s))
+	return out
+
+
+## Where a's formation puts it while lined up (kick_spots for its team, kick_order's place).
+func kick_spot_of(a: Athlete) -> Vector3:
+	var order := kick_order(a.team)
+	var spots := kick_spots(kick_form(a.team), order.size(), kick_side())
+	return spots[maxi(order.find(a), 0)]
+
+
+## Where a kick by team t is aimed to come down (KICK_CATCH_Y up): deep into the receivers' half (KICK_DEEP past the
+## line, across the middle), or short (KICK_SHORT past `onside`, nearer the middle): an onside try.
+static func kick_spot(t: int, short: bool, r: RandomNumberGenerator, onside: float = KICK_ONSIDE) -> Vector3:
+	var s := attack_side(t)
+	var along := r.randf_range(onside + KICK_SHORT.x, onside + KICK_SHORT.y) if short \
+			else r.randf_range(KICK_DEEP.x, KICK_DEEP.y)
+	var x := r.randf_range(-6.0, 6.0) if short else r.randf_range(-9.0, 9.0)
+	return Vector3(x, KICK_CATCH_Y, s * along)
+
+
+## Who kicks for team t: the robot that scored (the last to let go of the ball, unless it's an own goal), else a
+## person of theirs, else the strongest arm.
+func _kicker_of(t: int) -> Athlete:
+	if ball.thrower != null and ball.thrower.team == t:
+		return ball.thrower
+	var best: Athlete = null
+	for a in athletes:
+		if a.team == t and (best == null or (a.human and not best.human) or (a.human == best.human and a.arm > best.arm)):
+			best = a
+	return best
+
+
+## After the goal pause: both teams line up for the kickoff (see "the kickoff").
+func _kick_lineup() -> void:
+	var kt := 1 - restart_team
+	var s := attack_side(kt)
+	var kicker := _kicker_of(kt)
+	var scorer := ball.thrower.id if ball.thrower != null and ball.thrower.team == kt else -1
+	_kick_clear()
+	ball.kick = "set"
+	ball.kick_team = kt
+	for a in athletes:
+		a.has_ball = false
+	kicker.has_ball = true
+	var orders := [kick_order(0), kick_order(1)]
+	for t in 2:
+		var order: Array[Athlete] = orders[t]
+		var spots := kick_spots(kick_form(t), order.size(), s)
+		for i in order.size():
+			# The kickers face the way they kick, the receivers face the kick coming.
+			order[i].spawn(spots[i].x, spots[i].z, Vector3(0, 0, s if t == kt else -s))
+	kicker.has_ball = true
+	ball.holder = kicker
+	_new_hand(kicker)
+	ball.pos = kicker.hand()
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	ball.tipoff = false
+	phase = Phase.KICKOFF
+	phase_t = kick_time
+	_count("kick_lineups")
+	_event({"type": "kickoff", "team": kt, "kick": true, "kicker": kicker.id})
+	_event({"type": "kick_lineup", "team": kt, "receivers": 1 - kt, "kicker": kicker.id, "scorer": scorer,
+			"forms": [kick_form(0), kick_form(1)], "time": kick_time, "onside": kick_onside})
+
+
+## A play call while lined up: the caller's team's formation (KICK_FORMS). Bots and people alike.
+func _kick_call(a: Athlete, call: String) -> void:
+	if not (call in CALLS):
+		return
+	var kicking := a.team == ball.kick_team
+	var form: String = KICK_FORMS["kick" if kicking else "recv"][call]
+	if a.team == 0:
+		ball.kick_call0 = form
+	else:
+		ball.kick_call1 = form
+	_count("kick_calls")
+	_event({"type": "kick_call", "who": a.id, "team": a.team, "call": call, "form": form, "kicking": kicking})
+
+
+## The kickoff, every tick after the moves and contacts: lined up, the kicker's clock (the game kicks deep for them
+## when it runs out), the kick once the kicker lets go, and everyone held in their area; in the air, whether it has
+## gone far enough for the kicking team to take it; and the return.
+func _kick_step(dt: float) -> void:
+	if ball.kick == "set":
+		ball.kick_t += dt
+		phase_t = maxf(kick_time - ball.kick_t, 0.0)
+		var auto := false
+		if ball.holder != null and ball.kick_t >= kick_time - 0.0001:
+			_kick_to(ball.holder, kick_spot(ball.kick_team, false, rng, kick_onside), KICK_HANG)
+			auto = true
+		if ball.holder == null:
+			_kicked(auto)
+		else:
+			_kick_hold()
+	elif ball.kick == "air":
+		ball.kick_t += dt
+		if not ball.kick_far and ball.pos.z * kick_side() >= kick_onside:
+			ball.kick_far = true
+	if not _ret.is_empty():
+		_return_step()
+
+
+## Lined up: everyone in their own area. The kicking team on its side of the line (the kicker may stand on it), the
+## receivers KICK_NEUTRAL back from it; anyone who runs at the edge stops there.
+func _kick_hold() -> void:
+	var s := kick_side()
+	for a in athletes:
+		var past := a.pos.z * s
+		if a.team == ball.kick_team and past > 0.0:
+			a.pos.z = 0.0
+			if a.vel.z * s > 0.0:
+				a.vel.z = 0.0
+		elif a.team != ball.kick_team and past < KICK_NEUTRAL:
+			a.pos.z = s * KICK_NEUTRAL
+			if a.vel.z * s < 0.0:
+				a.vel.z = 0.0
+
+
+## A kick from a's hand to come down through `point` `t` s from now, as near as a's shot arm (arm_of) gets it
+## (within_arm). No point or time given (a bot's pass with neither): a deep one.
+func _kick_to(a: Athlete, point: Vector3, t: float) -> void:
+	if t <= 0.0 or point == Vector3.ZERO:
+		point = kick_spot(a.team, false, rng, kick_onside)
+		t = KICK_HANG
+	var from := a.throw_point()
+	var w := inherited(a)
+	var v := within_arm(from, point, _launch_in(point - from, t), arm_of(a), w)
+	var face := Vector3(point.x - a.pos.x, 0, point.z - a.pos.z)
+	if face.length() > 0.1:
+		a.facing = face.normalized()
+	_release(a, from, v, "kick")
+	_kick_note = {"aim": point, "power": clampf((v - w).length() / arm_of(a), 0.0, 1.0)}
+
+
+## The kicker let go: the kick is in the air and play is on.
+func _kicked(auto: bool) -> void:
+	var k := ball.thrower
+	var note := _kick_note
+	_kick_note = {}
+	if note.is_empty() and k != null:
+		for e in events:   # a person's kick: their throw, as its own event told it (the sound's); it isn't one in the
+			if (e.type == "pass" or e.type == "shot") and int(e.get("who", -1)) == k.id:   # stats
+				note = {"aim": e.get("point", Vector3.ZERO), "power": float(e.get("power", -1.0))}
+				_count(e.type + "es" if e.type == "pass" else "shots", -1.0)
+				if e.type == "shot":
+					_count("shot_dist", -float(e.get("dist", 0.0)))
+	ball.kick = "air"
+	ball.kick_t = 0.0
+	ball.kick_far = false
+	ball.kind = "kick"
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.at_hole = false
+	phase = Phase.PLAY
+	phase_t = 0.0
+	_count("kicks")
+	var aim: Vector3 = note.get("aim", Vector3.ZERO)
+	var past := aim.z * kick_side()
+	_event({"type": "kick", "who": k.id if k != null else -1, "team": ball.kick_team, "from": ball.pos, "v": ball.vel,
+			"speed": ball.vel.length(), "power": note.get("power", -1.0), "aim": aim, "past": past, "auto": auto,
+			"short": past < kick_onside + KICK_SHORT.y + 1.0})
+	_event({"type": "play"})
+
+
+## A kick in the air that would score or come to rest at a hole: into it (side != 0), off a rim, or down on a deck.
+## That's a touchback (true).
+func _kick_dead(side: int) -> bool:
+	var p := ball.pos
+	var deck := Arena.mound_r(p.x, p.z) <= Arena.DECK_R + Ball.RADIUS and p.y <= Arena.HOLE_Y + Ball.RADIUS + 0.25
+	if side == 0 and not ball.rimmed and not deck:
+		return false
+	_touchback(side)
+	return true
+
+
+## A touchback: the receivers' ball at the top of the paint at the end it died (Arena.HOLE_Q - PAINT_R out on the
+## centre line), in the hands of the nearest of them (a person first, one on its feet first), put there.
+func _touchback(side: int) -> void:
+	var end := Arena.side_of(ball.pos.z)
+	var rt := 1 - ball.kick_team
+	var spot := Arena.ground_point(0.0, end * (Arena.HOLE_Q - PAINT_R))
+	var r: Athlete = null
+	var best := INF
+	for a in athletes:
+		if a.team != rt:
+			continue
+		var k := a.pos.distance_to(spot) + (0.0 if a.human else 1000.0) + (500.0 if a.is_down() else 0.0)
+		if k < best:
+			best = k
+			r = a
+	var secs := ball.kick_t
+	ball.kick = ""
+	r.place(spot.x, spot.z)
+	r.facing = Vector3(0, 0, attack_side(rt))
+	if r.is_down():
+		r.state = Athlete.State.RUN
+		r.timer = 0.0
+	for o in athletes:
+		o.has_ball = false
+	ball.holder = r
+	r.has_ball = true
+	r.charge = -1.0
+	_new_hand(r)
+	ball.pos = r.hand()
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	_count("touchbacks")
+	_event({"type": "kick_touch", "how": "touchback", "who": r.id, "team": rt, "onside": false, "air": false,
+			"pos": spot, "secs": secs, "past": spot.z * kick_side(), "in_hole": side != 0})
+
+
+## The first hand on a kick: the kick is over. A receiver's starts the return.
+func _kick_touched(a: Athlete) -> void:
+	var onside := a.team == ball.kick_team
+	var how := "onside" if onside else ("catch" if ball.kind == "kick" else "pickup")
+	var secs := ball.kick_t
+	ball.kick = ""
+	_count({"catch": "kick_catches", "pickup": "kick_pickups", "onside": "onside_recoveries"}[how])
+	_event({"type": "kick_touch", "how": how, "who": a.id, "team": a.team, "onside": onside, "air": not a.grounded,
+			"pos": ball.pos, "secs": secs, "past": ball.pos.z * kick_side()})
+	if not onside:
+		ball.kick_ret = a.id
+		_ret = {"who": a.id, "team": a.team, "from": a.pos.z, "t": time}
+
+
+## The return, every tick: over once the returner lets go of the ball (a pass; a shot or a dunk once it's in or not)
+## or loses it.
+func _return_step() -> void:
+	var r := athletes[int(_ret.who)]
+	if _ret.has("shot"):
+		if score[r.team] > int(_ret.score):
+			_return_end("scored")
+		elif ball.holder != null or ball.kind == "" or phase != Phase.PLAY:
+			_return_end("shot")
+		return
+	if r.has_ball:
+		return
+	_ret["to"] = r.pos.z
+	var threw := ball.holder == null and ball.thrower == r and ball.kind in ["pass", "shot", "dunk"]
+	if threw and (ball.kind != "pass" or ball.at_hole):
+		_ret["shot"] = true
+		_ret["score"] = score[r.team]
+		ball.kick_ret = -1
+	elif threw:
+		_return_end("passed")
+	else:
+		var how := ""
+		for e in events:
+			if (e.type == "hit" or e.type == "strip") and int(e.get("on", -1)) == r.id:
+				how = e.type
+			elif e.type == "steal" and int(e.get("on", -1)) == r.id:
+				how = "steal"
+		_return_end("tackled", how)
+
+
+func _return_end(why: String, how: String = "") -> void:
+	var r := athletes[int(_ret.who)]
+	var to := float(_ret.get("to", r.pos.z))
+	var gain := (to - float(_ret.from)) * attack_side(r.team)
+	_count("returns")
+	_count("return_gain", gain)
+	var e := {"type": "return_end", "who": r.id, "team": r.team, "why": why, "gain": gain, "secs": time - float(_ret.t),
+			"from": float(_ret.from), "to": to}
+	if how != "":
+		e["how"] = how
+	_event(e)
+	_ret = {}
+	ball.kick_ret = -1
+
+
+## No kickoff under way (a tip-off, the old restart, practice's hand-back).
+func _kick_clear() -> void:
+	ball.kick = ""
+	ball.kick_team = -1
+	ball.kick_t = 0.0
+	ball.kick_far = false
+	ball.kick_ret = -1
+	ball.kick_call0 = ""
+	ball.kick_call1 = ""
+	_ret = {}
+	_kick_note = {}
 
 
 # --- sandbox support (scripts/sandbox.gd) ---
@@ -2321,6 +2792,7 @@ func give_ball(a: Athlete) -> void:
 	ball.rimmed = false
 	ball.at_hole = false
 	ball.tipoff = false
+	_kick_clear()
 	phase = Phase.PLAY
 	phase_t = 0.0
 	_event({"type": "give", "who": a.id})

@@ -2,7 +2,7 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -33,6 +33,10 @@ extends SceneTree
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
 ## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
+## kickoff: the first kickoff after a score (Match: "the kickoff"), --after s after both teams lined up: the scorers
+## along the kick line with the scorer on the centre spot holding the ball, the receivers deep in their half, and the
+## two lines on the floor. kick: --after s after that kickoff's kick, the ball in the air. --cam=close for either: high
+## up the side, looking down the receivers' half.
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
@@ -490,6 +494,9 @@ func _init() -> void:
 			if shot == "tipoff" and e.type == "tipoff_drop" and found < 0.0:
 				found = m.time
 				focus = e.land
+			if found < 0.0 and ((shot == "kickoff" and e.type == "kick_lineup") or (shot == "kick" and e.type == "kick")):
+				found = m.time
+				focus = Vector3(0, 0, Match.attack_side(e.team) * 13.0)
 			if found >= 0.0:
 				continue
 			var hit: bool = e.type == "hit" and e.hard
@@ -543,6 +550,14 @@ func _init() -> void:
 	elif flags.cam == "close" and not staged.is_empty():
 		cam_pos = staged.cam_pos
 		cam_look = staged.cam_look
+	elif flags.cam == "close" and (shot == "kickoff" or shot == "kick"):
+		# High up the side glass behind the kicking team, looking over them down the receivers' half.
+		var ks := signf(focus.z)
+		cam_pos = Vector3(-19.0, 15.0, -ks * 12.0)
+		cam_look = Vector3(2.0, 0.0 if shot == "kickoff" else 3.0, ks * 13.0)
+		fov = 58.0
+		print("KICKOFF %s: ball at %s (%s), kicking team %d, formations %s / %s" % [shot, m.ball.pos.snapped(Vector3.ONE * 0.01),
+				m.ball.kick, m.ball.kick_team, m.kick_form(0), m.kick_form(1)])
 	elif flags.cam == "close" and shot == "tipoff":
 		# Low, out past the ring on the side, looking up at the middle of the drop.
 		cam_pos = focus + Vector3(-13.0, 1.3, -4.0)
