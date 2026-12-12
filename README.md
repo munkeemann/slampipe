@@ -292,6 +292,14 @@ opponent's shot or pass 1.5x as far, and a dunk at his rim is swatted if the dun
 (3.8 in the air): a light's whenever it's in reach, a medium's or a heavy's only if he's off the ground for it (a
 timed block). Standing about 4 m out from the hole on the dunker's side of the mound reaches; the far side doesn't.
 
+**Size.** Out of the paint too, size decides close calls. A defender within 2.5 m (a heavy: 3.5) widens a bot's shot by
+1 + 0.5 x (his height / the shooter's)^3: a medium shoots over a light (x1.3), a light shooting over a medium goes
+x1.8 wider, and a heavy in his paint contests anyone else 1.3x more again (a light x3.1). A medium in the air for it
+swats a light's dunk in reach (anyone 1.4x the dunker's power can; only the heavy swats his own size or bigger). A
+heavy holds on through a medium's shoulder unless the ball's held on the shoulder's side of him; a light's swipe at a
+bigger carrier needs the ball held toward it (the medium tucks it best: too big for the guards; the slow heavy's
+pocket can be picked). A bot's shot spreads with distance x (20 / its arm)^2, so the medium's arm is the surest far out.
+
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
 Press throw without the ball to call for it: a bot teammate carrying it passes to you if the lane is open. After the
@@ -388,10 +396,10 @@ lines record each setting and every throw's result, and `tools/session_report.py
   and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
-  (the heavy's tackle) or by getting at the ball (the shoulder or swipe, from its side).
+  (the heavy's tackle), by getting at the ball (the shoulder or swipe, from its side), or by a swat (the paint, Size).
 - People's throws follow their crosshair (above). Anyone can catch one, either team. Bots pass and shoot their own
-  way: their charge meter's green band is best, and distance, defenders within 2.5 m and throwing in the air all
-  add spread. A person's meter has no green band: it only fills and empties.
+  way: their charge meter's green band is best, and distance (less for a strong arm), defenders close by (more the
+  taller they are than the shooter: see Size) and throwing in the air all add spread. A person's meter has no green band: it only fills and empties.
 - Every throw, bots' too, carries 60% of the thrower's velocity (not dunks or fumbles). The arm only has to make up
   the rest, so bots still land their passes and shots where they meant, and reach further running at the hole.
 - One 3-minute game; a tie goes to overtime, next score wins.

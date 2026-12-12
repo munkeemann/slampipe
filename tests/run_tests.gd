@@ -974,6 +974,39 @@ func _paint() -> void:
 	ok(sp.heavy > sp.medium * 1.4 and sp.medium > sp.none * 1.4,
 			"a shot under a heavy in his paint goes wider (spread %.2f) than under a medium (%.2f) or open (%.2f)" % [
 			sp.heavy, sp.medium, sp.none])
+	# Size: a medium shoots over a light; a light shooting over a medium goes much wider.
+	var m7 := fresh()
+	var med := m7.athletes[1]
+	var lig := m7.athletes[5]
+	med.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	lig.spawn(0.0, 1.5, Vector3(0, 0, -1))
+	var over_light := m7.contest(med)
+	var m8 := fresh()
+	m8.athletes[2].spawn(0.0, 0.0, Vector3(0, 0, 1))
+	m8.athletes[4].spawn(0.0, 1.5, Vector3(0, 0, -1))
+	var over_medium := m8.contest(m8.athletes[2])
+	ok(over_light < 1.4 and over_medium > 1.7, "a medium shoots over a light (x%.2f); a light over a medium goes wider (x%.2f)" % [
+			over_light, over_medium])
+	# A heavy holds on to the ball when a medium's shoulder lands beside it (the same shoulder strips a medium); held
+	# right toward the shoulder, it still goes.
+	var got := {}
+	for spec in [[3, 105.0], [4, 105.0], [3, 10.0]]:
+		var m9 := fresh()
+		var hv := m9.athletes[spec[0]]
+		var shd := m9.athletes[1]
+		hv.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		m9.give_ball(hv)
+		hv.ball_side = 1.0
+		m9.step(DT)
+		m9.take_events()
+		var off := m9.held_ball(hv) - hv.pos
+		off.y = 0.0
+		var from := off.normalized().rotated(Vector3.UP, deg_to_rad(spec[1])) * 1.6
+		shd.spawn(hv.pos.x + from.x, hv.pos.z + from.z, -from.normalized())
+		shd.tackle_dir = (m9.held_ball(hv) - shd.pos).normalized()
+		got["%d_%d" % [spec[0], int(spec[1])]] = m9._shoulder(shd, hv, shd.tackle_dir, 6.0)
+	ok(not got["3_105"] and got["4_105"] and got["3_10"],
+			"a medium's shoulder beside the ball strips a medium, not a heavy; with the ball held right at it, the heavy too (%s)" % str(got))
 
 
 ## The light is the point guard (quick release, quick passes); the medium is too big for guards (no steals from him

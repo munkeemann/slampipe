@@ -60,7 +60,14 @@ const SWAT_JUMP := 0.8          # m more reach in the air
 const SWAT_FREE := 0.5          # a dunker this much of his power or less is swatted standing; heavier needs his jump
 const SWAT_BIGGER := 1.4        # anyone else (out of the paint rule: the medium) swats a dunker this much lighter if he's
                                 # off the ground for it: a light attacking the rim prays (the user's words)
-const PAINT_CONTEST := 2.2      # a shot contested by a heavy in his paint goes this much wider (1.5 for other pressure)
+const PAINT_CONTEST := 1.3      # a heavy in his paint contests a shot this much more again (rim protection; see contest())
+const CONTEST := 0.5            # a defender as tall as the shooter widens a shot 1 + this; x (his height / the shooter's)^3,
+                                # so a medium shoots over a light (x1.3) and a light shooting over a medium is x1.8
+const HOLDS_ON := 1.3           # a carrier this much stronger than a shoulder (the heavy v the medium) holds on to the ball
+const HOLDS_SIDE := -0.2        # unless it's held toward the shoulder (ball_exposed's behind: -this; others: SHOULDER_BEHIND)
+# A light's swipe at a bigger carrier needs the ball held at least Athlete.tuck toward it (dot): the medium's 0.45, too big
+# for the guards; the slow heavy's only 0.15 (fast hands pick his pocket).
+const SPREAD_ARM := 20.0        # a bot's shot spreads with distance x (SPREAD_ARM / its arm)^2: a stronger arm is surer far out
 const PAINT_POP := 3.5          # a ball he knocks loose comes toward him this fast (and up PAINT_POP_UP)
 const PAINT_POP_UP := 4.0
 const PAINT_HOLD := 0.35        # s: and the carrier's teammates can't grab it this soon
@@ -908,14 +915,19 @@ func pressured(a: Athlete) -> bool:
 	return false
 
 
-## A shot by anyone but a heavy, with an anchored heavy of the other side within PRESSURE_BIG: he's protecting the rim.
-func contested_by_heavy(a: Athlete) -> bool:
-	if a.anchor:
-		return false
+## How much wider pressure makes a's shot: 1 when nobody's within PRESSURE_R (a heavy: PRESSURE_BIG), else the
+## tallest such defender's 1 + CONTEST x (his height / a's)^3: bigger robots shoot over smaller ones. A heavy in his
+## paint on anyone else's shot, x PAINT_CONTEST more (light x3.1, medium x2.4; a light on a medium is x1.3).
+func contest(a: Athlete) -> float:
+	var k := 1.0
 	for o in athletes:
-		if o.team != a.team and anchored(o) and o.center().distance_to(a.center()) < PRESSURE_BIG:
-			return true
-	return false
+		if o.team != a.team and not o.is_down() \
+				and o.center().distance_to(a.center()) < (PRESSURE_BIG if o.anchor else PRESSURE_R):
+			var f := 1.0 + CONTEST * pow(o.height() / a.height(), 3.0)
+			if anchored(o) and not a.anchor:
+				f *= PAINT_CONTEST
+			k = maxf(k, f)
+	return k
 
 
 ## In either paint: within PAINT_R of a hole's centre (flat).
@@ -937,11 +949,8 @@ func shot_spread(a: Athlete, quality: float) -> float:
 	var c := Arena.hole_center(attack_side(a.team))
 	var from := a.throw_point()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
-	var sigma := (0.2 + 0.035 * hd) * (1.9 - 1.3 * quality)
-	if contested_by_heavy(a):
-		sigma *= PAINT_CONTEST
-	elif pressured(a):
-		sigma *= 1.5
+	var sigma := (0.2 + 0.035 * hd * pow(SPREAD_ARM / a.arm, 2.0)) * (1.9 - 1.3 * quality)
+	sigma *= contest(a)
 	if not a.grounded:
 		sigma *= 1.15
 	return sigma
@@ -1367,7 +1376,8 @@ func _shoulder(a: Athlete, b: Athlete, dir: Vector3, impact: float) -> bool:
 	var dunking := b.state == Athlete.State.DUNK
 	var winding := b.charge >= 0.0
 	var wall := anchored(b)
-	var strip := had and not wall and b.state != Athlete.State.TRUCK and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND)
+	var strip := had and not wall and b.state != Athlete.State.TRUCK \
+			and ball_exposed(a, b, a.tackle_dir, SHOULDER_BEHIND if b.power < a.power * HOLDS_ON or dunking else -HOLDS_SIDE)
 	var bp := held_ball(b) if had else b.center()
 	if wall:
 		b.shove(dir, maxf(impact, BUMP_IMPACT) * PAINT_PUSH)   # a heavy in his paint: a shoulder just bounces off
@@ -1409,8 +1419,10 @@ func _swipes() -> void:
 				continue
 			var near := held_ball(b).distance_to(a.center()) <= SWIPE_REACH
 			# Not from a trucking heavy, a heavy in his paint, or a dashing medium (too big for a guard to reach in on).
+			# A bigger carrier (HOLDS_ON x the swiper's power: the light on the medium or the heavy) keeps the ball
+			# tucked: the swipe has to find it held well toward it (too big for the guards).
 			if near and b.state != Athlete.State.TRUCK and b.state != Athlete.State.DASH and not anchored(b) \
-					and ball_exposed(a, b, a.tackle_dir):
+					and ball_exposed(a, b, a.tackle_dir, -b.tuck if b.power >= a.power * HOLDS_ON else 0.0):
 				_steal(a, b)
 				break
 			if (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
