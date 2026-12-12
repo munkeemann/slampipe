@@ -38,9 +38,25 @@ PLAYING
     a robot. The Menu button (three lines, right of the screen) starts. X changes how good the bots
     are, Y goes to practice. Bots play every robot nobody took.
   - More people: pair more controllers (Bluetooth, or USB through a dock). Each one that presses A
-    on the join screen gets a robot and the screen splits. There's no online play.
+    on the join screen gets a robot and the screen splits. Or play online: see below.
   - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
   - Quit: Quit on the game's front menu, or the Steam button > Exit Game.
+
+PLAYING ONLINE
+  One machine hosts (a PC or a Deck), the others join it from their own. Everyone needs the same
+  release: the game says "Update your game" when they differ. Bots fill the robots nobody plays.
+  - Join: pick JOIN on the front menu. Type the host's address with the keypad under the box
+    (the d-pad moves to a key, A types it), or press Steam + X for the keyboard. Then Connect,
+    and take a robot on the host's join screen with A. The host starts the match.
+    The hosts you joined before are buttons on the same screen.
+  - Host: pick HOST. The top of the join screen shows this Deck's addresses and port: read one
+    out to whoever joins. When everyone has a robot, press the Menu button to start.
+  - In the same house, the host's home-network address (192.168...) is all you need.
+  - Over the internet, the host's router forwards UDP port 7777 to the host machine and you type
+    the host's public IP address. Or both of you use Tailscale (free, https://tailscale.com) and
+    type the host's Tailscale address (it starts with 100.); putting Tailscale on a Deck takes
+    some setting up in Desktop Mode (search the web for "Tailscale Steam Deck").
+  - The port is in Settings (Online port), if 7777 is taken.
 
 CONTROLS ON THE DECK
   move              left stick (or the d-pad)

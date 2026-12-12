@@ -9,9 +9,31 @@ HOW TO START
 PLAYING
   - From the menu, start a match. Bots fill every robot nobody is playing.
   - Up to 6 people can play on one PC: one on keyboard + mouse, the rest on gamepads
-    (split screen). There's no online play.
+    (split screen). Or play online: see PLAYING ONLINE below.
   - Practice (the sandbox) is for trying shots alone.
   - F1 shows the controls at any time. F11 or Alt+Enter toggles full screen. Esc pauses.
+
+PLAYING ONLINE
+  One PC hosts, the others join it from their own PCs. Everyone needs the same release:
+  the game says "Update your game" when they differ. Each PC can still have people on its
+  couch, and bots fill the robots nobody plays.
+  - Host: press HOST on the front menu. The top of the join screen shows this PC's addresses
+    and port. Read one out to whoever joins. People who join show up on the cards; when
+    everyone has a robot, press Start.
+  - Join: press JOIN, type the host's address (and the port if they changed it), Connect.
+    Then take a robot on the join screen as usual. The host starts the match.
+  Getting the two PCs to talk:
+  - Over the internet, the easy way is Tailscale (free, https://tailscale.com). Both of you
+    install it and sign in; the host shares their PC with the other person's account. The one
+    joining types the host's Tailscale address (it starts with 100.), shown on the host's screen.
+  - Or the host's router forwards UDP port 7777 to the host PC (the home-network address on the
+    host's screen), and the one joining types the host's public IP address ("what is my IP").
+  - In the same house, type the home-network address shown on the host's screen (192.168...).
+  - The first time you host, Windows asks whether Slampipe may use the network: tick Private
+    networks and click Allow. If you clicked Cancel, or nobody can connect: Windows Security >
+    Firewall & network protection > Allow an app through firewall > Change settings, find
+    Slampipe and tick Private (and Public if it still doesn't work over Tailscale).
+  - The port is in Settings (Online port), if 7777 is taken.
 
 CONTROLS          Keyboard + mouse          Gamepad
   move            WASD                      left stick

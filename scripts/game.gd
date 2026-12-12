@@ -20,6 +20,15 @@ extends Node3D
 ##                           --skill=0.6 bot skill 0..1
 ##                           --quit-after=SECONDS   (smoke tests)
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
+##                           --host      host an online match: straight to the join screen, open to other PCs
+##                           --join=ADDRESS[:PORT]   join one (its join screen, then the host's)
+##                           --port=N    the port for both (else the Online port setting, 7777)
+##                           --start-when=N   (host) start the match once N spots are taken from other PCs
+##                           --net-test, --net-goal-at=S, --net-rematch-at=S, --net-build=X, --leave-after=S|goal
+##                                       (tools/net_check.py)
+## Online (scripts/net/net.gd): the host runs everything as above; a joined PC's devices are "net<peer>:<dev>" in its
+## joined list and their robots get their intents from the network (Net.host_intents). A client mirrors the host's
+## match (Net.client_advance) instead of stepping its own, and sends its people's intents (Net.send_intents).
 ## Tools can set fake_humans before adding the node, turn off its processing and call step_tick / step_frame.
 ##
 ## Replays (scripts/view/replay.gd): every tick of a match (not practice) goes on Replay's tape. Replay.DELAY after a
@@ -70,6 +79,9 @@ var _replay_goal := {}          # the goal it's for
 var _replay_skip := false       # a click asked to skip it (the next tick ends it)
 var _replay_saved := {}         # what the replay changed on screen, to put back
 var fixed_alpha := -1.0         # tools stepping by hand: draw at this interpolation fraction, not the engine's
+var net: Net                    # online play (scripts/net/net.gd): off unless hosting or joined
+var _start_when := -1           # --start-when=N: the host starts once N spots are taken from other PCs
+var _paused_note := 0.0         # a client: when "PAUSED BY THE HOST" last went up
 
 
 func _ready() -> void:
@@ -101,6 +113,10 @@ func _ready() -> void:
 	audio.game = self
 	add_child(audio)
 	replay.sound.connect(audio.replay_event)
+	net = Net.new()
+	net.name = "Net"
+	net.game = self
+	add_child(net)
 	apply_settings()
 	Settings.apply_display()
 	var args := OS.get_cmdline_user_args()
@@ -113,7 +129,29 @@ func _ready() -> void:
 			_quit_after = float(a.substr(13))
 		elif a.begins_with("--humans="):
 			fake_humans = clampi(int(a.substr(9)), 0, 6)
-	if "--sandbox" in args:
+		elif a.begins_with("--start-when="):
+			_start_when = int(a.substr(13))
+	var port := int(Settings.val("net_port"))
+	var join_to := ""
+	for a in args:
+		if a.begins_with("--port="):
+			port = int(a.substr(7))
+		elif a.begins_with("--join="):
+			join_to = a.substr(7)
+	net.verbose = "--host" in args or join_to != ""
+	if "--host" in args:
+		if host_game(port) == "":
+			var k := 0
+			while joined.size() < fake_humans:
+				_join("fake%d" % k)
+				k += 1
+			_refresh_lobby()
+		else:
+			print("net: can't host: " + net.status)
+	elif join_to != "":
+		menus.show_screen("join")
+		join_game(join_to, port)
+	elif "--sandbox" in args:
 		_start_sandbox("fake0" if fake_humans > 0 else "kb1")
 	elif "--quick" in args or fake_humans > 0:
 		if "--quick" in args:
@@ -206,8 +244,9 @@ func _on_joy(device: int, connected: bool) -> void:
 
 # --- front menu ---
 
-## The front menu (or another of its screens: "practice", "settings", ...).
+## The front menu (or another of its screens: "practice", "settings", ...). Ends online play (hosting or joined).
 func enter_menu(screen: String = "front") -> void:
+	net.stop()
 	_leave_match()
 	mode = Mode.MENU
 	hud.show_mode("menu")
@@ -221,7 +260,82 @@ func watch_bots() -> void:
 
 
 func quit_game() -> void:
+	net.stop("The host closed the game.")
 	get_tree().quit()
+
+
+# --- online (scripts/net/net.gd) ---
+
+## The front menu's Host: open to other PCs on this port, then the join screen. "" when it's up, else what went
+## wrong (shown on a notice).
+func host_game(port: int = -1) -> String:
+	var err := net.host(port if port > 0 else int(Settings.val("net_port")))
+	if err != "":
+		net.status = err
+		menus.notice("CAN'T HOST", err)
+		return err
+	play_log.ui({"do": "host", "port": net.port})
+	joined.clear()
+	_enter_lobby()
+	return ""
+
+
+## The join screen's Connect: starts joining (the join screen's status line follows it). "" or what went wrong.
+func join_game(addr: String, port: int) -> String:
+	var err := net.join(addr, port)
+	if err != "":
+		net.status = err
+		net.status_bad = true
+	play_log.ui({"do": "join", "ok": err == ""})
+	return err
+
+
+## Net: joining failed (no answer, or the host refused): the join screen says why.
+func net_failed(why: String) -> void:
+	if mode == Mode.MENU:
+		menus.show_screen("join")
+	else:
+		enter_menu("join")
+	net.status = why
+	net.status_bad = true
+
+
+## Net: the connection to the host is gone (it left, or the line dropped): back to the front menu, saying so.
+func net_lost(why: String) -> void:
+	enter_menu()
+	menus.notice("DISCONNECTED", why)
+
+
+## Net (a client): the host's join screen, as it is now: {joined, skill}.
+func net_lobby(d: Dictionary) -> void:
+	joined = (d.get("joined", []) as Array).duplicate(true)
+	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
+	if mode != Mode.LOBBY:
+		_enter_lobby()
+	else:
+		_refresh_lobby()
+
+
+## Net (a client): the host started a match: {seed, roster, skill, ...}. Net writes its keyframe in after.
+func net_start(d: Dictionary) -> void:
+	joined = (d.get("roster", []) as Array).duplicate(true)
+	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
+	_start_match(false, int(d.get("seed", 1)))
+
+
+func refresh_lobby() -> void:
+	if mode == Mode.LOBBY:
+		_refresh_lobby()
+
+
+## How good the bots are now (0..1).
+func bot_level() -> float:
+	return SKILLS[skill_i][1]
+
+
+## The join screen's line under a person's tag.
+func device_label(dev: String) -> String:
+	return net.device_label(dev)
 
 
 ## Practice with this robot ("crusher" / "dasher" / "hopper"), opponents (Sandbox.Foes) and practice spot.
@@ -270,6 +384,7 @@ func _enter_lobby() -> void:
 	mode = Mode.LOBBY
 	hud.show_mode("lobby")
 	menus.show_screen("lobby")
+	net.lobby_entered()
 	_refresh_lobby()
 	_update_mouse()
 
@@ -334,10 +449,11 @@ func _join(device: String) -> void:
 
 
 func _lobby_input(presses: Dictionary) -> void:
+	presses.merge(net.take_presses())   # hosting: other PCs' devices ("net<peer>:<dev>"; never Start)
 	for dev in presses:
 		var p: Array = presses[dev]
 		var real: bool = dev == "kb1" or String(dev).begins_with("pad")
-		if "practice" in p and real:
+		if "practice" in p and real and not net.online():
 			menus.last_dev = dev
 			enter_menu("practice")
 			return
@@ -376,6 +492,37 @@ func _lobby_input(presses: Dictionary) -> void:
 			_start_match()
 			return
 	_refresh_lobby()
+	if _start_when > 0 and net.is_host():
+		var remote := 0
+		for j in joined:
+			if String(j.device).begins_with("net"):
+				remote += 1
+		if remote >= _start_when:
+			_start_when = -1
+			_start_match()
+
+
+## A client's join screen: its own devices join, pick and leave through the host (Start is the host's). Back with no
+## spot leaves the online game.
+func _client_lobby_input(presses: Dictionary) -> void:
+	for dev in presses:
+		var p: Array = presses[dev]
+		var real: bool = dev == "kb1" or String(dev).begins_with("pad")
+		if p.is_empty() or not real:
+			continue
+		var mine := false
+		for j in joined:
+			if j.device == net.my_device(dev):
+				mine = true
+		if ("back" in p or "cancel" in p) and not mine:
+			enter_menu()
+			return
+		var send := []
+		for x in p:
+			if x in ["join", "left", "right", "up", "down", "back", "cancel"]:
+				send.append(x)
+		if not send.is_empty():
+			net.send_press(dev, send)
 
 
 func _refresh_lobby() -> void:
@@ -386,14 +533,29 @@ func _refresh_lobby() -> void:
 			for j in joined:
 				if j.team == team and j.slot == slot:
 					r.tag = j.tag
-					r.device = Controls.label_for(j.device)
+					r.device = device_label(j.device)
 			rows.append(r)
 	var pads := 0
 	for k in controls:
 		if k.begins_with("pad"):
 			pads += 1
 	menus.update_lobby(rows, skill_i, pads)
+	menus.update_online(_online_info())
+	net.lobby_changed()
 
+
+## What the join screen and the pause and final-score menus say about online play: {role: "" / "host" / "client",
+## line, sub}.
+func _online_info() -> Dictionary:
+	if net.is_host():
+		var n := net.peer_count()
+		return {"role": "host", "line": "HOSTING   %s" % Net.address_line(net.port),
+				"sub": "%s.   Read your address out to whoever joins." % ("Nobody online yet" if n == 0
+				else ("1 PC joined" if n == 1 else "%d PCs joined" % n))}
+	if net.is_client():
+		return {"role": "client", "line": "ONLINE   joined %s, port %d" % [net.address, net.port],
+				"sub": "The host picks the bot skill and starts the match."}
+	return {"role": ""}
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -402,10 +564,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_F1:
 			toggle_controls()
 		KEY_F2:
-			if mode == Mode.LOBBY:
+			if mode == Mode.LOBBY and not net.is_client():
 				watch_bots()
 		KEY_F3:
-			if mode == Mode.LOBBY:
+			if mode == Mode.LOBBY and not net.is_client():
 				set_skill((skill_i + 1) % SKILLS.size())
 		KEY_BACKSPACE:
 			if mode == Mode.PAUSE or mode == Mode.OVER:
@@ -489,30 +651,40 @@ func _end_sandbox() -> void:
 	hud.show_sandbox(false)
 
 
-func _start_match(practice: bool = false) -> void:
+## seed >= 0: this seed (a client: the host's).
+func _start_match(practice: bool = false, seed: int = -1) -> void:
 	_end_replay(true)
 	_replay_wait = -1
 	_end_sandbox()
-	m = Match.new(seed_n)
-	seed_n += 1
+	m = Match.new(seed_n if seed < 0 else seed)
+	if seed < 0:
+		seed_n += 1
+	if net.is_client():
+		m.take_events()   # the mirror never steps: the opening's events come from the host
 	humans.clear()
 	fake.clear()
 	tags.clear()
 	players.clear()
+	net.before_match()
 	for j in joined:
 		var a := m.athletes[j.team * 3 + j.slot]
 		tags[a.id] = j.tag
-		players.append({"id": a.id, "tag": j.tag, "device": j.device})
-		if String(j.device).begins_with("fake"):
+		var dev := net.local_device(String(j.device))
+		if dev == "":
+			net.remote_player(a, String(j.device))   # another PC plays it
+			continue
+		players.append({"id": a.id, "tag": j.tag, "device": dev})
+		if dev.begins_with("fake"):
 			fake[a.id] = true
 		else:
 			a.human = true
-			humans[a.id] = j.device
+			humans[a.id] = dev
 	players.sort_custom(func(x, y): return int(x.tag.substr(1)) < int(y.tag.substr(1)))
 	replay.begin(tags)
 	bots.clear()
 	for a in m.athletes:
-		if not humans.has(a.id):
+		# Online: the host's bots play nobody another PC plays; a client's only drive its own --humans robots.
+		if not humans.has(a.id) and not net.drives(a.id) and (fake.has(a.id) or not net.is_client()):
 			bots.append(Bot.new(a, m, SKILLS[skill_i][1], seed_n))
 	for rv in robot_views:
 		rv.queue_free()
@@ -548,6 +720,7 @@ func _start_match(practice: bool = false) -> void:
 	play_log.match_start(self)
 	if sandbox != null:
 		sandbox.begin(self, players[0].id, players[0].device)
+	net.match_started()
 
 
 ## A robot for athlete a, its look from its role. A person's own tag goes on a layer only the other cameras show.
@@ -597,8 +770,9 @@ func _physics_process(dt: float) -> void:
 	step_tick(dt)
 
 
-## One simulation tick: devices, menus, intents, the match.
+## One simulation tick: the network, devices, menus, intents, the match.
 func step_tick(dt: float) -> void:
+	net.begin_tick(dt)
 	var presses := {}
 	for dev in controls:
 		presses[dev] = (controls[dev] as Controls).presses()
@@ -615,7 +789,10 @@ func step_tick(dt: float) -> void:
 					menus.back()
 					return
 		Mode.LOBBY:
-			_lobby_input(presses)
+			if net.is_client():
+				_client_lobby_input(presses)
+			else:
+				_lobby_input(presses)
 		Mode.MATCH:
 			if replay.active():
 				if _replay_tick(presses):
@@ -632,6 +809,8 @@ func step_tick(dt: float) -> void:
 						return
 			_play_tick(dt, presses)
 		Mode.PAUSE:
+			if net.is_client() and m != null:
+				_client_tick(dt, {}, true)   # the match goes on at the host (its bots play this PC's robots meanwhile)
 			for dev in presses:
 				var p: Array = presses[dev]
 				if menus.screen != "pause":
@@ -649,6 +828,13 @@ func step_tick(dt: float) -> void:
 					enter_menu()
 					return
 		Mode.OVER:
+			if net.is_client():
+				# The host picks rematch or change teams; Back here leaves.
+				for dev in presses:
+					if "back" in presses[dev] and (dev == "kb1" or String(dev).begins_with("pad")):
+						enter_menu()
+						return
+				return
 			for dev in presses:
 				if "start" in presses[dev]:
 					_start_match()
@@ -659,6 +845,9 @@ func step_tick(dt: float) -> void:
 
 
 func _play_tick(dt: float, presses: Dictionary) -> void:
+	if net.is_client():
+		_client_tick(dt, presses, false)
+		return
 	for id in humans:
 		var c: Controls = controls.get(humans[id])
 		var a := m.athletes[id]
@@ -670,6 +859,7 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 			pr = presses[humans[id]]
 		var axes := (split.cams[id] as PlayerCam).ground_axes() if split.cams.has(id) else cam.ground_axes()
 		c.fill(a.intent, pr, axes[0], axes[1])
+	net.host_intents(dt)   # hosting: the robots other PCs play
 	for b in bots:
 		if sandbox == null or sandbox.runs(b):
 			b.update(dt)
@@ -691,21 +881,68 @@ func _play_tick(dt: float, presses: Dictionary) -> void:
 			sandbox.on_event(e)
 	if sandbox == null:
 		_tape(dt, evs)
+	net.host_step(evs)   # hosting: the snapshot and these events to every PC
 	play_log.after_step(self)
 	audio.tick(dt)
 	if sandbox != null:
 		sandbox.after_step(dt)
 	if m.phase == Match.Phase.OVER:
-		mode = Mode.OVER
-		hud.show_mode("over")
-		hud.hide_card()
-		var w := -1
-		if m.score[0] != m.score[1]:
-			w = 0 if m.score[0] > m.score[1] else 1
-		menus.show_end("DRAW" if w < 0 else "%s WINS" % Match.team_name(w), "%d  -  %d" % [m.score[0], m.score[1]],
-				Color.WHITE if w < 0 else Hud.team_color(w))
-		menus.show_screen("over")
-		_update_mouse()
+		_show_over()
+
+
+## The final score.
+func _show_over() -> void:
+	mode = Mode.OVER
+	hud.show_mode("over")
+	hud.hide_card()
+	var w := -1
+	if m.score[0] != m.score[1]:
+		w = 0 if m.score[0] > m.score[1] else 1
+	menus.show_end("DRAW" if w < 0 else "%s WINS" % Match.team_name(w), "%d  -  %d" % [m.score[0], m.score[1]],
+			Color.WHITE if w < 0 else Hud.team_color(w))
+	menus.update_online(_online_info())
+	menus.show_screen("over")
+	_update_mouse()
+
+
+## A client's tick of a match: the next host tick drawn into the mirror (its events to the sounds, banners and the
+## replay's tape, like the host's own), then this PC's people's intents, from what they see, to the host. away: this
+## PC is in the pause menu (the host's bots play its robots meanwhile).
+func _client_tick(dt: float, presses: Dictionary, away: bool) -> void:
+	var evs := net.client_advance()
+	for e in evs:
+		play_log.event(e)
+		audio.event(e)
+		_on_event(e)
+	for id in humans:
+		var c: Controls = controls.get(humans[id])
+		var a := m.athletes[id]
+		if c == null or away:
+			a.intent.clear()
+			continue
+		var pr: Array[String] = []
+		if presses.has(humans[id]):
+			pr = presses[humans[id]]
+		var axes := (split.cams[id] as PlayerCam).ground_axes() if split.cams.has(id) else cam.ground_axes()
+		c.fill(a.intent, pr, axes[0], axes[1])
+	if net.advanced:
+		for b in bots:
+			b.update(dt)
+	for id in split.cams:
+		var pc := split.cams[id] as PlayerCam
+		m.athletes[id].intent.aim = pc.aim_dir()
+		m.athletes[id].intent.aim_from = pc.aim_from()
+	play_log.before_step(self)
+	net.send_intents(away)
+	if net.advanced:
+		_tape(dt, evs)
+		play_log.after_step(self)
+		audio.tick(dt)
+	if net.host_paused and _t - _paused_note > 1.0:
+		_paused_note = _t
+		hud.banner("PAUSED BY THE HOST", Color(1.0, 0.85, 0.35), 1.2)
+	if m.phase == Match.Phase.OVER and mode == Mode.MATCH:
+		_show_over()
 
 # --- the replay after a score ---
 
@@ -715,7 +952,7 @@ func _tape(dt: float, evs: Array[Dictionary]) -> void:
 	if _replay_wait > 0:
 		_replay_wait -= 1
 	for e in evs:
-		if e.type == "goal" and bool(Settings.val("replays")):
+		if e.type == "goal" and (net.host_replays if net.is_client() else bool(Settings.val("replays"))):
 			_replay_goal = e
 			_replay_wait = maxi(1, ceili(Replay.DELAY / dt - 0.001))
 
@@ -764,6 +1001,11 @@ func _start_replay() -> void:
 func _replay_tick(presses: Dictionary) -> bool:
 	var skip := _replay_skip
 	_replay_skip = false
+	if net.is_client():
+		# Nobody plays while it's on: the host's robots for this PC stand still (and stay this PC's).
+		for p in players:
+			m.athletes[p.id].intent.clear()
+		net.send_intents(false)
 	for dev in presses:
 		var p: Array = presses[dev]
 		var real: bool = dev == "kb1" or String(dev).begins_with("pad")
@@ -777,6 +1019,9 @@ func _replay_tick(presses: Dictionary) -> bool:
 	if skip:
 		_end_replay(true)
 		return true   # the press that skipped it is spent
+	if net.host_moved_on():
+		_end_replay(false)   # a client: the host's replay is over and play went on there
+		return false
 	if replay.over():
 		_end_replay(false)
 		return false
@@ -866,9 +1111,9 @@ func _on_event(e: Dictionary) -> void:
 func _process(dt: float) -> void:
 	_t += dt
 	if _quit_after > 0.0 and _t > _quit_after:
-		print("smoke: ran %.1f s, mode %s, score %s, views %d, replays %d%s" % [_t, Mode.keys()[mode],
+		print("smoke: ran %.1f s, mode %s, score %s, views %d, replays %d%s%s" % [_t, Mode.keys()[mode],
 				str(m.score) if m != null else "-", split.cams.size(), replays_shown,
-				("; " + sandbox.summary()) if sandbox != null else ""])
+				("; " + sandbox.summary()) if sandbox != null else "", net.summary()])
 		get_tree().quit()
 		return
 	step_frame(dt)
@@ -887,10 +1132,11 @@ func step_frame(dt: float) -> void:
 		hud.update_match(m)
 		return
 	var alpha := Engine.get_physics_interpolation_fraction() if fixed_alpha < 0.0 else fixed_alpha
-	if mode == Mode.PAUSE:
+	var live := mode == Mode.MATCH or (mode == Mode.PAUSE and net.is_client())   # a client's pause doesn't stop it
+	if not live:
 		alpha = 1.0
 	for i in robot_views.size():
-		robot_views[i].sync(m.athletes[i], alpha, dt if mode == Mode.MATCH else 0.0)
+		robot_views[i].sync(m.athletes[i], alpha, dt if live else 0.0)
 	ball_view.sync(m.ball, alpha, dt)
 	cam.follow(m.ball.pos, dt)
 	if mode == Mode.MATCH:
