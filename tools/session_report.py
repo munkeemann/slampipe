@@ -12,7 +12,8 @@ For each match: the score; per person (and the bots' totals, with a per-bot aver
 carries, passes, throws at the hole (and what the run-up added to them), fakes, dunks, hits, the melee button (tackles,
 shoulders: strips and bumps, steals and whiffs; with the ball spins, dashes, trucks), ball-hand switches, sprinting and
 speed, abilities and inputs; the robot types
-side by side; every score with the possession chain that led to it; possessions and how passing paid off; and how the
+side by side; every score with the possession chain that led to it; the set plays people called (1-4 / the d-pad:
+how often each, whether the bots ran it, did its job and scored); possessions and how passing paid off; and how the
 field was used (thirds along the length, five lanes across, x-spread, which way passes go).
 """
 import bisect, json, math, os, sys
@@ -492,6 +493,7 @@ class Match:
         self.type_table()
         self.input_table(people)
         self.score_list()
+        self.play_calls()
         self.possessions()
         self.field()
 
@@ -752,6 +754,35 @@ class Match:
             print("          " + self.chain_text(ch))
         solo = sum(1 for g, ch in self.goals if ch is not None and ch["passes"] == 0)
         print("    %d of %d scores had no pass in the possession before them" % (solo, len(self.goals)))
+
+    def play_calls(self):
+        """The set plays people called (scripts/play_log.gd: play_call, call_start, call_end, call_scored)."""
+        calls = [e for e in self.ev if e.get("type") == "play_call"]
+        if not calls:
+            return
+        print()
+        print("  Set plays called (1-4 / the d-pad)")
+        ends = [e for e in self.ev if e.get("type") == "call_end"]
+        for c in ("lob", "screen", "spread", "long"):
+            n = sum(1 for e in calls if e.get("call") == c)
+            if n == 0:
+                continue
+            ran = sum(1 for e in self.ev if e.get("type") == "call_start" and e.get("call") == c)
+            ce = [e for e in ends if e.get("call") == c]
+            done = sum(1 for e in ce if e.get("done"))
+            pts = sum(e.get("points", 0) for e in self.ev if e.get("type") == "call_scored" and e.get("call") == c)
+            scored = sum(1 for e in self.ev if e.get("type") == "call_scored" and e.get("call") == c)
+            why = {}
+            for e in ce:
+                if not e.get("done"):
+                    why[e.get("why") or "-"] = why.get(e.get("why") or "-", 0) + 1
+            who = sorted(set(e.get("who") for e in calls if e.get("call") == c))
+            print("    %-8s called %d (%s), run by the bots %d, did its job %d, scored %d (%d points), %.1f s each%s"
+                  % (
+                {"long": "GO LONG"}.get(c, c.upper()), n,
+                ", ".join(self.robots[i].short() if i in self.robots else str(i) for i in who), ran, done, scored, pts,
+                mean([e.get("secs", 0.0) for e in ce]) if ce else 0.0,
+                "; fell through: " + ", ".join("%s %d" % (k, v) for k, v in sorted(why.items())) if why else ""))
 
     def chain_text(self, ch):
         """A possession step by step: who had the ball, how far they carried it, and how it got to the next one."""

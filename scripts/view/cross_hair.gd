@@ -10,6 +10,9 @@ extends Control
 ## leaves (Match.LOFT higher: aim the crosshair lower than the arc you want, and the camera stays up).
 ## Their ability's name with a thin cooldown bar sits in a corner: under the tag (top left) when the screen is split,
 ## bottom left on a full screen. Ready is gold; cooling down is grey with the seconds left.
+## A set play called on their team (1-4 / the d-pad) shows as a word for a moment: LOB, SCREEN, SPREAD or GO LONG,
+## with the caller's tag in front when a teammate called it (Game, the "play_call" event). It sits just right of the
+## crosshair, level with it: clear of the bars, the controls card and Hud's banner and toast (which keep off it).
 
 const WHITE := Color(0.95, 0.97, 1.0)
 const SHADOW := Color(0, 0, 0, 0.7)
@@ -22,6 +25,9 @@ const STAMINA_BACK := Color(0, 0, 0, 0.45)
 const ABIL_READY := Color(1.0, 0.85, 0.35)
 const ABIL_WAIT := Color(0.62, 0.66, 0.72)
 const POWER_DOWN := Color(1.0, 0.5, 0.32)   # the power bar on its way back down (RobotView.POWER_DOWN over the head)
+const CALL_SIDE := 40.0        # the called play's word: its left edge this far right of the crosshair (canvas px at
+const CALL_W := 300.0          # scale 1), in a box this wide, level with the crosshair
+const CALL_FADE := 0.35        # s: it fades out over its last this-long
 
 var cam: Camera3D
 var athlete_id := -1
@@ -35,6 +41,8 @@ var tank := 1.0                # the role's tank (Athlete.ROLES[role].stamina): 
 var winded := false
 var _tag: Label
 var _abil: Label               # the ability's name (and seconds left while it cools down)
+var _call: Label               # the set play just called on this person's team (show_call)
+var _call_t := 0.0             # s it stays up
 var _abil_cd := 0.0
 var _abil_total := 1.0
 var _role := ""
@@ -57,6 +65,13 @@ func _init() -> void:
 	_abil.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
 	_abil.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_abil)
+	_call = Label.new()
+	_call.name = "Call"
+	_call.add_theme_constant_override("outline_size", 8)
+	_call.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
+	_call.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_call.visible = false
+	add_child(_call)
 
 
 func setup(p_cam: Camera3D, a: Athlete, tag: String, p_split: bool) -> void:
@@ -84,6 +99,7 @@ func _resize_tag() -> void:
 	_tag.position = Vector2(14, 8 + _top_inset)
 	_abil.add_theme_font_size_override("font_size", int(_abil_font()))
 	_abil.position = _abil_at()
+	_place_call()
 
 
 ## Where the ability's name goes: under the tag when split, bottom left on a full screen.
@@ -138,16 +154,50 @@ func center() -> Vector2:
 	return size * 0.5 - Vector2(0.0, size.y * 0.5 * reticle)
 
 
-## The crosshair's marks and the power bar under it, in the parent canvas's coordinates (Hud keeps its big text off it).
+## The crosshair's marks and the power bar under it (and a called play's word while it's up), in the parent canvas's
+## coordinates (Hud keeps its big text off it).
 func marks_rect() -> Rect2:
 	var k := _scale()
-	return Rect2(position + center() - Vector2(22.0, 22.0) * k, Vector2(44.0, 66.0) * k)
+	var r := Rect2(position + center() - Vector2(22.0, 22.0) * k, Vector2(44.0, 66.0) * k)
+	if _call.visible:
+		r = r.merge(Rect2(position + _call.position, _call.size))
+	return r
+
+
+## A set play called on this person's team: `text` under the bars, in col, for secs (then it fades).
+func show_call(text: String, col: Color, secs: float) -> void:
+	_call.text = text
+	_call.add_theme_color_override("font_color", col)
+	_call_t = secs
+	_call.visible = true
+	_call.modulate.a = 1.0
+	_place_call()
+
+
+## Called every frame (SplitScreen.update): the called play's word counts down and fades.
+func tick_call(dt: float) -> void:
+	if _call_t <= 0.0:
+		return
+	_call_t -= dt
+	_call.modulate.a = clampf(_call_t / CALL_FADE, 0.0, 1.0)
+	if _call_t <= 0.0:
+		_call.visible = false
+
+
+func _place_call() -> void:
+	if _call == null:
+		return
+	var k := _scale()
+	_call.add_theme_font_size_override("font_size", int(maxf(28.0 * k, 20.0)))
+	_call.size = Vector2(CALL_W * k, 0.0)
+	_call.position = center() + Vector2(CALL_SIDE * k, -_call.size.y * 0.5)
 
 
 ## Called every frame: where the crosshair sits (PlayerCam.reticle_frac).
 func set_reticle(frac: float) -> void:
 	if not is_equal_approx(frac, reticle):
 		reticle = frac
+		_place_call()
 		queue_redraw()
 
 
@@ -248,7 +298,8 @@ func stamina_state() -> Dictionary:
 func debug_state() -> Dictionary:
 	return {"color": color, "tag": _tag.text, "tag_visible": _tag.visible, "tag_rect": Rect2(_tag.position, _tag.size),
 			"ability": _abil.text, "ability_ready": _abil_cd <= 0.0, "ability_rect": Rect2(_abil.position, _abil.size),
-			"ability_bar": _abil_bar(), "top_inset": _top_inset}
+			"ability_bar": _abil_bar(), "top_inset": _top_inset, "call": _call.text if _call.visible else "",
+			"call_rect": Rect2(_call.position, _call.size)}
 
 
 ## For tools/ui_shot.gd: everything _draw paints, as plain shapes in this overlay's own coordinates.

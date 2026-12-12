@@ -34,6 +34,10 @@ const PASS_SPEED := 19.0
 const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
+# A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
+# counts: Athlete.play_call / play_calls and a "play_call" event; the bots' playbook (Bot.book) answers it. While the
+# play is live, the person on the ball has Intent.play_to: a throw of theirs that isn't a shot is the play's pass.
+const CALLS := ["lob", "screen", "spread", "long"]
 const TACKLE_AOE_R := 2.6      # a heavy's tackle goes off as soon as anyone is this close, and hits everyone this close
 const AOE_SHARE := 0.65        # ...each at least this share of his speed, whichever way they stand
 const TACKLE_REACH := 0.5     # on top of both bodies' radii
@@ -148,6 +152,7 @@ var shot_error_scale := 1.0    # tests set 0 for perfect throws
 var possession := [0.0, 0.0]
 var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
 var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
+var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
 
 
 static func attack_side(team: int) -> int:
@@ -351,6 +356,10 @@ func step(dt: float) -> void:
 						return
 			if ball.holder != null:
 				possession[ball.holder.team] += dt
+	for a in athletes:
+		if a.intent.call != "":
+			_call(a, a.intent.call)
+			a.intent.call = ""   # (a press: used up)
 	_actions(dt)
 	for a in athletes:
 		if a.state == Athlete.State.DUNK:
@@ -460,6 +469,23 @@ func _actions(dt: float) -> void:
 					shoot(a)
 		elif a.charge >= 0.0:
 			shoot(a)
+
+
+## A set play called (Intent.call). It counts on offence, in play: the caller's team has the ball.
+func _call(a: Athlete, call: String) -> void:
+	var h := ball.holder
+	if phase != Phase.PLAY or h == null or h.team != a.team or not (call in CALLS):
+		return
+	a.play_call = call
+	a.play_calls += 1
+	_count("calls")
+	_event({"type": "play_call", "who": a.id, "call": call, "ball": h.id})
+
+
+## An event from outside the rules (the bots' playbook: how a person's call went). Never on a mirror.
+func note(e: Dictionary) -> void:
+	if not mirror:
+		_event(e)
 
 
 ## What a person's aim (a.intent.aim / aim_from) points at right now, for their crosshair and for their throws.
@@ -747,9 +773,14 @@ func pass_ball(a: Athlete) -> void:
 		_throw_person(a, a.throw_point())
 		return
 	if a.intent.pass_time > 0.0:
-		pass_to_point(a, pick_receiver(a), a.intent.pass_at, a.intent.pass_time)
+		pass_to_point(a, pick_receiver(a), a.intent.pass_at, a.intent.pass_time, {}, a.intent.pass_exact)
 		return
-	var r := pick_receiver(a)
+	_lead_pass(a, pick_receiver(a))
+
+
+## A bot's pass to r (null: into space, the way it moves): led to where r will be when it gets there, at passing pace
+## (a longer one flies higher), within the arm. extra goes into the pass event.
+func _lead_pass(a: Athlete, r: Athlete, extra: Dictionary = {}) -> void:
 	var from := a.throw_point()
 	var w := inherited(a)
 	var pace := pace_of(a)
@@ -777,13 +808,17 @@ func pass_ball(a: Athlete) -> void:
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
-	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w})
+	var e := {"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w}
+	e.merge(extra)
+	_event(e)
 
 
 ## A pass to a chosen point at a chosen moment (the bots' alley-oop lob and lead passes: Intent.pass_at /
 ## pass_time): from a's hand through `point` `t` s from now if the arm can manage it, else within_arm's nearest throw.
-## It homes in on r like any pass (r may be null: a pass into space). Emits the usual pass event, with "lob": true.
-func pass_to_point(a: Athlete, r: Athlete, point: Vector3, t: float) -> void:
+## It homes in on r like any pass (r may be null: a pass into space) unless exact. Emits the usual pass event, with
+## "lob": true (and extra).
+func pass_to_point(a: Athlete, r: Athlete, point: Vector3, t: float, extra: Dictionary = {},
+		exact: bool = false) -> void:
 	var from := a.throw_point()
 	var w := inherited(a)
 	var d := point - from
@@ -792,10 +827,12 @@ func pass_to_point(a: Athlete, r: Athlete, point: Vector3, t: float) -> void:
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
 	v = within_arm(from, point, v, a.arm * pace, w)
 	_release(a, from, v, "pass")
-	ball.pass_target = r
+	ball.pass_target = null if exact else r
 	_count("passes")
 	_count("lobs")
-	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w, "lob": true})
+	var e := {"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w, "lob": true}
+	e.merge(extra)
+	_event(e)
 
 
 ## A person's throw: see the note at the top. Released as a "pass" so anyone can catch it; the event says shot or
@@ -835,6 +872,16 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 
 func _throw_person(a: Athlete, from: Vector3) -> void:
 	var pt := person_throw(a, from)
+	var mate := _play_mate(a, pt)
+	if mate != null:
+		# A called play's pass (Intent.play_to): to the teammate the play is for, where the play wants it.
+		_face_throw(a)
+		_count("play_passes")
+		if a.intent.pass_time > 0.0:
+			pass_to_point(a, mate, a.intent.pass_at, a.intent.pass_time, {"play": true}, a.intent.pass_exact)
+		else:
+			_lead_pass(a, mate, {"play": true})
+		return
 	var hit: Dictionary = pt.hit
 	var c := Arena.hole_center(attack_side(a.team))
 	var real: bool = pt.real
@@ -862,6 +909,21 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 		var e := {"type": "pass", "who": a.id, "to": hit.who, "real": real, "power": power}
 		e.merge(detail)
 		_event(e)
+
+
+## The teammate a person's throw goes to as their called play's pass (Intent.play_to), or null: the throw goes where the
+## crosshair says. Not a shot (at the hole they attack), and not with the crosshair right on another teammate.
+func _play_mate(a: Athlete, pt: Dictionary) -> Athlete:
+	var to := a.intent.play_to
+	if to < 0 or to >= athletes.size() or pt.at_hole:
+		return null
+	var r := athletes[to]
+	if r == a or r.team != a.team or r.is_down():
+		return null
+	var who: int = (pt.hit as Dictionary).get("who", -1)
+	if who >= 0 and who != to and athletes[who].team == a.team:
+		return null
+	return r
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
