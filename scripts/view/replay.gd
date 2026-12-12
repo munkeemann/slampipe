@@ -162,7 +162,8 @@ func record(m: Match, events: Array, spin: Quaternion = Quaternion.IDENTITY) -> 
 					f["fx"] = []
 				f.fx.append(e.duplicate())
 			"kickoff":
-				f["kickoff"] = true
+				if not e.get("inbound", false):
+					f["kickoff"] = true   # (the inbound chute moves nobody: a replay may go back past it)
 			"goal":
 				f["goal"] = e.duplicate()
 		if not f.has("ev"):

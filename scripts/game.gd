@@ -1303,12 +1303,15 @@ func _on_event(e: Dictionary) -> void:
 		"overtime":
 			hud.banner("OVERTIME  -  next score wins", Color(1.0, 0.85, 0.35), 2.5)
 		"kickoff":
-			split.reset_behind(m)
+			if not e.get("inbound", false):
+				split.reset_behind(m)   # (the inbound moves nobody: the cameras stay where they are)
 			if e.get("kick", false):
 				hud.toast("KICKOFF", Hud.team_color(e.team), 1.2)
 			if e.get("tipoff", false):
 				split.look_at_drop(m)
 				hud.banner("TIP-OFF", Color(1.0, 0.85, 0.35), Match.TIPOFF_HOLD + 0.3)
+		"inbound":
+			hud.toast("INBOUND", Hud.team_color(e.team), maxf(float(e.get("inv", 1.0)), 0.8))
 		"tipoff_count":
 			hud.toast(str(e.n), Color.WHITE, Match.TIPOFF_BEAT * 0.9)
 		"tipoff_drop":

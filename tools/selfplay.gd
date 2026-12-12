@@ -276,7 +276,9 @@ func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary,
 				_mean(pace.get("pick_s", [])), maxf(_mean(pace.get("pick_s", [])) - Match.CHUTE_RISE, 0.0),
 				total.get("chute_loose", 0.0), total.get("shielded", 0.0), total.get("inv_ends_pass", 0.0)])
 		var pr: Array = pace.get("press", [])
-		print("  the defence pressed %d of %d (the bots' plan)" % [pr.count(1.0), pr.size()])
+		print("  the defence pressed %d of %d (the bots' plan): kept 5 s %.0f%% pressed, %.0f%% not; hit in the 2 s after %.0f%% / %.0f%%" % [
+				pr.count(1.0), pr.size(), 100.0 * _mean(pace.get("kept_press", [])), 100.0 * _mean(pace.get("kept_back", [])),
+				100.0 * _mean(pace.get("hit_press", [])), 100.0 * _mean(pace.get("hit_back", []))])
 	if kick:
 		var n := maxf(total.get("kicks", 0.0), 1.0)
 		print("  kicks %d (%.1f a match): caught %d, picked up %d, onside recoveries %d, touchbacks %d; auto %d" % [
@@ -521,7 +523,9 @@ class Tally:
 	# The pace block: per game lists (gap: s between scores; play_gap: the same, clock time; poss: s a possession;
 	# kept: 1/0 per restart; auto, kick_wait, ret_why: the kickoff's).
 	var pace := {"gap": [], "play_gap": [], "poss": [], "kept": [], "auto": [], "kick_wait": [], "ret_why": [],
-			"gain5": [], "from5": [], "up5": [], "hit_in": [], "hit_after": [], "pick_s": [], "press": []}
+			"gain5": [], "from5": [], "up5": [], "hit_in": [], "hit_after": [], "pick_s": [], "press": [],
+			"kept_press": [], "kept_back": [], "hit_press": [], "hit_back": []}
+	var pressing := -1            # the inbound under way: 1 the bots' defence pressed it, 0 fell back, -1 not an inbound
 	var p_team := -1              # who has possession now (the last team to take the ball), -1 nobody
 	var p_t0 := 0.0
 	var last_goal_t := -1.0
@@ -541,7 +545,7 @@ class Tally:
 		p_t0 = at
 
 	func _restart(t: int, at: float) -> void:
-		due.append([at + 5.0, t, goals_by[t], m.ball.pos.z])
+		due.append([at + 5.0, t, goals_by[t], m.ball.pos.z, pressing])
 		if m.ball.holder != null:
 			_first_hold(m.ball.holder, at)
 
@@ -549,13 +553,15 @@ class Tally:
 	## same second, inv_time, after the touch).
 	func _first_hold(a: Athlete, at: float) -> void:
 		_first_done()
-		first = {"who": a.id, "t": at, "safe": at + m.inv_time, "hit_in": 0.0, "hit_after": 0.0}
+		first = {"who": a.id, "t": at, "safe": at + m.inv_time, "hit_in": 0.0, "hit_after": 0.0, "press": pressing}
 
 	func _first_done() -> void:
 		if first.is_empty():
 			return
 		pace.hit_in.append(first.hit_in)
 		pace.hit_after.append(first.hit_after)
+		if int(first.get("press", -1)) >= 0:
+			pace["hit_press" if int(first.press) == 1 else "hit_back"].append(first.hit_after)
 		first = {}
 
 	func finish() -> void:
@@ -578,6 +584,8 @@ class Tally:
 		while not due.is_empty() and m.time >= float(due[0][0]):
 			var d: Array = due.pop_front()
 			pace.kept.append(1.0 if p_team == int(d[1]) or goals_by[int(d[1])] > int(d[2]) else 0.0)
+			if int(d[4]) >= 0:
+				pace["kept_press" if int(d[4]) == 1 else "kept_back"].append(pace.kept[-1])
 			if goals_by[int(d[1])] == int(d[2]) and m.phase == Match.Phase.PLAY:
 				var s := Match.attack_side(int(d[1]))
 				pace.gain5.append((m.ball.pos.z - float(d[3])) * s)
@@ -636,6 +644,7 @@ class Tally:
 			"pickup", "catch", "intercept", "block", "steal", "give":
 				_possess(m.athletes[e.who].team, e.t)
 			"goal":
+				pressing = -1
 				goals_by[e.team] += 1
 				if p_team >= 0:
 					pace.poss.append(e.t - p_t0)
@@ -654,6 +663,7 @@ class Tally:
 				var bk := Bot.book(m)
 				if bk.has("inbound"):
 					pace.press.append(1.0 if bk.inbound.press else 0.0)
+					pressing = 1 if bk.inbound.press else 0
 			"inbound":
 				# The inbound: the team that let it in picks it up out of the chute.
 				pace.pick_s.append(e.secs)

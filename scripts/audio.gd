@@ -101,6 +101,7 @@ const HOOKS := {
 	"play_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # a set play called (1-4 / the d-pad)
 	"def_call": ["call_lob", "call_screen", "call_spread", "call_long"],    # a defence called (the same keys)
 	"jump_ball": ["bump"],
+	"chute_open": ["jet"], "inbound": ["boost"], "shielded": ["hold"], "inv_end": ["whiff"],   # the inbound chute
 	"kick_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # lined up for a kickoff: a formation
 	"@ball": ["ball_floor", "ball_ramp", "ball_glass", "rim"],
 	"@skrrt": ["skrrt"], "@launch": ["launch"], "@land": ["land"], "@step": ["step"], "@reassemble": ["reassemble"],
@@ -625,6 +626,22 @@ func event(e: Dictionary) -> void:
 			var nm := "call_" + String(e.get("key", ""))
 			if who != null and SOUNDS.has(nm) and team_here(who.team):
 				play(nm, 0.0, 1.0, false)
+		"chute_open":
+			# The inbound chute (the whistle is the "kickoff"'s): the hatch hisses open and the ball lifts out.
+			var hatch: Variant = e.get("at", null)
+			if hatch is Vector3:
+				play_at("jet", hatch, -4.0, 0.72)
+		"inbound":
+			if who != null:
+				play_at("boost", who.pos, -2.0, 1.3)   # picked up out of the chute: the shield goes up
+		"shielded":
+			# A hit that came off an invincible robot: a dull clonk, the carrier holding on.
+			var on4: Variant = m.athletes[int(e.on)] if int(e.get("on", -1)) >= 0 and int(e.on) < m.athletes.size() else null
+			if on4 != null:
+				play_at("hold", (on4 as Athlete).pos, -3.0, 0.8)
+		"inv_end":
+			if who != null and e.get("why", "") == "time":
+				play_at("whiff", who.pos, -8.0, 1.35)   # the shield gone: open season
 		"jump_ball":
 			# Robots of both teams going up for the same pass: the clank of bodies meeting, where it was.
 			var at: Variant = e.get("pos", null)

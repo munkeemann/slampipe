@@ -86,6 +86,7 @@ func _init() -> void:
 	_inbound_shield()
 	_inbound_ring()
 	_inbound_bots()
+	_inbound_def_call()
 	_restart_modes()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
@@ -4958,3 +4959,31 @@ func _restart_modes() -> void:
 			and Settings.about("restart").contains("Inbound to start") and Settings.fraction("restart") < 0.0,
 			"Settings: the restart row steps Inbound > %s, a bad value is refused" % " > ".join(steps))
 	Settings.put("restart", keep)
+
+
+## The d-pad's defensive calls during an inbound: the team defending it calls one as the ball comes up (and its bots
+## play it from the hatch), the team whose ball is in the chute can't (its keys do nothing there).
+func _inbound_def_call() -> void:
+	var m := chute_match(87)
+	var o := m.athletes[2]
+	var t := m.athletes[5]
+	o.intent.def_calls = true
+	t.intent.def_calls = true
+	o.intent.call = "lob"
+	t.intent.call = "spread"
+	var evs := run(m, DT)
+	var dc := find(evs, "def_call")
+	ok(m.ball.chute != "" and dc.get("team", -1) == 0 and dc.get("call", "") == "blitz" and count_type(evs, "def_call") == 1
+			and m.defence[0] == "blitz" and m.defence[1] == "", "during an inbound the defence's d-pad calls BLITZ (%s); the inbounding team's key does nothing" % str(dc))
+	var b := Bot.new(m.athletes[1], m, 0.6, 3)
+	m.athletes[1].spawn(m.ball.chute_at.x + 8.0, m.ball.chute_at.z - 8.0, Vector3(0, 0, 1))
+	b.update(DT)
+	ok(b.doing == "blitz", "and its bots play it from the hatch on (doing %s)" % b.doing)
+
+
+func count_type(evs: Array[Dictionary], type: String) -> int:
+	var n := 0
+	for e in evs:
+		if e.type == type:
+			n += 1
+	return n

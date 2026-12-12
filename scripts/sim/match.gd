@@ -3028,7 +3028,9 @@ func _kick_clear() -> void:
 #   The safety valve: not picked up within chute_wait s of coming up, it drops where it is, a loose ball like any other.
 #   Whoever picks it up is invincible for inv_time s (Athlete.inv_t): no tackle, shoulder, swipe, SLAM, truck, sack,
 #   swat, lead block or pancake knocks it down or takes the ball (shielded); a lunge into it bounces off and a swipe
-#   comes off it. The defence can stand as close as it likes (bodies still push) and hit the moment it's over. With
+#   comes off it. Nor can it hit anyone (no melee, no SLAM, no truck or lead block of its own), so a heavy can't bully
+#   through the press with it. The defence can stand as close as it likes (bodies still push) and hit the moment it's
+#   over. With
 #   inv_pass_ends (on to start) letting go of the ball ends it early: the protection is for the pick-up.
 # Events: "kickoff" {team (inbounding), inbound: true, at} and "chute_open" {team, at, rise, wait, inv, near (flat m
 # from the hatch to each inbounding robot, by id)} as the hatch opens, then "play"; "chute_up" {team, secs} when the
