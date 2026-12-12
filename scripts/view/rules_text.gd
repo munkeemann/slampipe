@@ -11,7 +11,7 @@ extends RefCounted
 
 ## The pages, in order. title: the page's heading; tab: its name on the tab row (the title if none); lead: the one
 ## line to remember; lines: the rest. kind "robots" adds a column per robot (ROBOTS below), "plays" the play calls
-## (PLAYS below), both between the lead and the lines.
+## (PLAYS below), "defences" the defensive calls (DEFENCES below), all between the lead and the lines.
 const PAGES := [
 	{"title": "THE MATCH", "tab": "MATCH",
 		"lead": "3 v 3 for {length}. Get the ball in their hole: a throw scores {throw}, a dunk {dunk}.",
@@ -113,6 +113,14 @@ const PAGES := [
 		"lines": [
 			"Bots run their own plays too: pick and roll, alley-oop, drive and kick, the go route.",
 		]},
+	{"title": "DEFENCE", "kind": "defences",
+		"lead": "No ball? The same keys call a defence, and your bot teammates play it.",
+		"lines": [
+			"It holds until your team gets the ball or play restarts. Press another to switch.",
+			"JUMP BALL: a pass coming down among both teams, someone jumping, goes to the best jump.",
+			"   Being up counts, meeting it at the top of your jump counts most, then size. Too close: it's tipped loose.",
+			"Settings > Developer turns either off. Online, jump balls are the host's.",
+		]},
 	{"title": "TEAMS",
 		"lead": "Bots play every robot nobody plays.",
 		"lines": [
@@ -133,6 +141,14 @@ const PLAYS := [
 	["Left", "2", "SCREEN", "Pick and roll: a teammate frees you from your man, then rolls to the rim."],
 	["Right", "3", "SPREAD", "Teammates spread out for a kick-out pass."],
 	["Down", "4", "GO LONG", "A teammate runs deep."],
+]
+
+## The defensive calls (page DEFENCE): the same keys without the ball (Match.DEF_CALLS), the same columns.
+const DEFENCES := [
+	["Up", "1", "BLITZ", "Both teammates rush the carrier, the {heavy} too."],
+	["Left", "2", "MAN", "Each teammate marks one of theirs, tight and goal-side."],
+	["Right", "3", "ZONE", "Teammates sit in the passing lanes and jump the pass."],
+	["Down", "4", "SPY", "One shadows their slasher (their {medium}); the other guards the paint."],
 ]
 
 ## The robots page, a column each: role, what it's like, and the melee button without and with the ball. The

@@ -2,7 +2,8 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick|jumpball
+##       |defcall]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -37,10 +38,17 @@ extends SceneTree
 ## along the kick line with the scorer on the centre spot holding the ball, the receivers deep in their half, and the
 ## two lines on the floor. kick: --after s after that kickoff's kick, the ball in the air. --cam=close for either: high
 ## up the side, looking down the receivers' half.
+## jumpball: a long lob from orange's guard coming down at centre court onto orange's Vector, teal's Vector and teal's
+## light (Match.jump_balls): each jumps to meet it at the top of its jump (orange's on time, teal's Vector a touch
+## early, the light late), and the picture is the moment before the first hand gets to it; --cam=close is low and off
+## to the side, looking up at the ball over the three of them. It says how the contest then goes.
+## defcall: a defensive call (Match.DEF_CALLS): teal's guard brings the ball up, orange's guard (a person) calls BLITZ
+## without the ball, and --after s later (docs/renders/def_call.png: --after=0.9) orange's two bots are on their way at
+## the carrier, the Sentinel out of its paint too; --cam=close is high off to the side, looking down on all three.
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup", "block", "sack"]
+		"blowup", "block", "sack", "jumpball", "defcall"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -249,6 +257,10 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					"note": "%s %.2f s after the hit: %s, skin %s, %d of %d parts showing" % [me.role, _after_s,
 					Athlete.State.keys()[me.state], "showing" if v._skin != null and v._skin.is_visible_in_tree()
 					else "hidden", shown, v.piece_count()]}
+		"jumpball":
+			out = _jump_ball_pose(m, views, ballv, pc)
+		"defcall":
+			out = _def_call_pose(m, views, ballv, pc)
 		"block":
 			var car := m.athletes[2]
 			var bk := m.athletes[0]
@@ -310,6 +322,114 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					Athlete.State.keys()[c.state], c.stagger]}
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
+
+
+## The jumpball shot (the header): staged to the moment before the contest; how it then goes is played out on a copy
+## of the match's state afterwards (Match.jump_score) and said in the note.
+func _jump_ball_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam) -> Dictionary:
+	m.jump_balls = true
+	var by := m.athletes[2]
+	by.spawn(0.6, -17.0, Vector3(0, 0, 1))
+	var jumpers := {1: [Vector3(-0.55, 0, 0.2), 0.0], 4: [Vector3(0.5, 0, -0.25), 0.07], 5: [Vector3(0.25, 0, 1.25), -0.12]}
+	for id in jumpers:
+		var p: Vector3 = jumpers[id][0]
+		m.athletes[id].spawn(p.x, p.z, Vector3(0, 0, -1) if m.athletes[id].team == 1 else Vector3(0, 0, 1))
+	var b := m.ball
+	b.holder = null
+	b.tipoff = false
+	b.kind = "pass"
+	b.thrower = by
+	b.pass_target = null
+	b.at_hole = false
+	b.flight = 0.0
+	b.pos = Vector3(0.6, 3.0, -16.0)
+	b.prev_pos = b.pos
+	var meet := Vector3(0.0, 4.9, 0.0)
+	var t := 1.5
+	b.vel = Vector3((meet.x - b.pos.x) / t, (meet.y - b.pos.y + 0.5 * Ball.GRAVITY * t * t) / t, (meet.z - b.pos.z) / t)
+	var due := func(r: Athlete) -> float:
+		var jv := Athlete.JUMP_V * r.jump_mult
+		var reach := r.pos.y + jv * jv / (2.0 * Athlete.GRAVITY) + r.height() + 0.3 + 0.8
+		var disc := b.vel.y * b.vel.y + 2.0 * Ball.GRAVITY * (b.pos.y - reach)
+		if disc < 0.0 or b.vel.y > 0.0 and b.pos.y < reach:
+			return INF
+		return maxf((b.vel.y + sqrt(disc)) / Ball.GRAVITY, 0.0) - jv / Athlete.GRAVITY
+	_stage(m, views, ballv, pc, 1, 200, func(_i):
+		for id in jumpers:
+			var r: Athlete = m.athletes[id]
+			r.intent.jump = r.grounded and r.air_time == 0.0 and due.call(r) <= float(jumpers[id][1]),
+		func(_i, _e):
+			var near := INF
+			for id in jumpers:
+				near = minf(near, m._dist_to_body(m.athletes[id], b.pos))
+			return b.vel.y < 0.0 and near < Match.GRAB_REACH + 0.35)
+	var lines := []
+	for id in jumpers:
+		var r: Athlete = m.athletes[id]
+		lines.append("%s %s %s, %.2f m up" % [Match.team_name(r.team).to_lower(), r.role,
+				"in the air" if not r.grounded else "on the ground", r.pos.y])
+	# Then: on a few more ticks (the views stay as posed: that's the picture), who gets it.
+	var bkeep := [b.pos, b.vel]
+	var res := "nobody yet"
+	for i in 30:
+		for id in jumpers:
+			m.athletes[id].intent.jump = false
+		m.step(DT)
+		var jb: Dictionary = {}
+		for e in m.take_events():
+			if e.type == "jump_ball":
+				jb = e
+		if not jb.is_empty():
+			var sc := []
+			for x in jb.scores:
+				sc.append("%s %.0f" % [m.athletes[x.who].label if m.athletes[x.who].label != "" else str(x.who), x.score])
+			res = "JUMP BALL %s (%s)" % ["tipped" if jb.tipped else "won by athlete %d" % jb.who, ", ".join(sc)]
+			break
+	var mid := Vector3(0.0, 0, 0.3)
+	return {"focus": mid, "cam_pos": mid + Vector3(7.2, 1.6, 3.2), "cam_look": mid + Vector3(0, 3.4, 0),
+			"note": "ball %.2f m up, coming down at %.1f m/s; %s. Next: %s" % [bkeep[0].y, -bkeep[1].y, "; ".join(lines), res]}
+
+
+## The defcall shot (the header): orange's guard, a person, calls BLITZ (the 1 key: Match.DEF_CALLS) with teal's
+## guard bringing the ball up, and orange's two bots (Bot, "defensive calls") play it for --after s.
+func _def_call_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam) -> Dictionary:
+	var me := m.athletes[2]
+	me.human = true
+	me.spawn(4.0, -15.0, Vector3(0, 0, 1))
+	var car := m.athletes[5]
+	car.spawn(-1.0, -9.0, Vector3(0, 0, -1))
+	m.give_ball(car)
+	m.athletes[3].spawn(8.0, -24.0, Vector3(0, 0, -1))
+	m.athletes[4].spawn(-10.0, -20.0, Vector3(0, 0, -1))
+	m.athletes[0].spawn(1.0, -33.0, Vector3(0, 0, 1))
+	m.athletes[1].spawn(9.0, -19.0, Vector3(0, 0, 1))
+	var bots: Array[Bot] = [Bot.new(m.athletes[0], m, 1.0, 301), Bot.new(m.athletes[1], m, 1.0, 302)]
+	for bt in bots:
+		bt.playbook = false
+	var flat := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+	var start := [flat.call(m.athletes[0].pos, car.pos), flat.call(m.athletes[1].pos, car.pos)]
+	var secs := _after_s
+	var box := {"called": -1}
+	_stage(m, views, ballv, pc, 0, maxi(1, int(secs / DT)), func(i):
+		me.intent.clear()
+		me.intent.def_calls = true
+		me.intent.call = "lob" if i == 0 else ""
+		for t in [3, 4, 5]:
+			m.athletes[t].intent.clear()
+		car.intent.move = Vector3(0.15, 0, -1).normalized()   # (bringing it up, not in a hurry)
+		for bt in bots:
+			bt.update(DT),
+		func(i, evs):
+			for e in evs:
+				if e.type == "def_call" and box.called < 0:
+					box.called = i
+			return false)
+	var mid := (m.athletes[0].pos + m.athletes[1].pos + car.pos) / 3.0
+	return {"focus": mid, "cam_pos": mid + Vector3(13.0, 8.5, -6.0), "cam_look": mid + Vector3(0, 0.5, 0),
+			"note": "%s at tick %d; %.2f s on: the Sentinel (%s) %.1f -> %.1f m from the carrier, %.1f m from its hole; the Vector (%s) %.1f -> %.1f m" % [
+			("DEF " + String(m.defence[0]).to_upper()) if box.called >= 0 else "NO CALL", box.called, secs,
+			bots[0].doing, start[0], flat.call(m.athletes[0].pos, car.pos), flat.call(m.athletes[0].pos, Arena.hole_center(-1)),
+			bots[1].doing, start[1], flat.call(m.athletes[1].pos, car.pos)]}
 
 
 ## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch

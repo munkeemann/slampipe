@@ -27,6 +27,8 @@ extends Node3D
 ##                                       this run (not saved)
 ##                           --kickoff=0|1, --kick-time=5, --kick-onside=10   the Developer page's kickoff rows for
 ##                                       this run (not saved)
+##                           --jump-balls=off, --def-calls=off   the Developer page's Jump balls / Defensive calls
+##                                       for this run (not saved)
 ##                           --quit-after=SECONDS   (smoke tests)
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ##                           --host      host an online match: straight to the join screen, open to other PCs
@@ -163,6 +165,10 @@ func _ready() -> void:
 			Settings.put("lead_blocks", a.substr(9) != "0")
 		elif a.begins_with("--burst="):
 			Settings.put("pick_burst", a.substr(8) != "0")
+		elif a.begins_with("--jump-balls="):
+			Settings.put("jump_balls", a.substr(13) != "off")   # for this run: not saved
+		elif a.begins_with("--def-calls="):
+			Settings.put("def_calls", a.substr(12) != "off")
 	var port := int(Settings.val("net_port"))
 	var join_to := ""
 	for a in args:
@@ -229,6 +235,7 @@ func apply_settings() -> void:
 		c.wedge = float(Settings.val("hoop_wedge"))
 		c.pass_cone = float(Settings.val("pass_cone"))
 		c.contact_arc = float(Settings.val("contact_arc"))
+		c.def_calls = bool(Settings.val("def_calls"))
 	PlayerCam.fov_scale = float(Settings.val("fov")) / PlayerCam.HFOV
 	split.refit()
 	hud.set_hints(bool(Settings.val("hints")))
@@ -409,17 +416,27 @@ func ball_power() -> void:
 	m.kick_onside = float(from.get("kick_onside", Match.KICK_ONSIDE))
 
 
-## The contact rules into the match on (Match.RULES: sacks, lead blocks, pick-six bursts and their numbers): the
-## Developer page's, or on a PC that joined an online match, the host's (net_start), like ball_power.
+## The contact rules into the match on (Match.RULES: sacks, lead blocks, pick-six bursts and their numbers), and the
+## jump-ball rule with them (Match.JUMP_RULES: jump_rules): the Developer page's, or on a PC that joined an online
+## match, the host's (net_start), like ball_power.
 func contact_rules() -> void:
 	if m == null:
 		return
 	var from := _host_rules
 	if not net.is_client():
-		from = {}
+		from = jump_rules()
 		for k in Match.RULES:
 			from[k] = Settings.val(k)
 	m.set_rules(from)
+
+
+## The jump-ball rule from the settings (Match.JUMP_RULES: jump_balls, jb_margin, jb_window): a rule of the match like
+## the contact rules, so online the host's (Net's START carries it in Match.rules()).
+static func jump_rules() -> Dictionary:
+	var out := {}
+	for k in Match.JUMP_RULES:
+		out[k] = Settings.val(k)
+	return out
 
 
 func refresh_lobby() -> void:
@@ -1199,10 +1216,13 @@ func _who(id: int) -> String:
 
 
 ## A set play called (1-4 / the d-pad): its word under the crosshair of everyone on the caller's team here (the
-## caller's tag in front on a teammate's).
-func _show_call(e: Dictionary) -> void:
+## caller's tag in front on a teammate's). A defence (the "def_call" event: the same keys without the ball) reads
+## "DEF" and its word (UiText.DEF_WORDS), so it's clear it's for when they have the ball.
+func _show_call(e: Dictionary, defence: bool = false) -> void:
 	var who: Athlete = m.athletes[e.who]
 	var word: String = UiText.CALL_WORDS.get(String(e.call), String(e.call).to_upper())
+	if defence:
+		word = "DEF " + String(UiText.DEF_WORDS.get(String(e.call), String(e.call).to_upper()))
 	if e.type == "kick_call":
 		word = UiText.KICK_WORDS.get(String(e.form), String(e.form).to_upper())   # lined up: the formation
 	for id in split.hairs:
@@ -1244,6 +1264,11 @@ func _on_event(e: Dictionary) -> void:
 				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
 		"play_call", "kick_call":
 			_show_call(e)
+		"def_call":
+			_show_call(e, true)
+		"jump_ball":
+			hud.toast("JUMP BALL!" if not e.tipped else "JUMP BALL - TIPPED!",
+					Hud.team_color(e.team) if not e.tipped else Color(1.0, 0.85, 0.35), 1.1)
 		"kick_touch":
 			# The kickoff (Match: "the kickoff"): the kicking team got it back, or it went dead at a hole.
 			if e.how == "onside":

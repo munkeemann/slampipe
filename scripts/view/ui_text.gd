@@ -57,13 +57,17 @@ const CONTROLS := [
 	]},
 ]
 const CONTROLS_FOOT := [["Pause", "Esc", "Start"], ["This card", "F1", ""], ["Full screen", "F11", ""]]   # its GAME column
-## ... and under it the set plays: [what, keyboard, gamepad, note (which number / d-pad way is which), the note on the
-## card over play (one line: it mustn't grow taller and reach the crosshair)].
-const CONTROLS_PLAYS := ["Plays", "1-4", "D-pad", "1 Up: Lob     2 Left: Screen\n3 Right: Spread   4 Down: Go long",
-		"Lob, Screen, Spread, Go long"]
+## ... and under it the set plays: [what, keyboard, gamepad, note (which number / d-pad way is which; without the
+## ball the same keys call a defence, Match.DEF_CALLS), the note on the card over play (short: it mustn't grow taller
+## and reach the crosshair)].
+const CONTROLS_PLAYS := ["Plays", "1-4", "D-pad",
+		"1 Up: Lob     2 Left: Screen\n3 Right: Spread   4 Down: Go long\nNo ball, a defence: Blitz, Man, Zone, Spy",
+		"Lob, Screen, Spread, Go long\nNo ball: Blitz, Man, Zone, Spy"]
 
 ## A set play called on offence (Match.CALLS): the word on the caller's team's screens.
 const CALL_WORDS := {"lob": "LOB", "screen": "SCREEN", "spread": "SPREAD", "long": "GO LONG"}
+## A defence called with the same keys without the ball (Match.DEF_CALLS' values): shown after "DEF".
+const DEF_WORDS := {"blitz": "BLITZ", "man": "MAN", "zone": "ZONE", "spy": "SPY"}
 ## ... and lined up for a kickoff, the formation it picks (Match.KICK_FORMS): receiving Up wedge, Left / Right the
 ## return wall that side, Down everyone deep; kicking Up onside, anything else cover.
 const KICK_WORDS := {"wedge": "WEDGE", "left": "WALL LEFT", "right": "WALL RIGHT", "deep": "ALL DEEP",
@@ -110,7 +114,7 @@ const HOW_TO := [
 	["Team", [
 		"Carrying slows you down: pass to move the ball fast.",
 		"Throw without the ball to call for it.",
-		"1-4 or the d-pad call a play: lob, screen, spread, go long.",
+		"1-4 or the d-pad: a play with the ball, a defence without.",
 	]],
 ]
 

@@ -17,7 +17,8 @@ extends Node
 ##            speed_scale / accel_ramp / accel_curve / mound_fix (the match's pace: Match.speed_scale),
 ##            kickoff / kick_time / kick_onside (the match's kickoff rules: Match.kick_rule, kick_time, kick_onside),
 ##            rules (the contact rules, Match.rules(): sacks, sack_stagger, lead_blocks, block_lock, pancake_ratio,
-##            pick_burst, burst_time, burst_speed),
+##            pick_burst, burst_time, burst_speed; and the jump-ball rule: jump_balls, jb_margin, jb_window),
+##            def_calls (this PC's Defensive calls setting: Controls.def_calls),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -59,6 +60,13 @@ extends Node
 ##            call replaced it), nobody (no bot teammates to run it), landed, cutter_down, short, pressed, no_help,
 ##            stopped), secs}; "call_scored" {who, team, call, points}: a goal within Bot.SCORE_WINDOW of it doing
 ##            its job. A pass that was a called play's carries play: true.
+##            Defences a person called (the same keys without the ball; Match.DEF_CALLS, bot.gd "defensive calls"):
+##            "def_call" {who, team, call (blitz / man / zone / spy), key (lob / screen / spread / long: the key's
+##            play), ball (who had it, -1 loose)}; "def_end" {who, team, call, why (ball: the team got it / restart: a
+##            score or a restart / called: another call), secs}.
+##            Jump balls (Match.jump_balls): "jump_ball" {who (the winner, -1 tipped), team, tipped, by (the passer),
+##            to (who it was meant for, -1 none), won (att: the passer's side / def / "" tipped), pos, scores [{who,
+##            team, score, air, timing (0..1), size}], best first}, right after the winner's catch / intercept.
 ##            The kickoff after a score (scripts/sim/match.gd "the kickoff"; the Developer page's kickoff rows):
 ##              "kickoff" {team (kicking), kick: true, kicker} and "kick_lineup" {team (kicking), receivers, kicker,
 ##              scorer (-1: an own goal), forms [orange's, teal's formation], time (the kicker's), onside (m)}: both
@@ -195,6 +203,7 @@ func match_start(g: Node) -> void:
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
 			"speed_scale": m.speed_scale, "accel_ramp": m.accel_ramp, "accel_curve": m.accel_curve, "mound_fix": m.mound_fix,
 			"kickoff": m.kick_rule, "kick_time": m.kick_time, "kick_onside": m.kick_onside, "rules": m.rules(),
+			"def_calls": bool(Settings.val("def_calls")),
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()

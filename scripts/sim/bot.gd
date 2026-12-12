@@ -84,6 +84,8 @@ var hold_t := 0.0              # s: how long I've had the ball (a carrier held u
 var jet_from := 0.0            # a jetter's long dunk: take off this far (flat) from the hole, then JET ...
 var jet_at := 0.0              # ... this long after take-off; 0 while not on one
 var playbook := true           # calls set plays (see "the playbook"); off, it still plays its part in a teammate's
+var jb_ball := -1.0            # jump balls: the pass (when it was thrown) jb_err was drawn for ...
+var jb_err := 0.0              # ... and my jump's timing error on it (s, by skill: _jump_ball_jump)
 var kick_seen := -INF          # the kickoff line-up this bot last set up for (when it began: Match.time - Ball.kick_t)
 var kick_wait := 0.0           # the kicker: kick this long into the line-up
 var kick_lane := 0.0           # the kicking team: the lane (x) it covers down, from its spot in the line-up
@@ -160,8 +162,9 @@ func update(dt: float) -> void:
 	elif holder != null and holder.team == me.team:
 		_support(side, holder, think)
 	elif holder != null:
-		_defend(side, holder, think)
-	else:
+		if not _called_defence(side, holder, think):
+			_defend(side, holder, think)
+	elif not _called_loose(side, think):
 		_loose(side, think)
 
 
@@ -1747,6 +1750,7 @@ func _run_go(side: int, p: Dictionary) -> bool:
 	doing = "go"
 	if p.phase == "thrown" and p.has("at"):
 		_go(p.at, true, 0.2)
+		_jump_ball_jump()
 		return true
 	_go(_round_hole(side, clampf(_ang_of(me.pos, side), -0.6, 0.6), 11.0), true, 0.3)
 	return true
@@ -2369,6 +2373,8 @@ func _loose(side: int, think: bool) -> void:
 			me.intent.sprint = me.stamina > 0.1
 		else:
 			_go(spot, true, 0.4)
+		if _jump_ball_jump():
+			return
 		if m.ball.pos.y > 2.6 and m.ball.vel.y < 0.0 and _flat(m.ball.pos - me.pos).length() < 2.0 and me.grounded:
 			me.intent.jump = think
 		return
@@ -2380,6 +2386,369 @@ func _loose(side: int, think: bool) -> void:
 		return
 	doing = "back"
 	_go(Vector3(clampf(spot.x * 0.5, -9, 9), 0, own * (Arena.HALF_LEN - 4.0)), false)
+
+
+## Jump balls (Match.jump_balls): a pass on its way down with someone of theirs near where it comes down (JB_NEAR of
+## where my hands meet it at the top of my jump). Get under that point and jump so the top of the jump meets it, as at
+## the tip-off, off by skill (jb_err, drawn once a pass). True while it's such a ball (jumped, or waiting to); false
+## leaves the jump to the usual rule.
+func _jump_ball_jump() -> bool:
+	if not m.jump_balls:
+		return false
+	var b := m.ball
+	if b.holder != null or b.kind != "pass" or b.at_hole or b.tipoff:
+		return false
+	var jv := Athlete.JUMP_V * me.jump_mult
+	var apex_t := jv / Athlete.GRAVITY
+	var reach := me.pos.y + jv * jv / (2.0 * Athlete.GRAVITY) + me.height() + 0.3 + 0.8
+	var meet_t := _ball_time_to(reach)
+	if meet_t > 2.0:
+		return false
+	var at := b.pos + _flat(b.vel) * meet_t
+	var contested := false
+	for o in _opponents():
+		if _flat(o.pos - at).length() < JB_NEAR:
+			contested = true
+	if not contested:
+		return false
+	if not me.grounded:
+		return true
+	_go(at, true, 0.3)
+	if _flat(me.pos + _flat(me.vel) * apex_t - at).length() > 0.9 and _flat(me.pos - at).length() > 0.7:
+		return true   # not under it (yet): a jump off to the side meets it on the way down, if at all
+	var thrown := m.time - b.flight
+	if absf(thrown - jb_ball) > 0.001:
+		jb_ball = thrown
+		jb_err = rng.randfn(0.0, lerpf(0.16, 0.04, skill))
+	if meet_t - apex_t <= jb_err:
+		me.intent.jump = true
+	return true
+
+
+# --- defensive calls ---
+# A person calls a defence with the call keys without the ball (Match.DEF_CALLS: 1 / d-pad up BLITZ, 2 / left MAN,
+# 3 / right ZONE, 4 / down SPY; their Defensive calls setting, on to start). Match keeps it as their team's
+# (Match.defence, defence_by) until the team gets the ball, a score or a restart, or another call; the caller's bot
+# teammates here (_def_crew: not the caller) play it while the other team has the ball:
+#   blitz  everyone in the crew goes at the carrier wherever it is: no picking it up in front, the centre leaves its paint.
+#   man    each marks the opponent matched to it (_man_marks, made at the call: by position, centre on centre, wing on
+#          wing, guard on guard; two bots swap men when that's MAN_SWAP m nearer in all), tight (MAN_GAP), goal-side and
+#          ball-side of him; on him when he has it. A man who's down: the usual defence till he's up. With the help
+#          (_def_help): the centre sags into the paint as the ball comes near, and with nobody on the ball (the
+#          caller off it) the nearest of the rest picks the carrier up, or steps up to a driver.
+#   zone   two of the crew hold the lanes from the carrier to its two receivers (ZONE_K of the way out; the pairing
+#          nearest in all), and when it's thrown go for the first point of the pass they can get to before it does
+#          (_zone_spot: the interception) and jump for it. A third (no person on the team: a tool's) plays as ever.
+#          The help as in man.
+#   spy    one (the quickest that isn't the heavy, if there's a choice) shadows their most dangerous slasher (their
+#          Vector nearest our hole, else their wing; _spy_target) goal-side, SPY_GAP off, and goes up with him; the
+#          biggest of the rest protects the paint (the centre's home defence, _defend_rim); any others as ever.
+# A loose ball is everyone's as ever (ZONE: their pass in the air is the interception). A team with no person never
+# gets a call: today's defence (selfplay.gd --defcall / --autodef measure them).
+const MAN_GAP := 1.4          # m off the man, toward our hole and the ball
+const MAN_SWAP := 12.0        # m nearer in all: two bots swap men at the call
+const ZONE_K := 0.55          # of the way from the carrier to a receiver: where the lane is held
+const SPY_GAP := 2.2          # m off the slasher, goal-side
+const JB_NEAR := 3.5          # m: someone of theirs this near where a pass meets my hands: a jump ball (_jump_ball_jump)
+const MARK_HOLE_R := HOME_R - 0.5   # m: a marker follows its man up the mound, but no nearer the hole than this
+const SAG_D := 18.0           # m: MAN and ZONE's centre sags home into our paint once the carrier is this near our hole
+const ON_BALL_D := 4.0        # m: one of ours this near the carrier is on the ball (else MAN and ZONE pick him up)
+
+
+## A spot to mark someone from: inside the glass, up the mound too (where a man goes, his marker goes), but not in
+## the hole: no nearer it than MARK_HOLE_R.
+func _mark_spot(p: Vector3) -> Vector3:
+	var q := Vector3(clampf(p.x, -Arena.HALF_WID + 0.5, Arena.HALF_WID - 0.5), 0,
+			clampf(p.z, -Arena.BACK_Z + 1.0, Arena.BACK_Z - 1.0))
+	for side in [-1, 1]:
+		var c := Arena.hole_center(side)
+		var off := Vector3(q.x - c.x, 0, q.z - c.z)
+		if off.length() < MARK_HOLE_R:
+			off = (off if off.length() > 0.01 else Vector3(0, 0, -side)).normalized() * MARK_HOLE_R
+			q = Vector3(c.x + off.x, 0, c.z + off.z)
+	return q
+
+
+## My part in my team's called defence with `carrier` on the ball, if I'm in its crew. True if it set the intent.
+func _called_defence(side: int, carrier: Athlete, think: bool) -> bool:
+	var call := String(m.defence[me.team])
+	if call == "" or int(m.defence_by[me.team]) == me.id:
+		return false
+	match call:
+		"blitz":
+			doing = "blitz"
+			_chase_carrier(carrier, think)
+			return true
+		"man":
+			return _man(side, carrier, think)
+		"zone":
+			return _zone(side, carrier, think)
+		"spy":
+			return _spy(side, carrier, think)
+	return false
+
+
+## A loose ball while my team's ZONE is on: their pass in the air, the interception. True if it set the intent.
+func _called_loose(side: int, think: bool) -> bool:
+	if String(m.defence[me.team]) != "zone" or int(m.defence_by[me.team]) == me.id:
+		return false
+	var b := m.ball
+	if b.kind != "pass" or b.thrower == null or b.thrower.team == me.team or b.at_hole:
+		return false
+	var spot := _zone_spot()
+	if spot.x == INF:
+		return false
+	doing = "pick"
+	_go(spot, true, 0.3)
+	if not _jump_ball_jump() and me.grounded and b.vel.y < 0.0 and b.pos.y > 2.6 \
+			and _flat(b.pos - me.pos).length() < 2.0:
+		me.intent.jump = think
+	return true
+
+
+## The robots that play team t's called defence here: bots on this PC, up, not the caller; by id.
+func _def_crew(t: int) -> Array[Athlete]:
+	var out: Array[Athlete] = []
+	for a in m.athletes:
+		if a.team == t and a.id != int(m.defence_by[t]) and not a.is_down() and _driven(a):
+			out.append(a)
+	return out
+
+
+## MAN: who marks whom on team t (athlete id -> the opponent's id), made once a call (kept in the book).
+func _man_marks(t: int) -> Dictionary:
+	var bk := book(m)
+	if not bk.has("man"):
+		bk["man"] = [{}, {}]
+	var memo: Dictionary = bk.man[t]
+	if memo.get("t", -1.0) == float(m.defence_t[t]) and memo.get("by", -2) == int(m.defence_by[t]):
+		return memo.marks
+	var mine := team_positions(m, t)
+	var theirs := team_positions(m, 1 - t)
+	var of_pos := {}
+	for id in theirs:
+		of_pos[theirs[id]] = id
+	var marks := {}
+	for id in mine:
+		marks[id] = int(of_pos.get(mine[id], -1))
+	var crew := _def_crew(t)
+	for i in crew.size():
+		for j in range(i + 1, crew.size()):
+			var a := crew[i]
+			var c := crew[j]
+			if int(marks[a.id]) < 0 or int(marks[c.id]) < 0:
+				continue
+			var ma: Athlete = m.athletes[marks[a.id]]
+			var mc: Athlete = m.athletes[marks[c.id]]
+			var now := _flat(ma.pos - a.pos).length() + _flat(mc.pos - c.pos).length()
+			var swap := _flat(mc.pos - a.pos).length() + _flat(ma.pos - c.pos).length()
+			if now - swap > MAN_SWAP:
+				marks[a.id] = mc.id
+				marks[c.id] = ma.id
+	bk.man[t] = {"t": float(m.defence_t[t]), "by": int(m.defence_by[t]), "marks": marks}
+	return marks
+
+
+## MAN and ZONE keep three rules of the usual defence: the centre sags home into our paint (_defend_rim) once the
+## carrier is within SAG_D of our hole (not when its own man has the ball); and the nearest of the rest of the crew
+## steps up to a carrier driving past everyone (_beat_driver: the help), or picks him up when nobody of ours is on the
+## ball (within ON_BALL_D: the caller playing it is the scheme as called), in front while he's far off as in _defend.
+## True if it set the intent.
+func _def_help(side: int, carrier: Athlete, think: bool, man: Athlete = null) -> bool:
+	var own := -side
+	if position == "centre":
+		if man == carrier or _hole_d(carrier.pos, own) >= SAG_D:
+			return false
+		_defend_rim(side, carrier, think)
+		doing = "sag_" + doing
+		return true
+	var my_d := _flat(carrier.pos - me.pos).length()
+	for a in _def_crew(me.team):
+		if a != me and pos_of.get(a.id, "") != "centre" and _flat(carrier.pos - a.pos).length() < my_d:
+			return false
+	if _beat_driver(carrier, own):
+		doing = "help"
+		_chase_carrier(carrier, think)
+		return true
+	for t in _mates():
+		if _flat(t.pos - carrier.pos).length() < ON_BALL_D:
+			return false
+	doing = "pick_up"
+	if _hole_d(carrier.pos, own) > PICKUP_D and my_d > 2.5:
+		_go(_on_pitch(carrier.pos + _flat(Arena.hole_center(own) - carrier.pos).normalized() * 5.5), true, 0.6)
+		return true
+	_chase_carrier(carrier, think)
+	return true
+
+
+func _man(side: int, carrier: Athlete, think: bool) -> bool:
+	var mid := int(_man_marks(me.team).get(me.id, -1))
+	if mid < 0:
+		return false
+	var man: Athlete = m.athletes[mid]
+	if _def_help(side, carrier, think, man):
+		return true
+	if man == carrier:
+		doing = "man_ball"
+		_chase_carrier(carrier, think)
+		return true
+	if man.is_down():
+		return false
+	doing = "man"
+	var hole := Arena.hole_center(-side)
+	var way := (_flat(carrier.pos - man.pos).normalized() + _flat(hole - man.pos).normalized()).normalized()
+	var spot := _mark_spot(man.pos + _flat(man.vel) * 0.25 + way * MAN_GAP)
+	_go(spot, _flat(spot - me.pos).length() > 2.0, 0.4)
+	return true
+
+
+## ZONE: the lanes from the carrier to its receivers (the most dangerous first: nearest our hole), and which of the
+## crew holds which: {athlete id: lane index}; the pairing nearest in all.
+func _zone_lanes(t: int, carrier: Athlete) -> Array:
+	var own := -Match.attack_side(t)
+	var recv: Array[Athlete] = []
+	for o in _foes(t):
+		if o != carrier:
+			recv.append(o)
+	recv.sort_custom(func(a, b): return _hole_d(a.pos, own) < _hole_d(b.pos, own))
+	var lanes := []
+	for r in recv:
+		lanes.append(_mark_spot(carrier.pos.lerp(r.pos, ZONE_K)))
+	return lanes
+
+
+func _zone(side: int, carrier: Athlete, think: bool) -> bool:
+	var lanes := _zone_lanes(me.team, carrier)
+	var crew := _def_crew(me.team)
+	if lanes.is_empty() or crew.is_empty():
+		return false
+	# Every way of giving lanes to the crew (each lane one, at most as many as lanes), the nearest in all.
+	var best := {}
+	var best_d := INF
+	var n := mini(lanes.size(), crew.size())
+	for pick in _pairings(crew.size(), lanes.size(), n):
+		var d := 0.0
+		for k in pick.size():
+			if int(pick[k]) >= 0:
+				d += _flat((lanes[pick[k]] as Vector3) - crew[k].pos).length()
+		if d < best_d - 0.001:
+			best_d = d
+			best = {}
+			for k in pick.size():
+				if int(pick[k]) >= 0:
+					best[crew[k].id] = int(pick[k])
+	if not best.has(me.id):
+		return false
+	if _def_help(side, carrier, think):
+		return true
+	doing = "zone"
+	var spot: Vector3 = lanes[best[me.id]]
+	_go(spot, _flat(spot - me.pos).length() > 3.0, 0.5)
+	return true
+
+
+## Every way to give each of `people` a lane (0..lanes-1) or none (-1), each lane at most once, exactly n of them given.
+static func _pairings(people: int, lanes: int, n: int) -> Array:
+	var out := []
+	var cur := []
+	cur.resize(people)
+	_pair_step(0, people, lanes, n, cur, {}, out)
+	return out
+
+
+static func _pair_step(i: int, people: int, lanes: int, n: int, cur: Array, used: Dictionary, out: Array) -> void:
+	if i == people:
+		if used.size() == n:
+			out.append(cur.duplicate())
+		return
+	for l in range(-1, lanes):
+		if l >= 0 and used.has(l):
+			continue
+		cur[i] = l
+		if l >= 0:
+			used[l] = true
+		_pair_step(i + 1, people, lanes, n, cur, used, out)
+		if l >= 0:
+			used.erase(l)
+
+
+## ZONE, their pass in the air: the first point of its flight (sampled every 0.05 s for 2 s) where my hands reach it,
+## standing or at the top of a jump, that I can sprint to before it gets there. INF if none.
+func _zone_spot() -> Vector3:
+	var b := m.ball
+	var p := b.pos
+	var v := b.vel
+	var jv := Athlete.JUMP_V * me.jump_mult
+	var top := me.height() + 0.3 + Match.GRAB_REACH + jv * jv / (2.0 * Athlete.GRAVITY)
+	for i in 40:
+		var t := 0.05 * (i + 1)
+		v.y -= Ball.GRAVITY * 0.05
+		p += v * 0.05
+		var gy := Arena.ground_y(p.x, p.z)
+		if p.y < gy + 0.4:
+			break
+		if p.y - gy > top or t < 0.15:
+			continue
+		var at := Vector3(p.x, gy, p.z)
+		if sprint_eta(me, at) <= t:
+			return at
+	return Vector3(INF, 0, 0)
+
+
+## SPY: their most dangerous slasher: their Vector nearest our hole, else their wing (by position).
+func _spy_target(t: int) -> Athlete:
+	var own := -Match.attack_side(t)
+	var best: Athlete = null
+	for o in _foes(t):
+		if o.role == "dasher" and (best == null or _hole_d(o.pos, own) < _hole_d(best.pos, own)):
+			best = o
+	if best != null:
+		return best
+	var pos := team_positions(m, 1 - t)
+	for id in pos:
+		if pos[id] == "wing" and not m.athletes[id].is_down():
+			return m.athletes[id]
+	return null
+
+
+func _spy(side: int, carrier: Athlete, think: bool) -> bool:
+	var crew := _def_crew(me.team)
+	var tgt := _spy_target(me.team)
+	if tgt == null or crew.is_empty():
+		return false
+	# The spy: the quickest that isn't the heavy (if there's a choice), the nearer the slasher breaking a tie.
+	var spy: Athlete = null
+	var spy_sc := -INF
+	for a in crew:
+		var sc := (0.0 if a.role == "crusher" and crew.size() > 1 else 10.0) + a.speed_mult * a.sprint_mult * 5.0 \
+				- _flat(a.pos - tgt.pos).length() * 0.01
+		if sc > spy_sc:
+			spy_sc = sc
+			spy = a
+	if me == spy:
+		if tgt == carrier:
+			doing = "spy_ball"
+			_chase_carrier(carrier, think)
+			return true
+		doing = "spy"
+		var hole := Arena.hole_center(-side)
+		var way := (_flat(hole - tgt.pos).normalized() * 0.7 + _flat(carrier.pos - tgt.pos).normalized() * 0.3).normalized()
+		var spot := _mark_spot(tgt.pos + _flat(tgt.vel) * 0.3 + way * SPY_GAP)
+		_go(spot, _flat(spot - me.pos).length() > 2.0, 0.4)
+		# Up with him when he goes up near me (an alley-oop's catch, a dunk).
+		if not tgt.grounded and me.grounded and tgt.pos.y > me.pos.y + 0.8 and _flat(tgt.pos - me.pos).length() < 3.5:
+			me.intent.jump = true
+		return true
+	# The paint: the biggest of the rest.
+	var big: Athlete = null
+	for a in crew:
+		if a != spy and (big == null or a.size > big.size + 0.001):
+			big = a
+	if me != big:
+		return false
+	_defend_rim(side, carrier, think)
+	doing = "paint_" + doing
+	return true
 
 
 # --- the kickoff (Match: "the kickoff") ---

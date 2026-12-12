@@ -18,6 +18,16 @@ extends SceneTree
 ##   [--sacks=0|1 --blocks=0|1 --burst=0|1] or [--contact=off|on]  the contact rules (Match: sacks, lead blocks, pick-six
 ##   bursts; default on, as the Developer page starts); prints a "contact" block: points, turnovers and seconds per
 ##   possession, and how often each rule came up, per game.
+##   [--jump-balls=off] [--jb-margin=8] [--jb-window=0.25]  the jump-ball rule (Match.jump_balls, on to start) and its
+##   numbers
+##   [--defcall=blitz|man|zone|spy --defteam=orange|teal]  a stand-in person on that side (its guard: its bot plays
+##   it as ever) calls that defence every time the side is without the ball (Match DEF_CALLS: the caller's two bot
+##   teammates play it), to measure what a call is worth against the same seeds without (--defcall=none: the same
+##   side, nobody calls)
+##   [--autodef=blitz|man|zone|spy --defteam=...]  that side's bots all play that defence with nobody calling it (an
+##   automatic choice for a team with no person)
+## Ends with a team-play block: turnovers (the ball going to the other team in play without a shot), interceptions,
+## jump balls (won by the passer's side, the other side, tipped), defensive calls and points against per side.
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
 ## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
@@ -56,6 +66,7 @@ func _init() -> void:
 	var by_class := {}   # "side/role" -> summed per-robot stats over all games
 	var by_pos := {}     # "role/position" (with --teams also by side) -> summed per-robot stats over all games
 	var plays := [{}, {}]   # per side: play -> {called, done, scored} summed over all games (Bot.book)
+	var team_play := {}     # the team-play block (DefCaller.finish), summed over all games
 	var pace := {}          # summed over all games (Tally.pace)
 	var out: FileAccess = null
 	if opts.has("out"):
@@ -76,6 +87,10 @@ func _init() -> void:
 		m.kick_time = float(opts.get("kick-time", Match.KICK_TIME))
 		m.kick_onside = float(opts.get("kick-onside", Match.KICK_ONSIDE))
 		m.set_rules(rules)
+		m.jump_balls = String(opts.get("jump-balls", "on")) != "off"
+		m.jb_margin = float(opts.get("jb-margin", Match.JB_MARGIN))
+		m.jb_window = float(opts.get("jb-window", Match.JB_WINDOW))
+		var defs := DefCaller.new(m, opts)
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))
@@ -89,11 +104,13 @@ func _init() -> void:
 		while m.phase != Match.Phase.OVER and ticks < int(400.0 / DT):
 			for b in bots:
 				b.update(DT)
+			defs.before_step()
 			m.step(DT)
 			ticks += 1
 			tally.tick(DT)
 			for e in m.take_events():
 				tally.event(e)
+				defs.event(e)
 				if e.type == "goal":
 					goals.append("%s %s %d @%.0fs%s" % [Match.team_name(e.team), e.kind, e.points, e.t, " (rim)" if e.rimmed else ""])
 			for a in m.athletes:
@@ -109,6 +126,7 @@ func _init() -> void:
 			pace[k] = (pace.get(k, []) as Array) + (tally.pace[k] as Array)
 		for k in m.stats:
 			total[k] = total.get(k, 0.0) + m.stats[k]
+		defs.finish(team_play)
 		for k in flow:
 			flow[k] += tally.get(k)
 		total["possession_0"] = total.get("possession_0", 0.0) + m.possession[0]
@@ -192,6 +210,7 @@ func _init() -> void:
 			% [(points[0] + points[1]) / float(games), flow.turnovers / games, flow.play_s / maxf(flow.possessions, 1.0),
 			total.get("sacks", 0.0) / games, total.get("lead_blocks", 0.0) / games, total.get("pancakes", 0.0) / games,
 			total.get("pick_bursts", 0.0) / games])
+	_print_team_play(team_play, games, opts)
 	quit()
 
 
@@ -237,6 +256,115 @@ func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary,
 		for w in pace.get("ret_why", []):
 			why[w] = why.get(w, 0) + 1
 		print("  returns ended: %s (of %.0f kicks)" % [str(why), n])
+
+
+
+
+## Turnovers, interceptions, jump balls, defensive calls and points against, per game (DefCaller).
+func _print_team_play(tp: Dictionary, games: int, opts: Dictionary) -> void:
+	var g := float(maxi(games, 1))
+	var what := "jump balls %s (margin %s, window %s s)" % [opts.get("jump-balls", "on"),
+			opts.get("jb-margin", str(Match.JB_MARGIN)), opts.get("jb-window", str(Match.JB_WINDOW))]
+	if opts.has("defcall"):
+		what += "; %s's stand-in person calls %s" % [opts.get("defteam", "teal"), opts.defcall]
+	if opts.has("autodef"):
+		what += "; %s's bots all play %s" % [opts.get("defteam", "teal"), opts.autodef]
+	print("--- team play (per game; %s)" % what)
+	for t in 2:
+		var nm := Match.team_name(t).to_lower()
+		print("  %-6s turnovers %5.2f  intercepts %5.2f  possessions %5.2f  points against %5.2f  per possession %5.3f  def calls %5.2f" % [
+				nm, tp.get("turnovers_%d" % t, 0.0) / g, tp.get("intercepts_%d" % t, 0.0) / g,
+				tp.get("poss_%d" % t, 0.0) / g, tp.get("against_%d" % t, 0.0) / g,
+				tp.get("against_%d" % t, 0.0) / maxf(tp.get("poss_%d" % (1 - t), 0.0), 1.0),
+				tp.get("def_calls_%d" % t, 0.0) / g])
+	print("  jump balls %5.2f: won by the passer's side %5.2f, by the other side %5.2f, tipped %5.2f" % [
+			tp.get("jump_balls", 0.0) / g, tp.get("jump_att", 0.0) / g, tp.get("jump_def", 0.0) / g,
+			tp.get("jump_tips", 0.0) / g])
+	print("  points per match %5.2f (orange %5.2f, teal %5.2f)" % [(tp.get("points_0", 0.0) + tp.get("points_1", 0.0)) / g,
+			tp.get("points_0", 0.0) / g, tp.get("points_1", 0.0) / g])
+
+
+## --defcall / --autodef (the header), and the team-play counts: turnovers (the ball to the other team in play
+## without a shot: a pass picked off or dropped, a steal, a strip, a fumble; not a missed shot's rebound or a restart
+## after a score), interceptions by side, possessions (a side getting the ball), jump balls.
+class DefCaller:
+	var m: Match
+	var call := ""               # the key (Match.DEF_CALLS) the stand-in presses, or "" none
+	var auto := ""               # the defence the side's bots all play
+	var team := 1
+	var caller: Athlete = null
+	var last_team := -1
+	var shot_out := false        # the side with the ball shot it: the ball going over next is a miss, not a turnover
+	var c := {}
+
+	func _init(match_ref: Match, opts: Dictionary) -> void:
+		m = match_ref
+		team = 0 if String(opts.get("defteam", "teal")) == "orange" else 1
+		var want := String(opts.get("defcall", ""))
+		for k in Match.DEF_CALLS:
+			if Match.DEF_CALLS[k] == want:
+				call = k
+		auto = String(opts.get("autodef", ""))
+		if call != "":
+			var pos := Bot.team_positions(m, team)
+			for id in pos:
+				if pos[id] == "guard":
+					caller = m.athletes[id]
+
+	func _theirs() -> bool:
+		var h := m.ball.holder
+		if h != null:
+			return h.team != team
+		return not (m.ball.kind == "pass" and m.ball.thrower != null and m.ball.thrower.team == team)
+
+	## After the bots wrote their intents: the stand-in's press (its bot plays it otherwise), or the bots' defence.
+	func before_step() -> void:
+		if m.phase != Match.Phase.PLAY or m.ball.kick != "" or m.defence[team] != "" or not _theirs():
+			return
+		if caller != null:
+			caller.intent.def_calls = true
+			caller.intent.call = call
+		elif auto != "":
+			m.set_defence(team, auto, -1)
+
+	func _add(k: String, n: float = 1.0) -> void:
+		c[k] = c.get(k, 0.0) + n
+
+	func event(e: Dictionary) -> void:
+		match String(e.type):
+			"pickup", "catch", "intercept", "block":
+				var t: int = m.athletes[e.who].team
+				if t != last_team:
+					if last_team >= 0:
+						_add(("misses_%d" if shot_out else "turnovers_%d") % last_team)
+					_add("poss_%d" % t)
+				last_team = t
+				shot_out = false
+				if e.type == "intercept":
+					_add("intercepts_%d" % t)
+			"shot", "dunk_start":
+				shot_out = true
+			"give":
+				last_team = m.athletes[e.who].team
+			"kick":
+				last_team = -1   # (a kickoff's kick in the air: nobody's, so the catch is no turnover)
+			"kickoff":
+				last_team = int(e.team)
+				if last_team >= 0:
+					_add("poss_%d" % last_team)
+			"goal":
+				_add("points_%d" % int(e.team), float(e.points))
+				_add("against_%d" % (1 - int(e.team)), float(e.points))
+				last_team = -1
+			"def_call":
+				_add("def_calls_%d" % int(e.team))
+			"jump_ball":
+				_add("jump_balls")
+				_add("jump_tips" if e.tipped else ("jump_att" if e.won == "att" else "jump_def"))
+
+	func finish(into: Dictionary) -> void:
+		for k in c:
+			into[k] = into.get(k, 0.0) + c[k]
 
 
 ## The bots' set plays (Bot.PLAYS), per game: how often called, done (did its job: the pick knocked its man over, the

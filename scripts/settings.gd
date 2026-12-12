@@ -82,6 +82,17 @@ const SPEC := {
 			"help": "How long a pick-six burst lasts."},
 	"burst_speed": {"section": "developer", "def": Match.BURST_SPEED, "lo": 1.1, "hi": 1.6, "step": 0.05, "fmt": "%.2fx",
 			"help": "A pick-six burst's top speed, x the robot's own."},
+	# The DEFENCE tab, on to start. Defensive calls are each person's own like the directional try-outs (Controls.
+	# def_calls, Intent.def_calls). Jump balls are a rule of the match (Match.JUMP_RULES, same names): a match takes
+	# them as it starts (Game.contact_rules, with the contact rules), and online the host's go to everyone.
+	"def_calls": {"section": "developer", "def": true,
+			"help": "Without the ball the d-pad / 1-4 call a defence for your bots: Up Blitz, Left Man, Right Zone, Down Spy. Yours online."},
+	"jump_balls": {"section": "developer", "def": true,
+			"help": "A pass coming down among both teams, someone jumping, is a contest: on time and taller wins. Host's online."},
+	"jb_margin": {"section": "developer", "def": Match.JB_MARGIN, "lo": 0.0, "hi": 25.0, "step": 1.0, "fmt": "%d pts",
+			"help": "Jump-ball scores this close (a perfect jump is 80) tip the ball up and away instead. Host's online."},
+	"jb_window": {"section": "developer", "def": Match.JB_WINDOW, "lo": 0.1, "hi": 0.5, "step": 0.05, "fmt": "%.2f s",
+			"help": "How far either side of the top of your jump still counts toward timing a jump ball. Host's online."},
 }
 
 static var values := {}

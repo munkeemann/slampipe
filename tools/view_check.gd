@@ -77,6 +77,7 @@ func _main() -> void:
 	await _check_settings()
 	await _check_developer()
 	await _check_directional()
+	await _check_def_call()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -1834,19 +1835,40 @@ func _check_developer() -> void:
 	_report("developer: the CONTACT tab (tab %d, %d rows, from %s): A flips, right steps, and the match on takes them (match: %s)" % [
 			c_tab, c_rows.size(), c_first, Net.rules_text(game.m.rules()) if game.m != null else "none"], c_ok
 			and c_rows.size() == Match.RULES.size())
-	for i in c_rows.size() - 1:
-		await _pad(JOY_BUTTON_DPAD_DOWN)      # on down the tab to the buttons
+	# The DEFENCE tab (the last, one on from CONTACT): A flips Defensive calls off (this PC's own: its devices) and Jump
+	# balls off, right steps the tip margin up one, left the timing down a step; the jump-ball rule is the match's
+	# (Game.contact_rules, with the contact rules: the host's online).
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # DEFENCE
+	var d_tab: int = menus.state().dev_tab
+	var d_first: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)                 # defensive calls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # jump balls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # jump ball tip margin: 8 -> 9
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_LEFT)         # jump ball timing: 0.25 -> 0.20 s
+	var jr: Dictionary = game.jump_rules()
+	var d_ok: bool = d_tab == menus._dev_rows.size() - 1 and d_first == "set_def_calls" \
+			and Settings.val("def_calls") == false and not kb.def_calls and jr.jump_balls == false \
+			and is_equal_approx(float(jr.jb_margin), 9.0) and is_equal_approx(float(jr.jb_window), 0.2) \
+			and (menus._setting_rows["jump_balls"] as UiOption).value_text() == "Off"
+	if game.m != null:
+		d_ok = d_ok and not game.m.jump_balls and is_equal_approx(game.m.jb_margin, 9.0)
+	_report("developer: the DEFENCE tab (tab %d, the last, from %s): A flips, left / right step; kb1's defence %s, the match rule %s" % [
+			d_tab, d_first, kb.def_calls, jr], d_ok)
+	await _pad(JOY_BUTTON_DPAD_DOWN)         # on down to the buttons
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true
 	for k in Settings.keys_in("developer"):
 		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
 	if game.m != null:
-		reset_ok = reset_ok and game.m.sacks and game.m.sack_stagger == Match.SACK_STAGGER
+		reset_ok = reset_ok and game.m.sacks and game.m.sack_stagger == Match.SACK_STAGGER and game.m.jump_balls
 	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; speed %s; the match's contact rules too)" % [
 			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge, Settings.text_of("speed_scale")], f_btn == "dev_reset"
 			and reset_ok and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
-			and Settings.saves == 0)
+			and kb.def_calls and Settings.saves == 0)
 	var b1: bool = menus.back()
 	var s1: String = menus.state().screen
 	var b2: bool = menus.back()
@@ -1952,6 +1974,92 @@ func _check_directional() -> void:
 			dir, a.has_ball], a.has_ball and dir.dot(Vector3(-1, 0, 0)) > 0.95)
 	game.queue_free()
 	await process_frame
+	Settings.begin()
+
+
+## A defensive call through the real input layer: the keyboard player's team without the ball, 1 pressed: BLITZ for
+## its bot teammates (Match.defence, the bots rushing the carrier), "DEF BLITZ" under the caller's crosshair; then with
+## the ball the same key is the LOB play as ever. And with the Developer page's Defensive calls off, 1 on defence does
+## nothing.
+func _check_def_call() -> void:
+	for on in [true, false]:
+		root.size = Vector2i(1600, 900)
+		await process_frame
+		var game = GAME.new()
+		game._join("kb1")
+		root.add_child(game)
+		game.set_process(false)
+		game.set_physics_process(false)
+		game._start_match()
+		await process_frame
+		Settings.put("def_calls", on)
+		game.apply_settings()
+		var m: Match = game.m
+		var id: int = game.players[0].id
+		var a := m.athletes[id]
+		for i in int(Match.TIPOFF_HOLD / DT) + 10:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		var foe: Athlete = null
+		for o in m.athletes:
+			if o.team != a.team and foe == null:
+				foe = o
+		# Theirs stand still with the ball (no bot passing it on), ours play.
+		var keep := []
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				keep.append(b)
+			else:
+				(b as Bot).me.intent.clear()
+		game.bots.clear()
+		game.bots.append_array(keep)
+		var tm: int = Match.attack_side(a.team)
+		foe.spawn(0.0, 6.0 * tm, Vector3(0, 0, -tm))
+		a.spawn(4.0, -4.0 * tm, Vector3(0, 0, tm))
+		if m.ball.holder != null:
+			m.ball.holder.has_ball = false
+			m.ball.holder = null
+		m.give_ball(foe)
+		for i in 2:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		_key(KEY_1, true)
+		game.step_tick(DT)
+		_key(KEY_1, false)
+		game.step_frame(DT)
+		var word: String = (game.split.hairs[id] as CrossHair)._call.text
+		var mates := []
+		for i in 5:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				mates.append((b as Bot).doing)
+		var defence: String = m.defence[a.team]
+		if on:
+			_report("defensive call, real keys: without the ball 1 calls BLITZ (the team's defence %s, \"%s\" under the crosshair, its bots %s)" % [
+					defence, word, mates], defence == "blitz" and word == "DEF BLITZ" and mates.size() == 2
+					and mates.count("blitz") == 2 and m.stats.get("def_calls", 0.0) == 1.0)
+			# With the ball, the same key is the play.
+			if m.ball.holder != null:
+				m.ball.holder.has_ball = false
+				m.ball.holder = null
+			m.give_ball(a)
+			for i in 2:
+				game.step_tick(DT)
+				game.step_frame(DT)
+			_key(KEY_1, true)
+			game.step_tick(DT)
+			_key(KEY_1, false)
+			game.step_frame(DT)
+			var w2: String = (game.split.hairs[id] as CrossHair)._call.text
+			_report("defensive call, real keys: with the ball the same 1 is the LOB play, as ever (\"%s\", plays called %d)" % [
+					w2, a.play_calls], w2 == "LOB" and a.play_calls == 1 and m.defence[a.team] == "")
+		else:
+			_report("defensive call, real keys: Defensive calls off, 1 without the ball does nothing (defence \"%s\", word \"%s\")" % [
+					defence, word], defence == "" and word != "DEF BLITZ" and m.stats.get("def_calls", 0.0) == 0.0)
+		game.queue_free()
+		await process_frame
 	Settings.begin()
 
 
