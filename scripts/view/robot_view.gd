@@ -1300,8 +1300,10 @@ func _hop_pose(a: Athlete, cycle: float) -> void:
 	_want[FOOT_L] = foot * _amp
 	_want[FOOT_R] = foot * _amp
 	_want[BOB] = bob * _amp
-	_want[LEAN] = 0.2 * _amp
-	_want[CROUCH] = (0.06 + 0.06 * sin(TAU * p)) * _amp
+	# Carrying, it stays more upright: leaning in would bring the ball hand's shoulder down onto the ball.
+	var hold := 0.4 if a.has_ball else 1.0
+	_want[LEAN] = 0.2 * _amp * hold
+	_want[CROUCH] = (0.06 + 0.06 * sin(TAU * p)) * _amp * hold
 	# Upper arms close to the body, forearms level in front of the belly, bobbing a little with the bound.
 	var arm := (-0.12 - 0.08 * sin(TAU * p)) * _amp
 	_want[ARM_L_P] = arm

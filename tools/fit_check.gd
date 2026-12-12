@@ -1,6 +1,6 @@
 extends SceneTree
 ## How the ball fits each robot as drawn: builds every robot's RobotView, holds the ball the ways it does in a game
-## (standing and running with its carry, the heavy's two-handed cover in a truck, the locked-in dunk's windmill, the
+## (standing, and over a stride or two running and sprinting, with its carry; the heavy's two-handed cover in a truck, the locked-in dunk's windmill, the
 ## dunk itself, a throw's wind-up), and for each pose measures how deep the drawn ball (Ball.RADIUS, at
 ## Athlete.carry_point()) sinks into each body part and how far each hand is from the ball's surface. Also prints each
 ## robot's size in metres next to the ball. For sizing new robot models.
@@ -37,7 +37,10 @@ func _robot(role: String) -> void:
 	_pose(a, v, "carry, standing")
 	a.vel = a.facing * Athlete.RUN_SPEED
 	_run(a, v, 40, true)
-	_pose(a, v, "carry, running")
+	_pose(a, v, "carry, running", 60)
+	a.vel = a.facing * Athlete.SPRINT_SPEED
+	_run(a, v, 30, true)
+	_pose(a, v, "carry, sprinting", 60)
 	a.vel = Vector3.ZERO
 	if a.carry == "tuck":
 		a.state = Athlete.State.TRUCK
@@ -87,24 +90,39 @@ func _run(a: Athlete, v: RobotView, n: int, move: bool, lock: bool = false) -> v
 		v.sync(a, 1.0, DT)
 
 
-## Each part's depth into the ball (> 0: through its surface) and each hand's gap to the surface.
-func _pose(a: Athlete, v: RobotView, what: String) -> void:
+## Each part's depth into the ball (> 0: through its surface) and each hand's gap to the surface. With ticks, it keeps
+## running that many ticks (a stride or two) and reports each part's deepest and each hand's gap from least to most.
+func _pose(a: Athlete, v: RobotView, what: String, ticks: int = 0) -> void:
+	var worst := {}
+	var gap_lo := [INF, INF]
+	var gap_hi := [-INF, -INF]
 	var c := a.carry_point()
+	for t in maxi(1, ticks):
+		if ticks > 0:
+			_run(a, v, 1, true)
+			if t % 2 == 1:
+				continue
+		c = a.carry_point()
+		if v._skin != null and v._skin.visible:
+			var deep := _skin_depths(v, c)
+			for k in deep:
+				worst[k] = maxf(float(worst.get(k, 0.0)), deep[k])
+		else:
+			for mi: MeshInstance3D in _parts(v):
+				var k := _label(v, mi)
+				worst[k] = maxf(float(worst.get(k, 0.0)), _depth(mi, c))
+		for i in 2:
+			var g := v.hand_tip(1.0 if i == 0 else -1.0).distance_to(c) - Ball.RADIUS
+			gap_lo[i] = minf(gap_lo[i], g)
+			gap_hi[i] = maxf(gap_hi[i], g)
 	var hits: Array[String] = []
-	if v._skin != null and v._skin.visible:
-		var deep := _skin_depths(v, c)
-		for k in deep:
-			if deep[k] > 0.02:
-				hits.append("%s %.2f" % [k, deep[k]])
-	else:
-		for mi: MeshInstance3D in _parts(v):
-			var d := _depth(mi, c)
-			if d > 0.02:
-				hits.append("%s %.2f" % [_label(v, mi), d])
+	for k in worst:
+		if worst[k] > 0.02:
+			hits.append("%s %.2f" % [k, worst[k]])
 	var gaps: Array[String] = []
-	for side: float in [1.0, -1.0]:
-		var g := v.hand_tip(side).distance_to(c) - Ball.RADIUS
-		gaps.append("%s %+.2f" % ["right" if side > 0.0 else "left", g])
+	for i in 2:
+		var g := "%+.2f" % gap_lo[i] if ticks == 0 else "%+.2f..%+.2f" % [gap_lo[i], gap_hi[i]]
+		gaps.append("%s %s" % ["right" if i == 0 else "left", g])
 	print("  %-16s ball %.2f out to the side, %.2f in front, %.2f up | hands to its surface: %s | sinks into: %s" % [
 			what, (c - a.pos).dot(a.right()), (c - a.pos).dot(a.facing), (c - a.pos).y, ", ".join(gaps),
 			"nothing" if hits.is_empty() else ", ".join(hits)])
