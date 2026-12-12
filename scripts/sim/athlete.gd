@@ -16,70 +16,132 @@ extends RefCounted
 ## On the ground an athlete slides over Arena's surface: pos sits on the ground and vel lies along it (so running up
 ## a mound and off its lip needs no physics engine). In the air it is a point under gravity. pos is always the feet.
 
-enum State { RUN, TACKLE, SPIN, DOWN, GETUP, DUNK, SWIPE, DASH, TRUCK }
+enum State { RUN, TACKLE, SPIN, DOWN, GETUP, DUNK, SWIPE, DASH, TRUCK, BLOCK }
 
 const GRAVITY := 24.0
-const RUN_SPEED := 8.0
-const SPRINT_SPEED := 11.5
+# The pace (12 Dec). The user: "The game feels a little slow. Let's keep everyone's ratios the same, but increase total
+# speed ... I think we need more of a ramp between stand still and top speed." The baseline was the NBA's: at the combine
+# a prospect sprints three-quarters of the court (22.9 m) from a standstill in about 3.2 s, and tracked players reach
+# their top speed (7.6-9.2 m/s) about 2 s into a sprint. Every speed along the ground and every deceleration below is
+# its old value (the game before 12 Dec: pace 1) x pace; the times of the moves whose ground is a design rule (the
+# dash's 4.5 m, the truck's 5 m charge, the tackle's and the shoulder's reach, the swipe's step) are / pace: the same
+# ground, sooner. The robots' own multipliers (ROLES) are the ratios and stay. Up and down stays: GRAVITY, JUMP_V,
+# JET_UP, the hole's height. set_pace sets the lot for a match (Match.speed_scale and the rest, from the Developer
+# settings): read them like constants. Off the ground the old pace goes on (see AIR_ACCEL), so jumps, launches off
+# the lip and dunks reach as far as they did.
+# At PACE 1.45 with RAMP_TIME 1.75 the medium sprints the 66.4 m between the mounds' feet from a standstill in 4.7 s
+# (6.05 s before), the heavy in 5.8 (7.4), the light in 3.85 (4.9) (tools/pace_check.gd).
+const PACE := 1.45
+const PACED := {                # x pace (m/s, m/s/s, rad/s)
+	"RUN_SPEED": 8.0, "SPRINT_SPEED": 11.5, "BRAKE": 22.0, "GRIP": 34.0,
+	"TACKLE_SPEED": 15.5, "TACKLE_AIR_SPEED": 11.0, "TACKLE_LUNGE": 3.0, "TACKLE_MIN": 6.5,
+	"SHOULDER_LUNGE": 5.5, "SHOULDER_SPEED": 17.0, "SWIPE_KICK": 2.5, "SWIPE_MIN": 3.0, "SWIPE_MAX": 13.0,
+	"SPIN_OUT": 6.5, "SPIN_MIN": 3.0, "DASH_SPEED": 18.0, "DASH_TURN": 0.7, "TRUCK_SPEED": 8.6, "TRUCK_TURN": 1.05,
+	"BOOST_SPEED": 15.5, "BLOCK_KICK": 3.0, "BLOCK_MIN": 4.0, "BLOCK_MAX": 12.0,
+}
+const QUICKER := {              # / pace (s): the same ground covered sooner
+	"TACKLE_TIME": 0.28, "SHOULDER_TIME": 0.42, "SWIPE_TIME": 0.2, "DASH_TIME": 0.25, "TRUCK_TIME": 0.6,
+	"BLOCK_TIME": 0.3,
+}
+static var pace := PACE
+static var RUN_SPEED: float
+static var SPRINT_SPEED: float
 # Momentum: weight sets how quickly a robot gets going (ACCEL), stops (BRAKE) and kills its sideways speed when it
-# changes direction (GRIP). Each is scaled per class: a heavy needs about 0.7 s to get to full speed and a metre or
-# five to stop, and runs wide round a corner; a light is going in half a second and cuts nearly square.
-const ACCEL := 26.0
-const BRAKE := 22.0
-const GRIP := 34.0
+# changes direction (GRIP). Each is scaled per class (ROLES accel, brake, grip). BRAKE and GRIP go with the pace, so a
+# stop or a cut takes as long as it did (a heavy about a second to stop, and runs wide round a corner; a light cuts
+# nearly square).
+# ACCEL is the push at a standstill (x accel), and it falls off as the robot nears its top speed: the ramp. Any speed v
+# below the top (legs_top: the sprint's, the boost's) builds at ACCEL x accel x (1 - v / top), never less than
+# RAMP_FLOOR of the push, so the last tenth comes at a steady push and it gets there: 90% of the top in RAMP_TIME for
+# the medium (set_pace makes ACCEL so), its whole top 1 / ln 10 of that later; the heavy and the light push in the same
+# ratios as before (ROLES accel), so they get going in the same ratios too: 0.72 : 0.55 : 0.47 s to the top before,
+# 2.3 : 1.75 : 1.5 s to 90% now. The first step pushes about as hard as it always did (the medium 22 m/s/s, 21
+# before). With the ramp off (accel_curve) it's the old even push, ACCEL_FLAT x pace, to the top in half a second.
+const RAMP_TIME := 1.75
+const RAMP_FLOOR := 0.1
+const ACCEL_FLAT := 26.0
+static var ramp_time := RAMP_TIME
+static var accel_curve := true
+static var ACCEL: float
+static var BRAKE: float
+static var GRIP: float
 const RAMP_GRAVITY := 0.5      # share of gravity felt along a ramp while riding it (grippy boots)
 # No grip near the top of a mound: from GRIP_FADE (45 degrees) the boots lose hold, and past NO_GRIP (57) you can't
 # push, brake or turn at all - you only get up there on the speed you brought, then slide back. Walking up slowly you
-# stall well short of the lip (a heavy about 0.75 m below it, a light 0.25 m); a heavy carrying the ball at full tilt
-# only just gets off the lip, a light flies 2 m above it.
+# stall well short of the lip (a heavy about 0.75 m below it, a light 0.2 m); a heavy carrying the ball at full tilt
+# only just gets off the lip (0.6 m over it), a light flies 2 m above it.
+# The mounds play as they did before the pace went up (mound_fix 1): on a mound every push along the ground (the climb,
+# braking, grip, the downhill pull) is the old one x pace squared, the old even push (ACCEL_FLAT) up it, so a robot
+# runs the same path up it as before, pace times quicker; and leaving the ground (off the lip, a jump) it keeps
+# 1 / pace of its speed (air_div), so it flies as before. The climb's push fades in over the mound's foot (up to
+# MOUND_BLEND of steepness), so running across the foot doesn't get a robot going quicker. mound_fix 0: no help, the
+# faster robots fly higher.
 const GRIP_FADE := 0.707
 const NO_GRIP := 0.839
+const MOUND_BLEND := 0.25
+static var mound_fix := 1.0
+# Off the ground the game goes at the old pace: a jump, a launch off the lip or a drop off the deck keeps 1 / air_div()
+# of the speed it had (pace, to the power mound_fix), and the air's steering (AIR_ACCEL, up to air_top()) is the old one,
+# so a jump is as long and a dunk reaches as far as before from the same run-up (tools/dunk_reach.gd). Landing on a
+# mound it's pace times quicker again (the old game there, quicker); landing on the flat it builds its speed back up
+# along the ground (a jump at a sprint costs the robot its run).
 const AIR_ACCEL := 7.0
 const JUMP_V := 8.5
-const TACKLE_SPEED := 15.5
-const TACKLE_AIR_SPEED := 11.0
+static var TACKLE_SPEED: float
+static var TACKLE_AIR_SPEED: float
 # A tackle lunges on top of the run-up: the speed you were already carrying its way, plus TACKLE_LUNGE, between
 # TACKLE_MIN (from a standstill) and TACKLE_SPEED. Standing tackles bump; sprinting ones flatten.
-const TACKLE_LUNGE := 3.0
-const TACKLE_MIN := 6.5
-const TACKLE_TIME := 0.28
+static var TACKLE_LUNGE: float
+static var TACKLE_MIN: float
+static var TACKLE_TIME: float
 # The medium's shoulder lunges further: a bigger, faster kick for longer, so thrown from 4 m behind a carrier running
-# flat out (about 10 m/s) it still gets there (the tackle's lunge ran out short of them from 3 m).
-const SHOULDER_LUNGE := 5.5
-const SHOULDER_TIME := 0.42
-const SHOULDER_SPEED := 17.0
+# flat out (about 10 m/s, x pace) it still gets there (the tackle's lunge ran out short of them from 3 m).
+static var SHOULDER_LUNGE: float
+static var SHOULDER_TIME: float
+static var SHOULDER_SPEED: float
 const TACKLE_COOLDOWN := 1.3
 const MISS_RECOVER := 0.45     # sluggish after a whiffed tackle
 # The light's swipe: a quick reach at the ball with a small step on top of the run-up. Its reach is Match.SWIPE_REACH.
-const SWIPE_TIME := 0.2
-const SWIPE_KICK := 2.5
-const SWIPE_MIN := 3.0
-const SWIPE_MAX := 13.0
+static var SWIPE_TIME: float
+static var SWIPE_KICK: float
+static var SWIPE_MIN: float
+static var SWIPE_MAX: float
 const SWIPE_COOLDOWN := 1.0
 const SWIPE_MISS := 0.5        # off balance after a whiff (a swipe at nothing, or at the body side)
 # The light's spin: a 360 away from its ball hand (ball in the right hand: it spins to its left, counter-clockwise seen
 # from above), a change of direction like a real one: it plants (slows to SPIN_PLANT of its speed), turns its run
 # that way, up to SPIN_SWING toward the stick (SPIN_DEFAULT when the stick points the other way or nowhere), and
-# bursts out the new way faster than it came in (SPIN_BURST, at least SPIN_OUT).
+# bursts out the new way faster than it came in (SPIN_BURST, at least SPIN_OUT). Its time is a whole turn of the
+# body (and the moment it leaves open), not a distance: it stays, and the spin carries pace times further.
 const SPIN_TIME := 0.35
 const SPIN_SWING := 2.356      # 135 degrees
 const SPIN_DEFAULT := 1.047    # 60 degrees
 const SPIN_PLANT := 0.5
 const SPIN_BURST := 1.12
-const SPIN_OUT := 6.5          # m/s out of a spin from a standstill
-const SPIN_MIN := 3.0          # and the slowest it ever goes through one
+static var SPIN_OUT: float     # m/s out of a spin from a standstill
+static var SPIN_MIN: float     # and the slowest it ever goes through one
 const SPIN_COOLDOWN := 1.3
 # The medium's dash: a short burst along the stick, faster than a sprint, nearly straight.
-const DASH_TIME := 0.25
-const DASH_SPEED := 18.0       # x DASH_TIME = 4.5 m
-const DASH_TURN := 0.7         # rad/s (about 40 degrees a second) of steering during it
+static var DASH_TIME: float
+static var DASH_SPEED: float   # x DASH_TIME = 4.5 m
+static var DASH_TURN: float    # rad/s (about 40 degrees a second at pace 1) of steering during it: 10 degrees in all
 const DASH_COOLDOWN := 1.5
 # The heavy's truck: head down, a charge of about 5 m that turns slowly; the ball can't be stripped from him.
-const TRUCK_TIME := 0.6
-const TRUCK_SPEED := 8.6       # (his sprint is 9.4, 8.0 carrying) x TRUCK_TIME = 5.2 m
-const TRUCK_TURN := 1.05       # rad/s: 60 degrees a second
+static var TRUCK_TIME: float
+static var TRUCK_SPEED: float  # (his sprint is 9.4, 8.0 carrying, at pace 1) x TRUCK_TIME = 5.2 m
+static var TRUCK_TURN: float   # rad/s: 60 degrees a second at pace 1, 36 degrees in all
 const TRUCK_COOLDOWN := 2.0
 const TRUCK_SLOW := 0.9        # speed kept through each defender he runs into
+# A lead block (Match.lead_blocks: the melee button without the ball while your team has it, state BLOCK): a short
+# lunge on top of the run-up; touching an opponent ties the two together (lock_t, Match._lead_blocks). A miss leaves
+# you a little off balance. Like the swipe, its speeds go with the pace (PACED) and its time is QUICKER.
+static var BLOCK_TIME: float
+static var BLOCK_KICK: float
+static var BLOCK_MIN: float
+static var BLOCK_MAX: float
+const BLOCK_COOLDOWN := 1.3
+const BLOCK_MISS := 0.35
+const BURST_ACCEL := 2.0      # a pick-six burst (Match.pick_burst) speeds up acceleration this x its top-speed gain
 # The ball hand.
 const HAND_SIDE := 0.45        # x size: how far to the side of the body the carried ball sits
 const HAND_FWD := 0.3         # x size: and how far in front
@@ -105,10 +167,10 @@ const CHARGE_MAX := 1.4        # a bot's throw held this long goes anyway
 const POWER_TIME := 0.75       # a person's throw: holding shoot this long is full power; held on, the power falls back
 							   # at the same rate, and at the bottom (FAKE_TIME) the wind-up is called off: a fake
 const FAKE_TIME := 2.0 * POWER_TIME
-const BOOST_SPEED := 15.5
-const BOOST_TIME := 1.6
+static var BOOST_SPEED: float
+const BOOST_TIME := 1.6        # an ability's time, not a distance: stays, and the boost carries pace times further
 const JET_UP := 10.0
-const JET_FORWARD := 4.0
+const JET_FORWARD := 4.0       # in the air, so at the old pace
 
 ## Robot types, as the user sees them (basketball): the heavy is the centre (Shaq: owns the paint at both ends), the
 ## medium the star wing (Kobe / LeBron: the slasher and dunker, too fast for bigs, too big for guards), the light the
@@ -205,6 +267,61 @@ var spin_in := 0.0                 # spin: the speed it came in at
 var spin_out := 0.0                # and goes out at
 var truck_hits: Array[int] = []    # truck: who it has run into already
 var whiffed := false               # a swipe just ran out with nothing (Match reads and clears it)
+# Contact rules (Match: sacks, lead blocks, pick-six bursts; off, these stay at rest).
+var lock_t := 0.0                  # s left tied up in a lead block (both robots of the pair; Match runs it)
+var lock_with := -1                # who with (athlete id), -1 when not
+var lock_lead := false             # the blocker of the pair (the other is the defender he tied up)
+var burst_t := 0.0                 # s left of a pick-six burst (an interception): top speed x burst_k
+var burst_k := 1.0
+
+
+## The pace for a match (Match.speed_scale, accel_ramp, accel_curve, mound_fix: the Developer settings; every new
+## Match starts at the defaults): every PACED number x p, every QUICKER time / p, and ACCEL for the ramp (RAMP_TIME).
+static func set_pace(p: float = PACE, ramp: float = RAMP_TIME, curve: bool = true, fix: float = 1.0) -> void:
+	pace = maxf(p, 0.1)
+	ramp_time = maxf(ramp, 0.05)
+	accel_curve = curve
+	mound_fix = clampf(fix, 0.0, 1.0)
+	var me: Object = Athlete   # the script: its static variables by name
+	for k in PACED:
+		me.set(k, PACED[k] * pace)
+	for k in QUICKER:
+		me.set(k, QUICKER[k] / pace)
+	# The medium gets to 90% of its sprint in ramp_time: from a standstill v = top (1 - e^(-kt)) with k = push / top.
+	var med: Dictionary = ROLES.dasher
+	ACCEL = log(10.0) * SPRINT_SPEED * med.sprint * med.speed / (ramp_time * med.accel) if curve else ACCEL_FLAT * pace
+
+
+static func _static_init() -> void:
+	set_pace()
+
+
+## Leaving the ground a robot keeps 1 / this of its speed: the old pace goes on in the air (see AIR_ACCEL).
+static func air_div() -> float:
+	return pow(pace, mound_fix)
+
+
+## How fast a sprint from v0 along the flat goes on: [seconds, metres] when it has run d metres or for t seconds,
+## whichever comes first, pushing at `push` (ACCEL x accel) up the ramp toward `top` (the legs' top), no faster than
+## `cap` (what it's asking for), as _move_ground does it, in ticks of 1/60 s.
+static func sprint_run(push: float, top: float, v0: float, d: float, t: float, cap: float = INF) -> Vector2:
+	var dt := 1.0 / 60.0
+	var lim := minf(top, cap)
+	var v := minf(v0, lim)
+	var x := 0.0
+	var s := 0.0
+	while x < d and s < t - 0.0001:
+		var a := push * (maxf(1.0 - v / top, RAMP_FLOOR) if accel_curve else 1.0)
+		v = minf(v + a * dt, lim)
+		x += v * dt
+		s += dt
+	return Vector2(s, x)
+
+
+## How far a robot of this role sprints from a standstill in t seconds, fresh and without the ball (the tip-off ring).
+static func sprint_dist(r: String, t: float) -> float:
+	var d: Dictionary = ROLES[r]
+	return sprint_run(ACCEL * d.accel, SPRINT_SPEED * d.sprint * d.speed, 0.0, INF, t).y
 
 
 func set_role(r: String) -> void:
@@ -255,6 +372,10 @@ func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	hand_t = 0.0
 	swap_t = 0.0
 	whiffed = false
+	lock_t = 0.0
+	lock_with = -1
+	lock_lead = false
+	burst_t = 0.0
 
 
 func radius() -> float:
@@ -387,19 +508,75 @@ func stop_dist() -> float:
 	return v * v / (2.0 * BRAKE * brake_mult)
 
 
+## The top speed this robot's legs have now: a sprint's (fresh), or the boost's; CARRY_SPEED of it with the ball. The
+## ramp's push falls off toward it (_move_ground).
+func legs_top() -> float:
+	var sp := BOOST_SPEED if boosting() else SPRINT_SPEED * sprint_mult * speed_mult
+	return sp * (CARRY_SPEED if has_ball else 1.0)
+
+
+## How long a sprint from how it moves now takes to cover d metres of flat (fresh legs: no tiring on the way).
+func sprint_eta(d: float, v0: float) -> float:
+	var top := SPRINT_SPEED * sprint_mult * speed_mult * (CARRY_SPEED if has_ball else 1.0)
+	var r := sprint_run(ACCEL * accel_mult, top, v0, d, 30.0)
+	return r.x + maxf(d - r.y, 0.0) / top
+
+
+## The push along the ground at speed v toward the top (ACCEL; with the ramp on, falling off near legs_top).
+func push_at(v: float) -> float:
+	var a := ACCEL * accel_mult
+	if accel_curve:
+		a *= maxf(1.0 - v / maxf(legs_top(), 0.1), RAMP_FLOOR)
+	return a
+
+
+## How far (flat) this robot will have gone in t s if it keeps running the way it's going. Running straight and still
+## speeding up toward what its stick asks for, it keeps speeding up the ramp (with the ramp a receiver who has just
+## set off is still getting quicker when the ball gets there); otherwise (turning, easing off, standing, in the air,
+## down or in a move) on as it goes now. Lead passes go by this (Match._lead_pass, Ball._home, Bot's lobs).
+func run_ahead(t: float) -> Vector3:
+	var flat := Vector3(vel.x, 0, vel.z)
+	if t <= 0.0:
+		return Vector3.ZERO
+	var sp := flat.length()
+	var want := Vector3(intent.move.x, 0, intent.move.z)
+	if not grounded or state != State.RUN or sp < 0.5 or want.length_squared() < 0.04:
+		return flat * t
+	var dir := flat / sp
+	var ask := want.dot(dir)
+	if ask < 0.95 * want.length():
+		return flat * t   # turning: no guess at the ramp
+	var target := minf(ask, 1.0) * top_speed()
+	if sp >= target:
+		return flat * t
+	return dir * sprint_run(ACCEL * accel_mult * (1.6 if boosting() else 1.0), legs_top(), sp, INF, t, target).y
+
+
+## What leaving the ground divides this robot's speed by: air_div(), or 1 knocked down (it slides at the old pace).
+func _air_k() -> float:
+	return 1.0 if is_down() else air_div()
+
+
+## The fastest the air's steering takes it: the top speed at the old pace (see AIR_ACCEL).
+func air_top() -> float:
+	return top_speed() / air_div()
+
+
 func top_speed() -> float:
 	var sp := (SPRINT_SPEED * sprint_mult if intent.sprint and not winded else RUN_SPEED) * speed_mult
 	if boosting():
 		sp = BOOST_SPEED
 	if has_ball:
 		sp *= CARRY_SPEED
+	if burst_t > 0.0:
+		sp *= burst_k   # a pick-six burst (Match.pick_burst)
 	return sp
 
 
 # --- actions (Match calls these after its own checks) ---
 
 func jump() -> void:
-	vel += Arena.ground_normal(pos.x, pos.z) * (JUMP_V * jump_mult)
+	vel = vel / air_div() + Arena.ground_normal(pos.x, pos.z) * (JUMP_V * jump_mult)   # the air goes at the old pace
 	_leave_ground()
 
 
@@ -550,6 +727,28 @@ func start_truck(dir: Vector3) -> void:
 	set_ground_vel(dir, move_speed)
 
 
+## A lead block (Match._block): a short lunge the way dir points, on top of the run-up.
+func start_block(dir: Vector3) -> void:
+	state = State.BLOCK
+	timer = BLOCK_TIME
+	tackle_cd = BLOCK_COOLDOWN
+	tackle_dir = dir
+	facing = dir
+	hit_someone = false
+	charge = -1.0
+	var sp := block_speed(dir)
+	if grounded:
+		set_ground_vel(dir, sp)
+	else:
+		vel.x = dir.x * sp * 0.7
+		vel.z = dir.z * sp * 0.7
+
+
+## How fast a lead block thrown this way lunges: the run-up its way plus a small kick.
+func block_speed(dir: Vector3) -> float:
+	return clampf(_run_along(dir) + BLOCK_KICK, BLOCK_MIN, BLOCK_MAX)
+
+
 ## A big hit: off your feet, flung along dir, down for a second.
 func knock_down(dir: Vector3, impact: float) -> void:
 	state = State.DOWN
@@ -608,6 +807,7 @@ func tick(dt: float) -> void:
 	stagger = maxf(stagger - dt, 0.0)
 	ability_cd = maxf(ability_cd - dt, 0.0)
 	ability_t = maxf(ability_t - dt, 0.0)
+	burst_t = maxf(burst_t - dt, 0.0)
 	if ability_t <= 0.0:
 		boost_dir = Vector3.ZERO
 	if state != State.RUN and state != State.DUNK:
@@ -621,6 +821,9 @@ func tick(dt: float) -> void:
 					state = State.RUN
 					stagger = SWIPE_MISS
 					whiffed = true
+				State.BLOCK:
+					state = State.RUN
+					stagger = BLOCK_MISS
 				State.SPIN, State.TRUCK:
 					state = State.RUN
 				State.DASH:
@@ -652,7 +855,7 @@ func tick(dt: float) -> void:
 
 
 func _control() -> float:
-	if state != State.RUN:
+	if state != State.RUN or lock_t > 0.0:   # (tied up in a lead block: Match moves the pair)
 		return 0.0
 	return 0.35 if stagger > 0.0 else 1.0
 
@@ -684,37 +887,50 @@ func _move_ground(dt: float) -> void:
 	var steep := sqrt(maxf(1.0 - n.y * n.y, 0.0))
 	var hold := clampf((NO_GRIP - steep) / (NO_GRIP - GRIP_FADE), 0.0, 1.0)
 	ctl *= hold
+	# Up a mound, the old pace's pushes (see MOUND_BLEND): the climb's push fades in over the foot (mix), the downhill
+	# pull, the brake and the grip are the old ones x pace squared all over it (so the slide back out is as it was).
+	# Knocked down, a robot slides at the old pace everywhere (flung at the old speeds: knock_down).
+	var on_ramp := mound_fix if steep > 0.0001 and not is_down() else 0.0
+	var mix := on_ramp * clampf(steep / MOUND_BLEND, 0.0, 1.0)
+	var climb := lerpf(1.0, pace, on_ramp)   # x the brake and the grip (already x pace): the old ones x pace squared
 	var v := vel - n * vel.dot(n)
 	if charge >= 0.0 and intent.aim.length_squared() > 0.5 and not (ctl > 0.0 and want.length_squared() > 0.01):
 		_turn_to(intent.aim, 14.0, dt)   # standing and winding up: turn to the aim
 	if driving():
 		v = along_ground(_steer(dt)) * move_speed
 	elif ctl > 0.0 and want.length_squared() > 0.01:
-		# Speed along the way you want to go builds at ACCEL (or drops at BRAKE if you're going faster than you want,
-		# or backwards); speed across it bleeds off at GRIP. Heavier robots have less of all three: they carry on.
-		# On a slope "the way you want to go" is the stick's direction laid along the ground.
+		# Speed along the way you want to go builds at the ramp's push (push_at: ACCEL, falling off near the top), or
+		# drops at BRAKE if you're going faster than you want, or backwards; speed across it bleeds off at GRIP. Heavier
+		# robots have less of all three: they carry on. On a slope "the way you want to go" is the stick's direction
+		# laid along the ground, and up a mound the push is the old even one, pace squared (see MOUND_BLEND).
 		var boost := 1.6 if boosting() else 1.0
+		if burst_t > 0.0:
+			boost = maxf(boost, 1.0 + (burst_k - 1.0) * BURST_ACCEL)   # a pick-six burst gets going quicker too
 		var dir := along_ground(want)
 		var target := minf(Vector2(want.x, want.z).length(), 1.0) * top_speed()
 		var par := v.dot(dir)
 		var perp := v - dir * par
-		var rate := ACCEL * accel_mult * boost if par >= 0.0 and par < target else BRAKE * brake_mult
+		var rate := BRAKE * brake_mult * climb
+		if par >= 0.0 and par < target:
+			rate = lerpf(push_at(par), ACCEL_FLAT * accel_mult * pace * pace, mix) * boost
 		par = move_toward(par, target, rate * ctl * dt)
 		if rim_t <= 0.0:
-			perp = perp.move_toward(Vector3.ZERO, GRIP * grip_mult * boost * ctl * dt)
+			perp = perp.move_toward(Vector3.ZERO, GRIP * grip_mult * boost * climb * ctl * dt)
 		v = dir * par + perp
 		_turn_to(_face(want), turn_rate * boost, dt)
 	else:
 		var brake := BRAKE * brake_mult
 		match state:
-			State.TACKLE, State.SWIPE:
-				brake = 3.0
+			State.TACKLE, State.SWIPE, State.BLOCK:
+				brake = 3.0 * pace * pace   # a lunge slows as it did, quicker: the same ground (QUICKER)
 			State.DOWN, State.GETUP:
-				brake = 16.0
-		brake *= (1.0 - steep) * hold    # no grip to stand still on the steep part
+				brake = 16.0                # (knocked down: flung at the old speeds, Athlete.knock_down)
+		if lock_t > 0.0:
+			brake = 0.0                  # a locked pair slides as Match drives it
+		brake *= (1.0 - steep) * hold * climb    # no grip to stand still on the steep part
 		v = v.move_toward(Vector3.ZERO, brake * dt)
-	# Downhill pull on a slope: gravity's share along the ground.
-	var g_share := 1.0 if is_down() else RAMP_GRAVITY
+	# Downhill pull on a slope: gravity's share along the ground (up a mound, the old one x pace squared).
+	var g_share := (1.0 if is_down() else RAMP_GRAVITY) * lerpf(1.0, pace * pace, on_ramp)
 	v -= (Vector3.UP - n * n.y) * GRAVITY * g_share * dt
 	var r_before := Arena.mound_r(pos.x, pos.z)
 	var np := pos + v * dt
@@ -731,18 +947,19 @@ func _move_ground(dt: float) -> void:
 		var lip := _lip_point(pos, np, r_before, r_after)
 		var od := Arena.out_dir(lip.x, lip.z)
 		var up_ramp := -od * cos(Arena.RAMP_MAX) + Vector3.UP * sin(Arena.RAMP_MAX)
-		if v.dot(up_ramp) > Arena.LAUNCH_MIN:
+		var va := v / _air_k()   # into the air: the old pace
+		if va.dot(up_ramp) > Arena.LAUNCH_MIN:
 			# Over the lip fast: off it, up and in over the deck, at the lip's 60 degrees.
 			var n_lip := od * sin(Arena.RAMP_MAX) + Vector3.UP * cos(Arena.RAMP_MAX)
 			pos = lip
-			vel = (v - n_lip * v.dot(n_lip)).normalized() * v.length()
+			vel = (va - n_lip * va.dot(n_lip)).normalized() * va.length()
 			up = n_lip
 			_leave_ground()
 			return
 	elif r_before <= Arena.DECK_R and r_after > Arena.DECK_R:
 		# Off the edge of the deck: drop onto the ramp.
 		pos = _lip_point(pos, np, r_before, r_after)
-		vel = Vector3(v.x, 0.0, v.z)
+		vel = Vector3(v.x, 0.0, v.z) / _air_k()
 		_leave_ground()
 		return
 	pos = Arena.ground_point(np.x, np.z)
@@ -750,7 +967,7 @@ func _move_ground(dt: float) -> void:
 		v = _keep_out_of_hole(v)
 		if not Arena.on_deck(pos.x, pos.z):
 			# Pushed off the thin lip by the beam: drop back onto the ramp.
-			vel = Vector3(v.x, 0.0, v.z)
+			vel = Vector3(v.x, 0.0, v.z) / _air_k()
 			_leave_ground()
 			return
 	n = Arena.ground_normal(pos.x, pos.z)
@@ -831,7 +1048,7 @@ func _move_air(dt: float) -> void:
 	var want := intent.move
 	if _control() > 0.0 and want.length_squared() > 0.01:
 		var h := Vector3(vel.x, 0, vel.z)
-		var cap := maxf(top_speed(), h.length())
+		var cap := maxf(air_top(), h.length())
 		h += Vector3(want.x, 0, want.z) * AIR_ACCEL * dt
 		if h.length() > cap:
 			h = h.normalized() * cap
@@ -856,6 +1073,8 @@ func _move_air(dt: float) -> void:
 	var cn: Vector3 = c.n
 	if c.gap < 0.0 and cn.y > 0.3 and vel.dot(cn) < 0.5:
 		_land(c.at)
+		if Arena.on_mound(pos.x, pos.z) and not is_down():
+			vel *= air_div()   # back down on a mound: the old game there again, pace times quicker (MOUND_BLEND)
 
 
 ## In the air at deck height or above, the beam over the hole is a wall: pushed back out, the speed into it gone (a

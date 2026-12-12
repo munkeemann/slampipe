@@ -32,8 +32,20 @@ const SPEC := {
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
-	# The Developer page (Menus.DEV_ROWS): try-outs to play with, each person's own (online too: they go with their
-	# intents; but jump balls, below). Off is the game as it played without them.
+	# The Developer page (Menus.DEV_ROWS): numbers and try-outs to play with. The directional try-outs below are each
+	# person's own (online too: they go with their intents); off and the defaults are the game as it plays without them.
+	# The pace (Match.SPEED_SCALE), the Developer page's SPEED rows: how fast the robots run (1 is the game before 12 Dec),
+	# how long the medium takes to get to 90% of its sprint, the ramp on or off (off: the old even push), and how much the
+	# mounds and the air keep the old pace. Game rules, not a person's own: a match takes them as it starts
+	# (Game.ball_power); online, the host's.
+	"speed_scale": {"section": "developer", "def": Match.SPEED_SCALE, "lo": 0.8, "hi": 2.0, "step": 0.05,
+			"help": "How fast every robot runs; 100% is the game before 12 Dec. Online, the host's counts."},
+	"accel_ramp": {"section": "developer", "def": Match.ACCEL_RAMP, "lo": 0.5, "hi": 3.0, "step": 0.25,
+			"help": "Seconds a Vector takes to reach 90% of its sprint from standing; the others in their ratios."},
+	"accel_curve": {"section": "developer", "def": true,
+			"help": "On: a quick first step that eases off near top speed. Off: the old even push. Online, the host's."},
+	"mound_fix": {"section": "developer", "def": 1.0, "lo": 0.0, "hi": 1.0, "step": 0.1,
+			"help": "How much the mounds and jumps keep their old feel at the new speed. 100%: launches as before."},
 	"dir_pass": {"section": "developer", "def": false,
 			"help": "Throw with the crosshair off the hoop: the pass goes the way the left stick points as you let go."},
 	"hoop_wedge": {"section": "developer", "def": Match.HOOP_WEDGE, "lo": 10.0, "hi": 45.0, "step": 1.0, "fmt": "±%d°",
@@ -44,17 +56,43 @@ const SPEC := {
 			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
 	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
 			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
-	# Team play, on to start. Defensive calls are each person's own like the rows above (Controls.def_calls,
-	# Intent.def_calls). Jump balls are a rule of the match (Match.jump_balls, jb_margin, jb_window): a match takes them
-	# as it starts (Game.ball_power), and online the host's go to everyone, like Shot power.
+	# The kickoff after a score (Match: "the kickoff"): rules of the match, not each person's own, so online the
+	# host's go to everyone (Game.ball_power, like Shot power). On is the game as it plays now; off, the old restart.
+	"kickoff": {"section": "developer", "def": Match.KICK_RULE,
+			"help": "After a score the scorers kick off: the scorer throws it deep. Off: the old restart. Host's online."},
+	"kick_time": {"section": "developer", "def": Match.KICK_TIME, "lo": 2.0, "hi": 10.0, "step": 0.5, "fmt": "%.1f s",
+			"help": "The kicker's time to kick. When it runs out the game kicks it deep for them. Host's online."},
+	"kick_onside": {"section": "developer", "def": Match.KICK_ONSIDE, "lo": 5.0, "hi": 20.0, "step": 1.0, "fmt": "%d m",
+			"help": "How far past the line the kick must go before the kicking team can take it back. Host's online."},
+	# The contact rules (Match.RULES, same names; the Developer page's CONTACT tab): rules of the match, not one
+	# person's. A match takes them as it starts (Game.contact_rules); online the host's, for everyone.
+	"sacks": {"section": "developer", "def": true,
+			"help": "Hit a robot winding up a throw and it's a SACK: the ball pops loose and it stays down longer."},
+	"sack_stagger": {"section": "developer", "def": Match.SACK_STAGGER, "lo": 1.0, "hi": 3.0, "step": 0.1, "fmt": "%.1fx",
+			"help": "How much longer a sacked robot stays down or staggered than after the same hit."},
+	"lead_blocks": {"section": "developer", "def": true,
+			"help": "Your team has the ball, you don't: melee is a BLOCK that ties a defender up. Much bigger and fast: PANCAKE."},
+	"block_lock": {"section": "developer", "def": Match.BLOCK_LOCK, "lo": 0.5, "hi": 2.0, "step": 0.1, "fmt": "%.1f s",
+			"help": "How long a block ties a defender up (a smaller blocker holds for less)."},
+	"pancake_ratio": {"section": "developer", "def": Match.PANCAKE_RATIO, "lo": 1.2, "hi": 3.0, "step": 0.1, "fmt": "%.1fx",
+			"help": "A blocker this many times the defender's weight, coming in fast, flattens him. 2.0: the Sentinel on the Relay."},
+	"pick_burst": {"section": "developer", "def": true,
+			"help": "Pick off a pass and get a burst of speed to run it back."},
+	"burst_time": {"section": "developer", "def": Match.BURST_TIME, "lo": 0.5, "hi": 2.0, "step": 0.1, "fmt": "%.1f s",
+			"help": "How long a pick-six burst lasts."},
+	"burst_speed": {"section": "developer", "def": Match.BURST_SPEED, "lo": 1.1, "hi": 1.6, "step": 0.05, "fmt": "%.2fx",
+			"help": "A pick-six burst's top speed, x the robot's own."},
+	# The DEFENCE tab, on to start. Defensive calls are each person's own like the directional try-outs (Controls.
+	# def_calls, Intent.def_calls). Jump balls are a rule of the match (Match.JUMP_RULES, same names): a match takes
+	# them as it starts (Game.contact_rules, with the contact rules), and online the host's go to everyone.
 	"def_calls": {"section": "developer", "def": true,
-			"help": "Without the ball the d-pad / 1-4 call a defence for your bots: Up Blitz, Left Man, Right Zone, Down Spy."},
+			"help": "Without the ball the d-pad / 1-4 call a defence for your bots: Up Blitz, Left Man, Right Zone, Down Spy. Yours online."},
 	"jump_balls": {"section": "developer", "def": true,
 			"help": "A pass coming down among both teams, someone jumping, is a contest: on time and taller wins. Host's online."},
 	"jb_margin": {"section": "developer", "def": Match.JB_MARGIN, "lo": 0.0, "hi": 25.0, "step": 1.0, "fmt": "%d pts",
-			"help": "Jump-ball scores this close (a perfect jump is 80) tip the ball up and away instead."},
+			"help": "Jump-ball scores this close (a perfect jump is 80) tip the ball up and away instead. Host's online."},
 	"jb_window": {"section": "developer", "def": Match.JB_WINDOW, "lo": 0.1, "hi": 0.5, "step": 0.05, "fmt": "%.2f s",
-			"help": "How far either side of the top of your jump still counts toward timing a jump ball."},
+			"help": "How far either side of the top of your jump still counts toward timing a jump ball. Host's online."},
 }
 
 static var values := {}
@@ -229,8 +267,10 @@ static func text_for(key: String, v: Variant) -> String:
 			return ["Easy", "Normal", "Hard"][v]
 		"music_vol", "sfx_vol":
 			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
-		"shot_power", "pass_speed":
+		"shot_power", "pass_speed", "speed_scale", "mound_fix":
 			return "%d%%" % roundi(v * 100.0)
+		"accel_ramp":
+			return "%.2f s" % v
 		"net_port":
 			return str(int(v))
 	return "On" if v else "Off"

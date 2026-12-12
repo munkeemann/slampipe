@@ -25,6 +25,8 @@ extends Node3D
 ##                           --skill=0.6 bot skill 0..1
 ##                           --shot-power=150, --pass-speed=150   the Shot power / Pass speed settings, in %, for
 ##                                       this run (not saved)
+##                           --kickoff=0|1, --kick-time=5, --kick-onside=10   the Developer page's kickoff rows for
+##                                       this run (not saved)
 ##                           --jump-balls=off, --def-calls=off   the Developer page's Jump balls / Defensive calls
 ##                                       for this run (not saved)
 ##                           --quit-after=SECONDS   (smoke tests)
@@ -92,7 +94,8 @@ var fixed_alpha := -1.0         # tools stepping by hand: draw at this interpola
 var net: Net                    # online play (scripts/net/net.gd): off unless hosting or joined
 var _start_when := -1           # --start-when=N: the host starts once N spots are taken from other PCs
 var _paused_note := 0.0         # a client: when "PAUSED BY THE HOST" last went up
-var _host_ball := {}            # a client: the host's shot power and pass speed for its match (net_start)
+var _host_ball := {}            # a client: the host's shot power, pass speed, pace and kickoff rules for its match (net_start)
+var _host_rules := {}           # a client: the host's contact rules for its match (net_start; Match.RULES)
 
 
 func _ready() -> void:
@@ -146,6 +149,22 @@ func _ready() -> void:
 			Settings.put("shot_power", float(a.substr(13)) / 100.0)   # for this run: not saved
 		elif a.begins_with("--pass-speed="):
 			Settings.put("pass_speed", float(a.substr(13)) / 100.0)
+		elif a.begins_with("--kickoff="):
+			Settings.put("kickoff", a.substr(10) != "0")
+		elif a.begins_with("--kick-time="):
+			Settings.put("kick_time", float(a.substr(12)))
+		elif a.begins_with("--kick-onside="):
+			Settings.put("kick_onside", float(a.substr(14)))
+		elif a.begins_with("--speed-scale="):
+			Settings.put("speed_scale", float(a.substr(14)) / 100.0)   # the pace, for this run: not saved
+		elif a.begins_with("--accel-ramp="):
+			Settings.put("accel_ramp", float(a.substr(13)))
+		elif a.begins_with("--sacks="):
+			Settings.put("sacks", a.substr(8) != "0")   # the contact rules, for this run: not saved
+		elif a.begins_with("--blocks="):
+			Settings.put("lead_blocks", a.substr(9) != "0")
+		elif a.begins_with("--burst="):
+			Settings.put("pick_burst", a.substr(8) != "0")
 		elif a.begins_with("--jump-balls="):
 			Settings.put("jump_balls", a.substr(13) != "off")   # for this run: not saved
 		elif a.begins_with("--def-calls="):
@@ -224,6 +243,7 @@ func apply_settings() -> void:
 	AUDIO.apply_settings()
 	if net != null and not net.online():
 		ball_power()   # a match on (practice too) takes them at once; online the host's numbers rule, from its next match
+		contact_rules()
 
 
 ## Menus: a person changed this setting (it's saved already).
@@ -343,37 +363,80 @@ func net_lobby(d: Dictionary) -> void:
 		_refresh_lobby()
 
 
-## Net (a client): the host started a match: {seed, roster, lineups, skill, shot_power, pass_speed, ...}. Net writes
-## its keyframe in after.
+## The contact rules' words (Match: sacks, lead blocks): SACKED! over the hit's own word, a small BLOCK, a PANCAKE!
+## banner. In the hitter's team colour.
+func _contact_word(e: Dictionary) -> void:
+	var col := Hud.team_color(m.athletes[e.by].team)
+	match e.type:
+		"sack":
+			hud.toast("SACKED!", col, 1.1)
+		"lead_block":
+			hud.toast("BLOCK", col, 0.6, true)
+		"pancake":
+			hud.banner("PANCAKE!", col, 1.2)   # (its "hit" shakes the cameras, as any hard hit)
+
+
+## Net (a client): the host started a match: {seed, roster, lineups, skill, shot_power, pass_speed, the pace (speed_scale,
+## accel_ramp, accel_curve, mound_fix), the kickoff and contact rules, ...}. Net writes its keyframe in after.
 func net_start(d: Dictionary) -> void:
 	joined = (d.get("roster", []) as Array).duplicate(true)
 	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
 	_host_ball = {"shot_power": float(d.get("shot_power", Match.SHOT_POWER)),
-			"pass_speed": float(d.get("pass_speed", Match.PASS_SPEED_X))}
-	_host_ball.merge(d.get("jump", {}), true)   # (the host's jump-ball rule: jump_rules)
+			"pass_speed": float(d.get("pass_speed", Match.PASS_SPEED_X)),
+			"kickoff": bool(d.get("kickoff", Match.KICK_RULE)), "kick_time": float(d.get("kick_time", Match.KICK_TIME)),
+			"kick_onside": float(d.get("kick_onside", Match.KICK_ONSIDE)),
+			"speed_scale": float(d.get("speed_scale", Match.SPEED_SCALE)),
+			"accel_ramp": float(d.get("accel_ramp", Match.ACCEL_RAMP)),
+			"accel_curve": bool(d.get("accel_curve", true)), "mound_fix": float(d.get("mound_fix", 1.0))}
+	_host_rules = (d.get("rules", {}) as Dictionary).duplicate()
 	_start_match(false, int(d.get("seed", 1)), _valid_lineups(d.get("lineups", [])))
 
 
-## The ball's two settings into the match on (Match.shot_power, pass_speed): Shot power and Pass speed, or on a PC
-## that joined an online match, the host's (net_start), so its mirror and its own bots throw as the host's match does.
+## The ball's two settings into the match on (Match.shot_power, pass_speed): Shot power and Pass speed, and the pace
+## (Match.speed_scale, accel_ramp, accel_curve, mound_fix: the Developer settings); or on a PC that joined an online
+## match, the host's (net_start), so its mirror and its own bots play as the host's match does.
+## The kickoff's rules the same way (Match.kick_rule, kick_time, kick_onside: the Developer page's KICKOFF tab).
 func ball_power() -> void:
 	if m == null:
 		return
 	var from: Dictionary = _host_ball if net.is_client() else \
-			{"shot_power": Settings.val("shot_power"), "pass_speed": Settings.val("pass_speed")}
+			{"shot_power": Settings.val("shot_power"), "pass_speed": Settings.val("pass_speed"),
+			"kickoff": Settings.val("kickoff"), "kick_time": Settings.val("kick_time"),
+			"kick_onside": Settings.val("kick_onside"),
+			"speed_scale": Settings.val("speed_scale"), "accel_ramp": Settings.val("accel_ramp"),
+			"accel_curve": Settings.val("accel_curve"), "mound_fix": Settings.val("mound_fix")}
 	m.shot_power = float(from.get("shot_power", Match.SHOT_POWER))
 	m.pass_speed = float(from.get("pass_speed", Match.PASS_SPEED_X))
-	var jr: Dictionary = _host_ball if net.is_client() else jump_rules()
-	m.jump_balls = bool(jr.get("jump_balls", true))
-	m.jb_margin = float(jr.get("jb_margin", Match.JB_MARGIN))
-	m.jb_window = float(jr.get("jb_window", Match.JB_WINDOW))
+	m.speed_scale = float(from.get("speed_scale", Match.SPEED_SCALE))
+	m.accel_ramp = float(from.get("accel_ramp", Match.ACCEL_RAMP))
+	m.accel_curve = bool(from.get("accel_curve", true))
+	m.mound_fix = float(from.get("mound_fix", 1.0))
+	m.kick_rule = bool(from.get("kickoff", Match.KICK_RULE))
+	m.kick_time = float(from.get("kick_time", Match.KICK_TIME))
+	m.kick_onside = float(from.get("kick_onside", Match.KICK_ONSIDE))
 
 
-## The jump-ball rule from the settings (Match.jump_balls, jb_margin, jb_window): a rule of the match like Shot power,
-## so online the host's (Net's START carries it).
+## The contact rules into the match on (Match.RULES: sacks, lead blocks, pick-six bursts and their numbers), and the
+## jump-ball rule with them (Match.JUMP_RULES: jump_rules): the Developer page's, or on a PC that joined an online
+## match, the host's (net_start), like ball_power.
+func contact_rules() -> void:
+	if m == null:
+		return
+	var from := _host_rules
+	if not net.is_client():
+		from = jump_rules()
+		for k in Match.RULES:
+			from[k] = Settings.val(k)
+	m.set_rules(from)
+
+
+## The jump-ball rule from the settings (Match.JUMP_RULES: jump_balls, jb_margin, jb_window): a rule of the match like
+## the contact rules, so online the host's (Net's START carries it in Match.rules()).
 static func jump_rules() -> Dictionary:
-	return {"jump_balls": bool(Settings.val("jump_balls")), "jb_margin": float(Settings.val("jb_margin")),
-			"jb_window": float(Settings.val("jb_window"))}
+	var out := {}
+	for k in Match.JUMP_RULES:
+		out[k] = Settings.val(k)
+	return out
 
 
 func refresh_lobby() -> void:
@@ -749,6 +812,7 @@ func _start_match(practice: bool = false, seed: int = -1, lines: Array = []) -> 
 	if seed < 0:
 		seed_n += 1
 	ball_power()
+	contact_rules()
 	if net.is_client():
 		m.take_events()   # the mirror never steps: the opening's events come from the host
 		m.mirror = true   # (the host's bots answer calls)
@@ -1159,6 +1223,8 @@ func _show_call(e: Dictionary, defence: bool = false) -> void:
 	var word: String = UiText.CALL_WORDS.get(String(e.call), String(e.call).to_upper())
 	if defence:
 		word = "DEF " + String(UiText.DEF_WORDS.get(String(e.call), String(e.call).to_upper()))
+	if e.type == "kick_call":
+		word = UiText.KICK_WORDS.get(String(e.form), String(e.form).to_upper())   # lined up: the formation
 	for id in split.hairs:
 		if m.athletes[id].team != who.team:
 			continue
@@ -1189,18 +1255,26 @@ func _on_event(e: Dictionary) -> void:
 			split.kick_near(e.pos, 0.5)
 		"intercept":
 			hud.toast("PICKED OFF!", Hud.team_color(m.athletes[e.who].team))
+		"sack", "lead_block", "pancake":
+			_contact_word(e)
 		"block":
 			hud.toast("BLOCKED!", Hud.team_color(m.athletes[e.who].team))
 		"call":
 			if tags.has(e.who) and m.ball.holder != null and m.ball.holder.team == m.athletes[e.who].team:
 				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
-		"play_call":
+		"play_call", "kick_call":
 			_show_call(e)
 		"def_call":
 			_show_call(e, true)
 		"jump_ball":
 			hud.toast("JUMP BALL!" if not e.tipped else "JUMP BALL - TIPPED!",
 					Hud.team_color(e.team) if not e.tipped else Color(1.0, 0.85, 0.35), 1.1)
+		"kick_touch":
+			# The kickoff (Match: "the kickoff"): the kicking team got it back, or it went dead at a hole.
+			if e.how == "onside":
+				hud.toast("ONSIDE!", Hud.team_color(e.team))
+			elif e.how == "touchback":
+				hud.toast("TOUCHBACK", Hud.team_color(e.team))
 		"strip":
 			hud.toast("STUFFED!" if e.get("stuffed", false) else "STRIPPED!", Hud.team_color(m.athletes[e.by].team))
 		"steal":
@@ -1212,6 +1286,8 @@ func _on_event(e: Dictionary) -> void:
 			hud.banner("OVERTIME  -  next score wins", Color(1.0, 0.85, 0.35), 2.5)
 		"kickoff":
 			split.reset_behind(m)
+			if e.get("kick", false):
+				hud.toast("KICKOFF", Hud.team_color(e.team), 1.2)
 			if e.get("tipoff", false):
 				split.look_at_drop(m)
 				hud.banner("TIP-OFF", Color(1.0, 0.85, 0.35), Match.TIPOFF_HOLD + 0.3)

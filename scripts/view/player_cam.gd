@@ -31,7 +31,8 @@ const BOOM_MIN := 1.6          # camera stays about chest high. All of this goes
 const GLASS_GAP := 0.4         # keep this far inside the side and back glass (more than FLOOR_GAP: Arena.clearance
 const FLOOR_GAP := 0.35        # counts the back glass too) and this far off the floor, ramps and decks
 const ROOF_GAP := 0.5
-const FOLLOW := 14.0           # 1/s: how fast the head point catches the robot across the ground
+const FOLLOW := 14.0           # 1/s: how fast the head point catches the robot across the ground (x Athlete.pace:
+                               # the same lag behind a faster robot)
 const FOLLOW_Y := 9.0          # ... and up and down
 const FOLLOW_DOWN := 4.0       # ... while the robot is in bits
 const MAX_LAG := 0.7           # never further behind the head than this (falling off a launch, sprinting)...
@@ -60,7 +61,7 @@ var _first := true
 func _ready() -> void:
 	_rng.seed = 7919 + athlete_id   # shake is part of the aim ray: keep runs repeatable
 	near = 0.1
-	far = 400.0
+	far = ArenaView.VIEW_FAR   # out to the city's horizon
 	fit_aspect(16.0 / 9.0)
 
 
@@ -153,7 +154,7 @@ func follow(a: Athlete, alpha: float, dt: float) -> void:
 		pivot = target
 		_first = false
 	else:
-		var kx := 1.0 - exp(-(FOLLOW_DOWN if a.is_down() else FOLLOW) * dt)
+		var kx := 1.0 - exp(-(FOLLOW_DOWN if a.is_down() else FOLLOW * Athlete.pace) * dt)
 		var ky := 1.0 - exp(-(FOLLOW_DOWN if a.is_down() else FOLLOW_Y) * dt)
 		pivot = Vector3(lerpf(pivot.x, target.x, kx), lerpf(pivot.y, target.y, ky), lerpf(pivot.z, target.z, kx))
 		var lag := MAX_LAG_DOWN if a.is_down() else MAX_LAG

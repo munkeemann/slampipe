@@ -68,6 +68,10 @@ const CONTROLS_PLAYS := ["Plays", "1-4", "D-pad",
 const CALL_WORDS := {"lob": "LOB", "screen": "SCREEN", "spread": "SPREAD", "long": "GO LONG"}
 ## A defence called with the same keys without the ball (Match.DEF_CALLS' values): shown after "DEF".
 const DEF_WORDS := {"blitz": "BLITZ", "man": "MAN", "zone": "ZONE", "spy": "SPY"}
+## ... and lined up for a kickoff, the formation it picks (Match.KICK_FORMS): receiving Up wedge, Left / Right the
+## return wall that side, Down everyone deep; kicking Up onside, anything else cover.
+const KICK_WORDS := {"wedge": "WEDGE", "left": "WALL LEFT", "right": "WALL RIGHT", "deep": "ALL DEEP",
+		"onside": "ONSIDE", "cover": "COVER"}
 
 ## At most two, one line each (under the controls card).
 const TIPS := [

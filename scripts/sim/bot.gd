@@ -50,6 +50,11 @@ const PLAY_GAP := 2.0         # s: after a play ends, the next one waits this lo
 const SCORE_WINDOW := 5.0     # s: a goal this soon after a play did its job (the ball kept) is credited to it
 const PICK_TIME := 1.8        # s: a screener who hasn't knocked his man over by now rolls anyway
 const ROLL_R := 6.0           # m from the hole: where the screener rolls to
+const BLOCK_LOOK := 7.0       # m from our carrier: a defender in his way this close gets a lead block (Match.lead_blocks)
+const BLOCK_GO := 4.5         # m: the nearest of us goes to block him if it's this near (the guard a bit further)
+const BLOCK_DRIVE := 4.0      # m/s (at pace 1: x Athlete.pace): only for a carrier going forward this fast (a drive or a return)
+const BLOCK_GAP := 3.0        # s: after one of us throws a lead block, the next of us waits this long (not all the time)
+const BLOCK_SIZE := 0.8       # a bot blocks only a defender up to 1/this its power (the light only the light)
 const BOMB_DONE_D := 36.0     # m from their hole: a bomb caught nearer than this is a completed go route
 const BOMB_TIME := 2.5        # s: a go route not thrown to by now is off
 const KICK_END := 7.5         # m from the hole: a drive that gets this far with no help is the driver's own (pull-up)
@@ -81,6 +86,9 @@ var jet_at := 0.0              # ... this long after take-off; 0 while not on on
 var playbook := true           # calls set plays (see "the playbook"); off, it still plays its part in a teammate's
 var jb_ball := -1.0            # jump balls: the pass (when it was thrown) jb_err was drawn for ...
 var jb_err := 0.0              # ... and my jump's timing error on it (s, by skill: _jump_ball_jump)
+var kick_seen := -INF          # the kickoff line-up this bot last set up for (when it began: Match.time - Ball.kick_t)
+var kick_wait := 0.0           # the kicker: kick this long into the line-up
+var kick_lane := 0.0           # the kicking team: the lane (x) it covers down, from its spot in the line-up
 
 
 func _init(athlete: Athlete, match_ref: Match, skill_level: float = 0.6, seed_value: int = 0) -> void:
@@ -120,16 +128,21 @@ func update(dt: float) -> void:
 	var keep_shoot := it.shoot
 	it.clear()
 	doing = ""
-	if m.phase == Match.Phase.KICKOFF or m.phase == Match.Phase.OVER:
+	if (m.phase == Match.Phase.KICKOFF and m.ball.kick != "set") or m.phase == Match.Phase.OVER:
 		tip_plan = -1
 		return
 	if me.is_down() or me.state == Athlete.State.DUNK:
+		return
+	if me.lock_t > 0.0:
+		_locked()   # tied up in a lead block (Match.lead_blocks): push
 		return
 	think_t -= dt
 	var think := think_t <= 0.0
 	if think:
 		think_t = lerpf(0.3, 0.1, skill) + rng.randf_range(0.0, 0.08)
 	var side := Match.attack_side(me.team)
+	if _kick_part(side, think):
+		return   # the kickoff after a score: lined up, the kick in the air, the return (see "the kickoff")
 	if m.phase == Match.Phase.GOAL:
 		doing = "goal"
 		_go(Vector3(me.pos.x * 0.5, 0, -side * 10.0), false)
@@ -264,6 +277,8 @@ func _is_light() -> bool:
 func _try_tackle(target: Athlete, think: bool) -> bool:
 	if me.tackle_cd > 0.0 or not target.can_be_hit():
 		return false
+	if m.lead_blocks and m.blocking(me):
+		return _try_block(target, think)   # our ball: the melee button is a lead block
 	if me.defence == "swipe":
 		return _try_swipe(target, think)
 	if me.defence == "shoulder" and target.has_ball:
@@ -291,11 +306,98 @@ func _try_tackle(target: Athlete, think: bool) -> bool:
 	# carrier right on top of them, whom a bump still slows.
 	if not hard:
 		var worth := target.has_ball and d < 1.6 and rng.randf() < 0.4
+		if not worth and m.sackable(target):
+			worth = true   # winding up a throw: even a bump is a sack (Match.sacks)
 		if not worth:
 			return false
 	me.intent.move = dir
 	me.intent.tackle = true
 	return true
+
+
+## A lead block (Match.lead_blocks, our ball, not mine): lunge into him when the block's short lunge reaches (not a
+## carrier, not one tied up already, not one much bigger than me (it'd hardly hold him); one of us blocking at a time,
+## BLOCK_GAP s apart).
+func _try_block(target: Athlete, think: bool) -> bool:
+	if not think or target.has_ball or target.lock_t > 0.0 or target.state == Athlete.State.DUNK \
+			or me.power < target.power * BLOCK_SIZE:
+		return false
+	var bk := book(m)
+	var last: Array = bk.get("blocked", [-INF, -INF])
+	if m.time - float(last[me.team]) < BLOCK_GAP:
+		return false
+	for t in _mates():
+		if t.lock_t > 0.0 or t.state == Athlete.State.BLOCK:
+			return false
+	var lead := _flat(target.center() + target.vel * 0.15 - me.center())
+	var d := lead.length()
+	if d < 0.01:
+		return false
+	var dir := lead / d
+	var reach := me.radius() + target.radius() + Match.BLOCK_REACH + me.block_speed(dir) * Athlete.BLOCK_TIME * 0.6
+	if not me.grounded or d > reach:
+		return false
+	me.intent.move = dir
+	me.intent.tackle = true
+	last[me.team] = m.time
+	bk["blocked"] = last
+	return true
+
+
+## Lead blocking (Match.lead_blocks) on a drive or a return (the carrier going forward, BLOCK_DRIVE): the defender in
+## his way (ahead of him, or closing on him fast, within BLOCK_LOOK) gets tied up by whichever of us is nearest the
+## spot between them, if that's me and it isn't far (BLOCK_GO; the guard's further). Not near their rim (the paint's
+## the plays' and the post's), not for a carrier who's going up. Returns whether I'm on it.
+func _lead_block(side: int, carrier: Athlete, _think: bool) -> bool:
+	if _hole_d(carrier.pos, side) < PAINT_R + 4.0 or carrier.charge >= 0.0 or not carrier.grounded:
+		return false
+	var run := _flat(carrier.vel)
+	if run.z * side < BLOCK_DRIVE * Athlete.pace:
+		return false
+	var ahead := run / run.length()
+	var best: Athlete = null
+	var best_d := INF
+	for o in _opponents():
+		if o.lock_t > 0.0 or not o.can_be_hit() or not o.grounded or me.power < o.power * BLOCK_SIZE:
+			continue
+		var rel := _flat(o.pos - carrier.pos)
+		var d := rel.length()
+		if d > BLOCK_LOOK or d < 0.5:
+			continue
+		var in_way := rel.dot(ahead) / d > 0.5
+		var closing := d < 5.0 and -_flat(o.vel).dot(rel / d) > 4.0 * Athlete.pace
+		if (in_way or closing) and d < best_d:
+			best_d = d
+			best = o
+	if best == null:
+		return false
+	var spot := best.pos + _flat(carrier.pos - best.pos).normalized() * (best.radius() + me.radius())
+	var mine := _flat(spot - me.pos).length()
+	if mine > BLOCK_GO * (1.4 if position == "guard" else 1.0):
+		return false
+	for t in _mates():
+		if t != carrier and t.lock_t <= 0.0 and _flat(spot - t.pos).length() < mine - 0.3:
+			return false   # a mate's nearer: his job
+	doing = "block"
+	if _try_block(best, _think and rng.randf() < 0.25 + 0.5 * skill):
+		return true
+	_go(spot + _flat(best.vel) * 0.3, true, 0.0)
+	return true
+
+
+## Tied up in a lead block: the blocker drives his man away from our carrier (or the ball); the defender fights
+## toward it. Nothing else till it lets go.
+func _locked() -> void:
+	doing = "locked"
+	var o: Athlete = m.athletes[me.lock_with] if me.lock_with >= 0 and me.lock_with < m.athletes.size() else null
+	if o == null:
+		return
+	var goal := m.ball.holder.pos if m.ball.holder != null else m.ball.pos
+	var dir := _flat(o.pos - goal) if me.lock_lead else _flat(goal - me.pos)
+	if dir.length() < 0.1:
+		dir = _flat(o.pos - me.pos) if me.lock_lead else _flat(me.pos - o.pos)
+	me.intent.move = dir.normalized() if dir.length() > 0.01 else Vector3.ZERO
+	me.intent.sprint = me.stamina > 0.25
 
 
 ## Where to aim at a carrier's ball a moment from now, a little off by skill.
@@ -316,7 +418,8 @@ func _try_shoulder(target: Athlete, think: bool) -> bool:
 	if d > reach or not think or rng.randf() > 0.35 + 0.4 * skill:
 		return false
 	var dir := _at_ball(target, 0.12)
-	if not m.ball_exposed(me, target, dir, Match.SHOULDER_BEHIND) and not (d < 1.8 and rng.randf() < 0.3):
+	if not m.ball_exposed(me, target, dir, Match.SHOULDER_BEHIND) and not (d < 1.8 and rng.randf() < 0.3) \
+			and not m.sackable(target):
 		return false
 	me.intent.move = dir
 	me.intent.tackle = true
@@ -337,7 +440,7 @@ func _try_swipe(target: Athlete, think: bool) -> bool:
 	if rel.length() > 0.1 and rel.normalized().dot(_flat(target.facing).normalized()) < -0.5 and rng.randf() > 0.3 * skill:
 		return false
 	var dir := _at_ball(target, 0.1)
-	if not m.ball_exposed(me, target, dir):
+	if not m.ball_exposed(me, target, dir) and not m.sackable(target):
 		return false
 	me.intent.move = dir
 	me.intent.tackle = true
@@ -485,7 +588,7 @@ func _long_jet_ok(side: int, hoop: Vector3, hd: float, rim_guard: Athlete) -> bo
 		return false
 	var at := _flat(hoop - me.pos) / hd
 	var v := _flat(me.vel)
-	if v.dot(at) < 7.5 or v.normalized().dot(at) < 0.96:
+	if v.dot(at) < 7.5 * Athlete.pace or v.normalized().dot(at) < 0.96:   # (speeds: x the pace, Athlete.PACED)
 		return false
 	if rim_guard != null and _seg_dist(rim_guard.pos, me.pos, hoop) < 3.8:
 		return false
@@ -586,7 +689,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 				and (o.pos.z - me.pos.z) * side > -1.0:
 			lane_clear = false
 	if think:
-		var committed := going_for_dunk and _on_ramp(side) and _flat(me.vel).dot(to_hoop / maxf(hd, 0.01)) > 3.0
+		var committed := going_for_dunk and _on_ramp(side) and _flat(me.vel).dot(to_hoop / maxf(hd, 0.01)) > 3.0 * Athlete.pace
 		# The slasher sticks with a drive once it's started (a heavy at home is gone round, one in the way dashed past).
 		committed = committed or (going_for_dunk and position == "wing" and hd < 27.0 and not (_is_light() and rim_guard != null)
 				and not (_on_my_line(rim_guard, side) and hd < PAINT_R + 4.0 and not _on_ramp(side)))
@@ -722,7 +825,7 @@ func _target_bonus(t: Athlete, side: int) -> float:
 				return 2.5
 		"wing":
 			var at_rim := _flat(Arena.hole_center(side) - t.pos).normalized()
-			if thd < SLOT_R + 2.0 and m.open_space(t) > 2.5 and _flat(t.vel).dot(at_rim) > 3.0:
+			if thd < SLOT_R + 2.0 and m.open_space(t) > 2.5 and _flat(t.vel).dot(at_rim) > 3.0 * Athlete.pace:
 				return 2.5
 			if thd < SLOT_R + 3.0 and m.open_space(t) > 4.0:
 				return 1.5   # waiting in its slot, open: give it a run at the rim
@@ -810,6 +913,8 @@ func _forward_mate(side: int) -> Athlete:
 # --- teammate has it ---
 
 func _support(side: int, carrier: Athlete, think: bool) -> void:
+	if m.lead_blocks and _lead_block(side, carrier, think):
+		return
 	# Flatten whoever is closing in on the carrier (the centre and the wing only when they're right there: they have a
 	# post to hold or a cut to make).
 	var help_r := 6.0 if position == "guard" else 4.0
@@ -924,7 +1029,7 @@ func _chase_carrier(carrier: Athlete, think: bool) -> void:
 			return
 	if not carrier.grounded and me.grounded and gap < 4.0 and carrier.pos.y > me.pos.y + 1.0:
 		me.intent.jump = think
-	var lead_t := clampf(gap / 14.0, 0.0, 0.6)
+	var lead_t := clampf(gap / (14.0 * Athlete.pace), 0.0, 0.6)
 	_go(_chase_spot(carrier, lead_t), true, 0.5)
 
 
@@ -1150,6 +1255,8 @@ func _play_check(bk: Dictionary, t: int, p: Dictionary, h: Athlete) -> void:
 			var tg: Athlete = m.athletes[p.target]
 			if p.phase == "pick":
 				var bumped := m.time - float(p.get("hit_t", -9.0)) < 0.5 and tg.stagger > 0.3
+				if m.lead_blocks and tg.lock_t > 0.0:
+					bumped = true   # tied up in the screener's lead block
 				if (tg.is_down() or bumped) and partner != null and _flat(tg.pos - partner.pos).length() < 4.5:
 					_play_done(bk, t, p)
 					p.phase = "roll"
@@ -1322,8 +1429,8 @@ func _set_pick(side: int, p: Dictionary) -> bool:
 		doing = "pick"
 		var close := _flat(tg.pos - me.pos).length() < me.radius() + tg.radius() + Match.TACKLE_REACH + 0.6
 		# (A light's swipe only takes a ball: it screens with its body, a called screen's last resort.)
-		if me.defence != "swipe" and (_try_tackle(tg, true) or (close and me.tackle_cd <= 0.0 and tg.can_be_hit()
-				and me.grounded)):
+		if (me.defence != "swipe" or (m.lead_blocks and m.blocking(me))) and (_try_tackle(tg, true)
+				or (close and me.tackle_cd <= 0.0 and tg.can_be_hit() and me.grounded)):
 			if not me.intent.tackle:
 				me.intent.move = _flat(tg.pos - me.pos).normalized()
 				me.intent.tackle = true
@@ -1415,7 +1522,7 @@ func _cut_oop(side: int, p: Dictionary) -> bool:
 		return true   # straight on up the mound and off the lip (cut_path follows the same)
 	var jf: float = p.jet_from
 	var v := _flat(me.vel)
-	if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
+	if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 * Athlete.pace and v.normalized().dot(to / hd) > 0.95:
 		me.intent.jump = true
 		jet_at = float(p.jet_at) if p.has("jet_at") else clampf(0.4 + rng.randfn(0.0, 0.02 + 0.05 * (1.0 - skill)), 0.3, 0.5)
 		p.phase = "air"
@@ -1520,7 +1627,7 @@ static func air_path(a: Athlete, move: Vector3, jet: float, secs: float) -> Arra
 		at += dt
 		v.y -= Athlete.GRAVITY * dt
 		var h := Vector3(v.x, 0, v.z)
-		var cap := maxf(a.top_speed(), h.length())
+		var cap := maxf(a.air_top(), h.length())
 		h += fwd * Athlete.AIR_ACCEL * dt
 		if h.length() > cap:
 			h = h.normalized() * cap
@@ -1556,7 +1663,7 @@ func _drive_kick(side: int, think: bool, p: Dictionary, hd: float, opps: Array[A
 				_end_play(book(m), me.team, "stopped")   # he's in front of me on the ball: no drive
 				return false
 			continue
-		if d < 4.5 or (d < 6.5 and _flat(o.vel).dot(rel / maxf(d, 0.01)) > 1.5):
+		if d < 4.5 or (d < 6.5 and _flat(o.vel).dot(rel / maxf(d, 0.01)) > 1.5 * Athlete.pace):
 			var t := _kick_target(side, o, p.marks)
 			if t != null:
 				_pass_to(t)
@@ -1600,7 +1707,7 @@ func _beat_driver(c: Athlete, own: int) -> bool:
 	var cd := _hole_d(c.pos, own)
 	if cd > 18.0 or cd < PAINT_R - 2.0 or not c.grounded or _flat(c.pos - me.pos).length() > 9.0:
 		return false
-	if _flat(c.vel).dot(_flat(Arena.hole_center(own) - c.pos) / cd) < 4.5:
+	if _flat(c.vel).dot(_flat(Arena.hole_center(own) - c.pos) / cd) < 4.5 * Athlete.pace:
 		return false
 	for t in _mates():
 		if pos_of.get(t.id, "") == "centre":
@@ -1695,7 +1802,7 @@ func _bomb_lob_from(passer: Athlete, s: Athlete, side: int, careful: bool) -> Di
 	var hoop := Arena.hole_center(side)
 	for i in 11:
 		var t := 0.7 + 0.1 * i
-		var at := s.center() + _flat(s.vel) * t
+		var at := s.center() + s.run_ahead(t)
 		if _hole_d(at, side) < 9.0:
 			at = hoop + _flat(at - hoop).normalized() * 9.0 + Vector3.UP * (s.center().y - s.pos.y)
 		at = Vector3(clampf(at.x, -Arena.HALF_WID + 1.0, Arena.HALF_WID - 1.0), at.y, at.z)
@@ -2099,7 +2206,7 @@ static func cut_path(c: Athlete, side: int, jf: float, jet: float, secs: float) 
 			it.sprint = true
 			if not lip:
 				var v := Vector3(g.vel.x, 0, g.vel.z)
-				if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
+				if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 * Athlete.pace and v.normalized().dot(to / hd) > 0.95:
 					it.jump = true
 					jet_t = jet
 				elif hd < jf - 1.5:
@@ -2136,19 +2243,13 @@ static func stand_in(a: Athlete) -> Athlete:
 
 # --- the tip-off ---
 
-## How long a sprint to p takes from how a is moving now: speeding up at its own rate to its own top speed.
+## How long a sprint to p takes from how a is moving now: speeding up its own ramp to its own top speed.
 static func sprint_eta(a: Athlete, p: Vector3) -> float:
 	var to := Vector3(p.x - a.pos.x, 0, p.z - a.pos.z)
 	var d := to.length()
 	if d < 0.01:
 		return 0.0
-	var top := Athlete.SPRINT_SPEED * a.sprint_mult * a.speed_mult
-	var acc := Athlete.ACCEL * a.accel_mult
-	var v0 := clampf(Vector3(a.vel.x, 0, a.vel.z).dot(to / d), 0.0, top)
-	var d_acc := (top * top - v0 * v0) / (2.0 * acc)
-	if d <= d_acc:
-		return (sqrt(v0 * v0 + 2.0 * acc * d) - v0) / acc
-	return (top - v0) / acc + (d - d_acc) / top
+	return a.sprint_eta(d, maxf(Vector3(a.vel.x, 0, a.vel.z).dot(to / d), 0.0))
 
 
 ## Seconds until the loose ball, falling, is down to height y (INF if it never gets that low on this flight).
@@ -2225,6 +2326,25 @@ func _ball_spot() -> Vector3:
 	return p
 
 
+## Whether the ball (a pass, in flight) comes within reach of me as I run on the way I'm going (Athlete.run_ahead),
+## at a height I can catch it, in the next 1.2 s (the ball's own path, without its homing).
+func _pass_meets_run() -> bool:
+	var b := m.ball
+	var p := b.pos
+	var v := b.vel
+	var h := 1.0 / 30.0
+	for i in 36:
+		v.y -= Ball.GRAVITY * h
+		p += v * h
+		var at := me.pos + me.run_ahead((i + 1) * h)
+		var y := p.y - at.y
+		if y < 0.2:
+			return false
+		if _flat(p - at).length() < Match.GRAB_REACH + 0.3 and y < me.height() + 0.3 + Match.GRAB_REACH:
+			return true
+	return false
+
+
 func _loose(side: int, think: bool) -> void:
 	var spot := _ball_spot()
 	var mine := _mates()
@@ -2245,7 +2365,14 @@ func _loose(side: int, think: bool) -> void:
 				return
 	if rank <= 1:
 		doing = "loose"
-		_go(spot, true, 0.4)
+		var run := _flat(me.vel)
+		if m.ball.kind == "pass" and m.ball.pass_target == me and run.length() > 2.0 and _pass_meets_run():
+			# A pass led for my run (it homes in on where I'll be: Athlete.run_ahead): keep running and it comes to me.
+			# Turning for the ball costs a run that takes seconds to build back up (the acceleration ramp).
+			me.intent.move = run.normalized()
+			me.intent.sprint = me.stamina > 0.1
+		else:
+			_go(spot, true, 0.4)
 		if _jump_ball_jump():
 			return
 		if m.ball.pos.y > 2.6 and m.ball.vel.y < 0.0 and _flat(m.ball.pos - me.pos).length() < 2.0 and me.grounded:
@@ -2621,4 +2748,195 @@ func _spy(side: int, carrier: Athlete, think: bool) -> bool:
 		return false
 	_defend_rim(side, carrier, think)
 	doing = "paint_" + doing
+	return true
+
+
+# --- the kickoff (Match: "the kickoff") ---
+# Lined up: the bots of a team with no person on it pick its formation once, with a play call as people do (the
+# kickers now and then the onside set-up, more often trailing late, else cover; the receivers a return wall left or
+# right or the middle wedge, now and then everyone deep), and everyone goes to its spot. The kicker waits a moment
+# (longer with people in the match, so they can call and set), then kicks: deep, a little varied, or short in front of
+# the returners when its team set up onside.
+# The kick in the air: whichever receiver would get under it first takes it (a person counts: the bots leave it to
+# them) and the rest set up their wall up the floor from it; the kickers run down their lanes, closing in once near,
+# and chase a short one (theirs once it has gone kick_onside past the line).
+# The return: the returner runs behind its wall for a moment (the formation's side), then plays it as any carrier;
+# its teammates take on whoever comes at it (their melee moves shove or flatten them); the kickers come down their
+# lanes and tackle. Once the returner is past halfway, or the return is over, it's ordinary play.
+const KICK_WAIT := 1.0         # s the kicker waits with only bots in the match ...
+const KICK_WAIT_PEOPLE := 2.4  # ... and with a person (up to 0.6 s more), time to call a formation and settle
+const ONSIDE_TRY := 0.12       # a kicking team of bots sets up onside this often (and 0.35 more trailing in the last 45 s)
+const RETURN_RUN := 1.6        # s the returner runs behind its wall before it plays it as any carrier
+const LANE_NEAR := 11.0        # m: coverage keeps to its lane until this near the ball or the returner
+# The receivers' wall, (right, up the floor) in m from where the kick comes down or the returner, by formation, for
+# the blockers in kick_order's order after the returner.
+const WALL := {"wedge": [Vector2(-2.5, 4.5), Vector2(2.5, 4.5), Vector2(-5, 7), Vector2(5, 7)],
+		"deep": [Vector2(-2.0, 5.0), Vector2(2.0, 5.0), Vector2(-4, 8), Vector2(4, 8)],
+		"left": [Vector2(-3, 4), Vector2(-7, 6), Vector2(-11, 8), Vector2(1, 6)],
+		"right": [Vector2(3, 4), Vector2(7, 6), Vector2(11, 8), Vector2(-1, 6)]}
+
+
+## The kickoff's parts this tick; false when it's ordinary play.
+func _kick_part(side: int, think: bool) -> bool:
+	var b := m.ball
+	if b.kick == "set" and m.phase == Match.Phase.KICKOFF:
+		_kick_lined_up(think)
+		return true
+	if b.kick == "air" and b.holder == null:
+		_kick_in_air(think)
+		return true
+	var r := b.holder
+	if b.kick_ret >= 0 and r != null and r.id == b.kick_ret and m.phase == Match.Phase.PLAY \
+			and r.pos.z * m.kick_side() > 0.0:
+		return _kick_return(side, think, r)
+	return false
+
+
+## A person (not a bot here) plays on team t.
+func _people_on(t: int) -> bool:
+	for a in m.athletes:
+		if a.team == t and a.human and not _driven(a):
+			return true
+	return false
+
+
+func _kick_lined_up(think: bool) -> void:
+	var b := m.ball
+	var kicking := me.team == b.kick_team
+	var t0 := m.time - b.kick_t
+	if absf(t0 - kick_seen) > 0.01:
+		# A new line-up: my plan for it.
+		kick_seen = t0
+		var wait := KICK_WAIT
+		if _people_on(0) or _people_on(1):
+			wait = KICK_WAIT_PEOPLE + rng.randf_range(0.0, 0.6)
+		kick_wait = minf(wait, m.kick_time - 0.25)
+		# The first bot of a team with nobody on it to set up picks the formation.
+		var bk := book(m)
+		var picked: Array = bk.get("kick_picked", [-INF, -INF])
+		if absf(float(picked[me.team]) - t0) > 0.01 and not _people_on(me.team):
+			picked[me.team] = t0
+			bk["kick_picked"] = picked
+			me.intent.call = _kick_pick(kicking)
+	if me.has_ball:
+		doing = "kicker"
+		if b.kick_t >= kick_wait and think:
+			var short := m.kick_form(me.team) == "onside"
+			me.intent.pass_ball = true
+			me.intent.pass_at = Match.kick_spot(me.team, short, rng, m.kick_onside)
+			me.intent.pass_time = Match.KICK_HANG_SHORT if short else Match.KICK_HANG
+			doing = "kick"
+		return
+	var spot := m.kick_spot_of(me)
+	if kicking:
+		kick_lane = spot.x
+	doing = "lineup"
+	_go(spot, _flat(spot - me.pos).length() > 5.0, 0.8)
+
+
+## The formation a team of bots calls when lined up (a play call: Match.KICK_FORMS).
+func _kick_pick(kicking: bool) -> String:
+	if kicking:
+		var late: bool = m.score[me.team] < m.score[1 - me.team] and m.clock < 45.0 and not m.overtime
+		return "lob" if rng.randf() < ONSIDE_TRY + (0.35 if late else 0.0) else "spread"
+	var r := rng.randf()
+	return "long" if r < 0.1 else ("lob" if r < 0.4 else ("screen" if r < 0.7 else "spread"))
+
+
+## Where my place in the receivers' wall is, from p (where the kick comes down, or the returner): WALL by formation.
+func _wall_spot(p: Vector3) -> Vector3:
+	var s := m.kick_side()
+	var order := m.kick_order(me.team)
+	var offs: Array = WALL.get(m.kick_form(me.team), WALL.wedge)
+	var o: Vector2 = offs[clampi(order.find(me) - 1, 0, offs.size() - 1)]
+	# Their right is +s x; up the floor (toward the hole they attack) is -s z.
+	return _on_pitch(p + Vector3(s * o.x, 0, -s * o.y), 1.5)
+
+
+func _kick_in_air(think: bool) -> void:
+	var b := m.ball
+	var spot := _ball_spot()
+	var s := m.kick_side()
+	if me.team != b.kick_team:
+		# The receiver who'd get there first takes it (a person among them, the bots leave it to them).
+		var catcher: Athlete = null
+		var best := INF
+		for a in m.athletes:
+			if a.team == me.team and not a.is_down():
+				var eta := sprint_eta(a, spot)
+				if eta < best:
+					best = eta
+					catcher = a
+		if catcher == me:
+			doing = "catch"
+			_go(spot, true, 0.4)
+			if b.pos.y > 2.6 and b.vel.y < 0.0 and _flat(b.pos - me.pos).length() < 2.0 and me.grounded:
+				me.intent.jump = think
+			return
+		doing = "wall"
+		for o in _opponents():
+			if _flat(o.pos - spot).length() < 9.0 and _flat(o.pos - me.pos).length() < 4.0 \
+					and _try_tackle(o, think and rng.randf() < 0.5):
+				return
+		_go(_wall_spot(spot), true)
+		return
+	# The kicking team: a short one is ours to chase (the two nearest; we may take it past kick_onside) ...
+	if spot.z * s < m.kick_onside + 8.0:
+		var mine := _mates()
+		mine.append(me)
+		mine.sort_custom(func(x, y): return _flat(x.pos - spot).length() < _flat(y.pos - spot).length())
+		if mine.find(me) <= 1:
+			doing = "onside"
+			for o in _opponents():
+				if _flat(o.pos - spot).length() < 2.0 and _flat(o.pos - me.pos).length() < 4.0 \
+						and _try_tackle(o, think and rng.randf() < 0.6):
+					return
+			_go(spot, true, 0.4)
+			return
+	# ... else down the lanes, closing in once near.
+	doing = "cover"
+	var to_go := (spot.z - me.pos.z) * s
+	var x := spot.x if to_go < LANE_NEAR else lerpf(kick_lane, spot.x, 0.2)
+	_go(_on_pitch(Vector3(x, 0, spot.z - s * (2.0 if to_go > 4.0 else 0.0)), 1.0), true)
+
+
+## The return (r has it, short of halfway). False: play it as ordinary play (the returner, once its run is over).
+func _kick_return(side: int, think: bool, r: Athlete) -> bool:
+	var s := m.kick_side()
+	if r == me:
+		if hold_t > RETURN_RUN:
+			return false
+		var opps := _opponents()
+		var threat := _nearest(opps, me.pos)
+		if threat != null and _flat(threat.pos - me.pos).length() < 3.0:
+			return think and me.tackle_cd <= 0.0 and _melee_out(side, opps, Arena.hole_center(side))
+		# Up the floor behind the wall, toward the formation's side.
+		var form := m.kick_form(me.team)
+		var lat := -1.0 if form == "left" else (1.0 if form == "right" else 0.0)
+		doing = "return"
+		_go(_on_pitch(me.pos + Vector3(s * lat * 5.0, 0, side * 10.0), 1.5), true)
+		return true
+	if me.team == r.team:
+		# The wall: take on whoever's nearest coming at the returner.
+		doing = "block"
+		var foe: Athlete = null
+		var fd := 12.0
+		for o in _opponents():
+			var d := _flat(r.pos - o.pos).length()
+			if d < fd:
+				fd = d
+				foe = o
+		if foe == null:
+			_go(_wall_spot(r.pos), true)
+			return true
+		if _flat(foe.pos - me.pos).length() < 4.0 and _try_tackle(foe, think):
+			return true
+		_go(foe.pos.lerp(r.pos, 0.3), true)
+		return true
+	# Coverage: down the lane, then at him.
+	doing = "cover"
+	if _flat(r.pos - me.pos).length() < LANE_NEAR:
+		_chase_carrier(r, think)
+		return true
+	_go(_on_pitch(Vector3(lerpf(kick_lane, r.pos.x, 0.35), 0, r.pos.z - s * 2.0), 1.0), true)
 	return true

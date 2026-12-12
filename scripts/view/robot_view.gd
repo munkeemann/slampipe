@@ -40,6 +40,8 @@ const CORE_FALL := 0.7          # seconds for the core to tumble over and lie fl
 const SHOCK_TIME := 0.45
 const SHOCK_RADIUS := 4.0
 const PUFF_TIME := 0.3
+const TRAIL_N := 7              # a pick-six burst (Athlete.burst_t): glowing after-images at the robot's last spots
+const TRAIL_EVERY := 0.04       # s between them
 const FLASH_TIME := 0.16
 const BOOT_TIME := 0.45
 const POSE_RATE := 18.0
@@ -188,6 +190,10 @@ var _boot_t := -1.0
 var _slam_t := -1.0
 var _shock_t := -1.0
 var _puff_t := -1.0
+var _trail: Array[MeshInstance3D] = []   # the burst's after-images (built the first time it bursts)
+var _trail_pts: Array[Vector3] = []      # where they stand, newest first
+var _trail_dirs: Array[Vector3] = []     # which way it was going there
+var _trail_t := 0.0
 var _flash_t := -1.0
 
 var _wave: Node3D               # tackle shockwave, built on first use; world space, flat on the ground
@@ -1213,6 +1219,24 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 				_want[ARM_L_Y] = -0.55
 				_want[ARM_L_R] = 0.0
 				_want[ELB_L] = -1.3
+		Athlete.State.BLOCK:
+			# A lead block's lunge: low, both arms punching out in front, driving off the back leg.
+			_want[LEAN] = 0.45
+			_want[CROUCH] = 0.22
+			_want[TWIST] = 0.0
+			_want[ARM_L_P] = -1.35
+			_want[ARM_R_P] = -1.35
+			_want[ARM_L_Y] = 0.25
+			_want[ARM_R_Y] = -0.25
+			_want[ARM_L_R] = 0.0
+			_want[ARM_R_R] = 0.0
+			_want[ELB_L] = -0.45
+			_want[ELB_R] = -0.45
+			_want[LEG_L] = -0.75
+			_want[LEG_R] = 0.65
+			_want[KNEE_L] = 0.5
+			_want[KNEE_R] = 0.8
+			_want[BOB] = -0.06
 		Athlete.State.DUNK:
 			_want[ARM_L_P] = -2.95
 			_want[ARM_R_P] = -2.95
@@ -1229,6 +1253,8 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 			var t := clampf(_state_t / 0.42, 0.0, 1.0)
 			_want[LEAN] = -0.2 + 0.7 * t * t
 			_want[CROUCH] = -0.1
+	if a.lock_t > 0.0 and a.state == Athlete.State.RUN:
+		_locked_pose(a)
 	# Staggered: a wobble and flailing arms.
 	if a.stagger > 0.0:
 		var st := clampf(a.stagger / 0.45, 0.0, 1.0)
@@ -1583,6 +1609,11 @@ func _update_pieces(a: Athlete, p: Vector3, dt: float) -> void:
 				q = (Quaternion(pc.spin / sa, sa * Athlete.GETUP_TIME * (k - 0.5 * k * k)) * q).normalized()
 			pc.rot = q.slerp(slot.basis.get_rotation_quaternion(), e)
 			pc.pos = pc.from_pos.lerp(slot.origin, e) + Vector3.UP * (pc.arc * sin(PI * k))
+			# A straight line home from a piece lying on a mound's slope can dip under the slope: keep it on top.
+			var ph := Basis(pc.rot)
+			var hs := pc.half * _size
+			var sy := absf(ph.x.y) * hs.x + absf(ph.y.y) * hs.y + absf(ph.z.y) * hs.z
+			pc.pos.y = maxf(pc.pos.y, Arena.ground_y(pc.pos.x, pc.pos.z) + sy)
 			pc.node.global_transform = Transform3D(Basis(pc.rot).scaled(_scale3), pc.pos)
 		return
 	var steps := maxi(1, ceili(dt / SUBSTEP))
@@ -1801,6 +1832,7 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 			_shock_mat.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, 1.0 - k)
 	# Heavy tackle shockwave.
 	_update_wave(dt)
+	_update_trail(a, p, dt)
 	# The jet's puff (the medium's).
 	if _puff_t >= 0.0:
 		_puff_t += dt
@@ -1846,3 +1878,75 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 		_m_glow.emission_energy_multiplier = energy
 		for v in _visors:
 			v.scale = Vector3.ONE * pop
+
+
+## Tied up in a lead block (Athlete.lock_t): a lineman's stance, low, arms out to the other robot's chest (Match keeps
+## the pair at arms' length, BLOCK_SPACE), the legs churning (the blocker drives, the defender fights back).
+func _locked_pose(a: Athlete) -> void:
+	var churn := sin(_clock * 15.0)
+	_want[LEAN] = 0.22 if a.lock_lead else 0.16
+	_want[CROUCH] = 0.3
+	_want[TWIST] = 0.0
+	_want[ROLL] = 0.0
+	_want[ARM_L_P] = -1.4
+	_want[ARM_R_P] = -1.4
+	_want[ARM_L_Y] = 0.2
+	_want[ARM_R_Y] = -0.2
+	_want[ARM_L_R] = 0.0
+	_want[ARM_R_R] = 0.0
+	_want[ELB_L] = -0.3
+	_want[ELB_R] = -0.3
+	_want[LEG_L] = -0.45 + 0.35 * churn
+	_want[LEG_R] = 0.25 - 0.35 * churn
+	_want[KNEE_L] = 0.6 + 0.25 * churn
+	_want[KNEE_R] = 0.6 - 0.25 * churn
+	_want[BOB] = -0.07
+
+
+## A pick-six burst (Athlete.burst_t): glowing after-images strung out behind the robot in its team's glow, newest
+## brightest; they run out from the back once the burst ends.
+func _update_trail(a: Athlete, p: Vector3, dt: float) -> void:
+	var on := a.burst_t > 0.0 and not _exploded
+	if not on and _trail_pts.is_empty():
+		return
+	if _trail.is_empty():
+		_build_trail()
+	_trail_t += dt
+	if _trail_t >= TRAIL_EVERY:
+		_trail_t = 0.0
+		if on:
+			var v := Vector3(a.vel.x, 0, a.vel.z)
+			_trail_pts.push_front(p)
+			_trail_dirs.push_front(v.normalized() if v.length() > 0.5 else Vector3(a.facing.x, 0, a.facing.z).normalized())
+			if _trail_pts.size() > TRAIL_N:
+				_trail_pts.pop_back()
+				_trail_dirs.pop_back()
+		else:
+			_trail_pts.pop_back()
+			_trail_dirs.pop_back()
+	for i in TRAIL_N:
+		var g := _trail[i]
+		g.visible = i < _trail_pts.size() and i > 0
+		if g.visible:
+			var k := 1.0 - float(i) / float(TRAIL_N)
+			var d := _trail_dirs[i]
+			var basis := Basis.looking_at(d if d.length() > 0.5 else Vector3(0, 0, 1), Vector3.UP) \
+					* Basis.from_scale(Vector3(_size * (0.6 + 0.4 * k), _size * (0.7 + 0.3 * k), 0.3))
+			g.global_transform = Transform3D(basis, _trail_pts[i] + Vector3.UP * 0.95 * _size)
+			g.transparency = 1.0 - 0.75 * k
+
+
+func _build_trail() -> void:
+	var mat := _fx_mat(Color(_glow_c.r, _glow_c.g, _glow_c.b, 0.55))
+	for i in TRAIL_N:
+		var g := MeshInstance3D.new()
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.42
+		cap.height = 1.8
+		g.mesh = _fx_mesh(cap, mat)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		g.top_level = true
+		g.visible = false
+		g.name = "Trail%d" % i
+		add_child(g)
+		_trail.append(g)

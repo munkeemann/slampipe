@@ -31,9 +31,14 @@ extends Node
 # robots people picked. 3: INTENT has a fifth press counter, a set play's call, and the last call's kind in flag bits
 # 3-5 (Match.CALLS index + 1). 4: INTENT carries each person's own try-out modes (Settings' Developer page): flag bits
 # 6-7 directional passing and tackles, and three bytes after the aim, their hoop wedge, pass cone and contact arc in
-# whole degrees (Intent.dir_pass ...). 5: INTENT has one more byte after those, more modes (bit 0: Defensive calls,
-# Intent.def_calls), and START the host's jump-ball rule ("jump": Game.jump_rules).
-const PROTO := 5
+# whole degrees (Intent.dir_pass ...). 5: the pace (12 Dec: faster robots, the ramp; START carries the host's).
+# 6: START also carries the host's kickoff rules (kickoff, kick_time, kick_onside: the Developer page's KICKOFF
+# tab, the match's for everyone), and the ball's kickoff state rides in every snapshot. 7: START also carries the
+# host's contact rules ("rules": Match.rules(), the Developer page's CONTACT tab: sacks, lead blocks and the pick-six
+# burst with their numbers), the match's for everyone. 8: INTENT has one more byte after the mode bytes, more modes
+# (bit 0: Defensive calls, Intent.def_calls, each person's own), and START's "rules" carries the host's jump-ball rule
+# too (Match.JUMP_RULES: the Developer page's DEFENCE tab).
+const PROTO := 8
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -693,21 +698,46 @@ func match_started() -> void:
 	var roster := []
 	for id in _remote:
 		roster.append("athlete %d <- %s (%s, %s)" % [id, _remote[id].dev, game.tags.get(id, ""), game.m.athletes[id].role])
-	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, line-ups %s, %d people online: %s" % [_match_n,
-			game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()), _remote.size(),
+	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, line-ups %s, pace %.2f (ramp %.2f s%s, mounds %.1f), %d people online: %s"
+			% [_match_n, game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
+			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix, _remote.size(),
 			", ".join(roster)])
-	_log("match %d rules: jump balls %s, margin %.0f, window %.2f" % [_match_n, "on" if game.m.jump_balls else "off",
-			game.m.jb_margin, game.m.jb_window])
+	_log_kick_rules()
+	_log_contact_rules()
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
+
+
+## The contact rules for the log (tools/net_check.py reads it): "sacks on, lead blocks off, pick-six burst on (sack
+## stagger 1.50, block lock 1.00, pancake ratio 2.00, burst time 1.00, burst speed 1.30)".
+static func rules_text(r: Dictionary) -> String:
+	var flag := func(k: String) -> String: return "on" if r.get(k, false) else "off"
+	return "sacks %s, lead blocks %s, pick-six burst %s (sack stagger %.2f, block lock %.2f, pancake ratio %.2f, burst time %.2f, burst speed %.2f); jump balls %s (margin %.0f, window %.2f)" % [
+			flag.call("sacks"), flag.call("lead_blocks"), flag.call("pick_burst"), float(r.get("sack_stagger", 0.0)),
+			float(r.get("block_lock", 0.0)), float(r.get("pancake_ratio", 0.0)), float(r.get("burst_time", 0.0)),
+			float(r.get("burst_speed", 0.0)), flag.call("jump_balls"), float(r.get("jb_margin", 0.0)),
+			float(r.get("jb_window", 0.0))]
 
 
 func _start_msg(full_now: bool) -> Dictionary:
 	var key := _snap.encode(NetSnap.grab(game.m), _tick, true)
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
 			"skill": game.skill_i, "replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power,
-			"pass_speed": game.m.pass_speed, "tick": _tick, "key": key, "late": full_now,
-			"jump": {"jump_balls": game.m.jump_balls, "jb_margin": game.m.jb_margin, "jb_window": game.m.jb_window}}
+			"pass_speed": game.m.pass_speed, "speed_scale": game.m.speed_scale, "accel_ramp": game.m.accel_ramp,
+			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "kickoff": game.m.kick_rule,
+			"kick_time": game.m.kick_time, "kick_onside": game.m.kick_onside, "rules": game.m.rules(), "tick": _tick,
+			"key": key, "late": full_now}
+
+
+## The match's kickoff rules (the host's: START), for the log (tools/net_check.py's "kickoff").
+func _log_kick_rules() -> void:
+	_log("match %d kickoff rules: %s, kick time %.1f, onside %.1f" % [_match_n, "on" if game.m.kick_rule else "off",
+			game.m.kick_time, game.m.kick_onside])
+
+
+## The match's contact rules (the host's: START), for the log (tools/net_check.py's "rules").
+func _log_contact_rules() -> void:
+	_log("match %d contact rules: %s" % [_match_n, rules_text(game.m.rules())])
 
 
 ## Host, before Match.step: every remote robot's intent for this tick (or its bot's, while its PC is quiet).
@@ -895,10 +925,11 @@ func _on_start(d: Dictionary) -> void:
 	var mine := []
 	for p in game.players:
 		mine.append(p.id)
-	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s" % [_match_n, _first,
-			str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups())])
-	_log("match %d rules: jump balls %s, margin %.0f, window %.2f (the host's)" % [_match_n,
-			"on" if game.m.jump_balls else "off", game.m.jb_margin, game.m.jb_window])
+	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s, pace %.2f (ramp %.2f s%s, mounds %.1f)"
+			% [_match_n, _first, str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
+			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix])
+	_log_kick_rules()
+	_log_contact_rules()
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0, "defs": 0}
 	for pkt in early:
@@ -1119,6 +1150,7 @@ func _test_input(id: int, it: Intent) -> void:
 		it.call = "lob"
 		it.def_calls = true
 		_test_move.defs = 1
+		_test_move.def_t = _t
 		_log("test: athlete %d calls BLITZ (defence) at host tick %d" % [id, _rt])
 		return
 	if _rt >= int(_test_move.get("next", int(_test_move.to) + 60)) and int(_test_move.calls) < 3 \
@@ -1126,16 +1158,17 @@ func _test_input(id: int, it: Intent) -> void:
 		it.call = "spread"
 		_test_move.calls = int(_test_move.calls) + 1
 		_test_move.next = _rt + 30
+		_test_move.call_t = _t
 		_log("test: athlete %d calls SPREAD at host tick %d" % [id, _rt])
 
 
 ## --net-test: a client that hasn't made its test calls yet (its team hasn't had the ball in play since, or the other
-## team hasn't) stays up to LEAVE_CALL_WAIT s past its leave time for them: after a goal against it, its team restarts
-## with the ball.
+## team hasn't) stays up to LEAVE_CALL_WAIT s past its leave time for them: after a goal against it, its team gets the
+## ball back (it receives the kickoff). And a second after each first call, so it reaches the host before it goes.
 func _test_call_wait() -> bool:
-	return test and not _test_move.is_empty() \
-			and (int(_test_move.get("calls", 0)) == 0 or int(_test_move.get("defs", 0)) == 0) \
-			and _t < _leave_at + LEAVE_CALL_WAIT
+	return test and not _test_move.is_empty() and _t < _leave_at + LEAVE_CALL_WAIT \
+			and (int(_test_move.get("calls", 0)) == 0 or int(_test_move.get("defs", 0)) == 0
+			or _t < float(_test_move.get("call_t", -99.0)) + 1.0 or _t < float(_test_move.get("def_t", -99.0)) + 1.0)
 
 
 ## --net-goal-at: the ball dropped into orange's target hole from just above it, as a shot by orange's first robot

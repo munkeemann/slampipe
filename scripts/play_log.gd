@@ -14,8 +14,11 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
-##            jump_balls / jb_margin / jb_window (the match's jump-ball rule: Match.jump_balls), def_calls (this PC's
-##            Defensive calls setting: Controls.def_calls),
+##            speed_scale / accel_ramp / accel_curve / mound_fix (the match's pace: Match.speed_scale),
+##            kickoff / kick_time / kick_onside (the match's kickoff rules: Match.kick_rule, kick_time, kick_onside),
+##            rules (the contact rules, Match.rules(): sacks, sack_stagger, lead_blocks, block_lock, pancake_ratio,
+##            pick_burst, burst_time, burst_speed; and the jump-ball rule: jump_balls, jb_margin, jb_window),
+##            def_calls (this PC's Defensive calls setting: Controls.def_calls),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -37,6 +40,15 @@ extends Node
 ##              carrier whose body it hit; -1: it ran out at nothing)}.
 ##              spin {who, dir (where the run swings to), side (the hand the ball went to)}, dash {who, dir}, truck
 ##              {who, dir}: a press with the ball.
+##            The contact rules (Match.sacks, lead_blocks, pick_burst; each on to start, on the Developer page):
+##              "sack" {by, on, move (tackle / shoulder / swipe / slam), hard, by_role, on_role, at}: a hit on a
+##              carrier winding up a throw knocked the ball loose (after its own "hit" / "strip", which carry sack:
+##              true; a swipe's is a "strip" with move swipe). tackle with move block: the melee pressed off the ball
+##              while a teammate carries it, a lead block; "lead_block" {by, on, lock (s), speed, by_role, on_role,
+##              at}: it tied a defender up; "lead_block_end" {by, on, why (time / down / ball / turnover / apart /
+##              play / lost)}: they let go; "pancake" {by, on, impact, speed, by_role, on_role}: a much bigger blocker
+##              flattened him instead (after a hard "hit" with pancake: true). "pick_burst" {who, secs, x}: an
+##              interception's burst of speed.
 ##              hand {who, side (left / right), why (run: the court side it was running toward, for a second;
 ##              spin)}: the ball changed hands
 ##            Set plays a person called (1-4 / the d-pad; scripts/sim/bot.gd "people's calls"): "play_call" {who, call
@@ -55,9 +67,20 @@ extends Node
 ##            Jump balls (Match.jump_balls): "jump_ball" {who (the winner, -1 tipped), team, tipped, by (the passer),
 ##            to (who it was meant for, -1 none), won (att: the passer's side / def / "" tipped), pos, scores [{who,
 ##            team, score, air, timing (0..1), size}], best first}, right after the winner's catch / intercept.
+##            The kickoff after a score (scripts/sim/match.gd "the kickoff"; the Developer page's kickoff rows):
+##              "kickoff" {team (kicking), kick: true, kicker} and "kick_lineup" {team (kicking), receivers, kicker,
+##              scorer (-1: an own goal), forms [orange's, teal's formation], time (the kicker's), onside (m)}: both
+##              teams lined up; "kick_call" {who, team, call, form (wedge / left / right / deep receiving, onside /
+##              cover kicking), kicking}: a call while lined up picked a formation; "kick" {who, team, from, v, speed,
+##              power (0..1 of the arm), aim (where it was aimed to come down), past (m past the line), auto (the game
+##              kicked it: the kicker's time ran out), short}; "kick_touch" {who, team, how (catch: in the air,
+##              pickup: off the floor, onside: the kicking team's, touchback: dead at a hole, handed to who at the
+##              top of that paint), onside, air, pos, secs (since the kick), past}: the first hand on the kick;
+##              "return_end" {who, team, why (tackled, with how: hit / strip / steal; passed; shot; scored), gain (m
+##              up the floor from the catch: the yards gained), secs, from, to (z)}: the receivers' return is over.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
-##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
+##            / dash / truck / block: a lead block's lunge), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
 ##            the button, moving, not winded), w (winded)}, ball {p, v (speed), h (holder id, -1 loose), k (kind)}
 ##   in       an input edge of a robot with a camera, stamped with the tick it acts in (that tick's events have the
 ##            same t): k = throw (down: true on the press, false on the release), tackle, ability, jump, sprint (on;
@@ -178,7 +201,9 @@ func match_start(g: Node) -> void:
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
-			"jump_balls": m.jump_balls, "jb_margin": m.jb_margin, "jb_window": m.jb_window, "def_calls": bool(Settings.val("def_calls")),
+			"speed_scale": m.speed_scale, "accel_ramp": m.accel_ramp, "accel_curve": m.accel_curve, "mound_fix": m.mound_fix,
+			"kickoff": m.kick_rule, "kick_time": m.kick_time, "kick_onside": m.kick_onside, "rules": m.rules(),
+			"def_calls": bool(Settings.val("def_calls")),
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()

@@ -5,7 +5,8 @@ extends RefCounted
 ##
 ## A line starting with spaces goes on from the one before it (indented, no bullet).
 ## In the text: {heavy} {medium} {light} are the robots' names from UiText.ROBOTS ({heavies} ... the plurals), so a
-## rename there reaches the rules too; {length} {throw} {dunk} {paint} come from Match's constants. say() fills them.
+## rename there reaches the rules too; {length} {throw} {dunk} {paint} {kick_time} {onside} {neutral} come from Match's
+## constants (the kickoff's: their defaults). say() fills them.
 ## Robot facts are from scripts/sim/athlete.gd (ROLES) and match.gd; the abilities' cooldowns are read from ROLES.
 
 ## The pages, in order. title: the page's heading; tab: its name on the tab row (the title if none); lead: the one
@@ -18,12 +19,25 @@ const PAGES := [
 			"Each team's hole sits on top of a mound near its end. Attack theirs, guard yours.",
 			"Tip-off: the ball hangs under the ceiling, over a gold ring on the floor. 3, 2, 1: it drops, everyone runs.",
 			"Jump as it passes halfway down and you meet it at the top of your jump.",
-			"After a score, the team that let it in restarts with the ball.",
+			"After a score, the scorers kick off to the team that let it in (THE KICKOFF).",
 			"Own goal: a ball that drops in your own hole scores {throw} for them, whoever threw it.",
 			"Goaltending: nobody can touch a throw on its way down into the hole.",
 			"At 0:00 the match ends at once: a ball still in the air doesn't count.",
 			"Tied at 0:00? Overtime: the clock stops and the next score wins.",
 			"Every score is replayed. A, Space, Enter or a click skips it (Settings turns replays off).",
+		]},
+	{"title": "THE KICKOFF", "tab": "KICKOFF",
+		"lead": "After every score the scorers kick off: the robot that scored throws it deep.",
+		"lines": [
+			"Both teams line up. The kickers stand behind the kick line across the middle, the scorer on the spot.",
+			"The receivers wait deep in their own half, {neutral} m back from the line. Nobody crosses before the kick.",
+			"The kick is a throw: crosshair, hold for power. Not kicked in {kick_time} s? The game kicks it deep.",
+			"The receivers can take it anywhere. The kickers only once it's {onside} m past the line: an onside kick.",
+			"A kick never scores. Into the hole or onto the deck: a touchback, their ball at the top of the paint.",
+			"Catch it and run it back behind your wall. Kickers: run down your lanes and bring the returner down.",
+			"Lined up, the d-pad (1 to 4) picks your formation. Receiving: Up WEDGE, Left / Right a WALL that side,",
+			"   Down ALL DEEP. Kicking: Up ONSIDE, bunched for a short kick; anything else COVER.",
+			"Settings > Developer turns it off: then the team that let it in restarts with the ball.",
 		]},
 	{"title": "THE BALL", "tab": "BALL",
 		"lead": "One throw button (Q or LT). The crosshair is exact: no aim help.",
@@ -45,7 +59,7 @@ const PAGES := [
 		"lines": [
 			"Sprint square into their side, or head on: full force. A glancing hit or a chase from behind: little.",
 			"Hard enough: the robot blows apart and drops the ball. It flies back together a second later.",
-			"Not hard enough: a bump. Knocked aside and any wind-up lost, but still up with the ball.",
+			"Not hard enough: a bump. Knocked aside, still up with the ball. Winding up a throw? See FOOTBALL.",
 			"A {heavy} hits hardest, a {light} goes down easiest, anyone in the air is easier to flatten.",
 			"A hard hit or a {medium}'s shoulder on the ball's side knocks it loose. A {light}'s swipe takes it.",
 			"It rides in the hand on the side you cut toward: keep your body between it and the defender.",
@@ -53,6 +67,19 @@ const PAGES := [
 			"Lost the ball to a steal or a strip? No melee for a moment: no snatching it straight back.",
 			"A dunk can be stopped: hit the dunker, get at the ball from its side, or swat it (THE PAINT).",
 			"Try-out (Settings > Developer): melee goes the way the left stick points, and reaching the ball is enough.",
+		]},
+	{"title": "FOOTBALL RULES", "tab": "FOOTBALL",
+		"lead": "Three rules from football. Each one can be switched off in Settings > Developer.",
+		"lines": [
+			"SACK: hit a robot while it's winding up a throw (or windmilling a dunk) and the ball pops loose.",
+			"   Any melee does it, and the {heavy}'s ground pound. The robot stays down longer, too.",
+			"   Not a {heavy} in its paint: it keeps its protection there.",
+			"BLOCK: your team has the ball and you don't? Melee is a block: a short lunge.",
+			"   The defender it touches is tied up with you for about a second: he can't move freely or use melee.",
+			"   You slide the way the stronger robot pushes. A smaller blocker holds for less.",
+			"PANCAKE: a much bigger robot blocking at speed flattens him instead (a {heavy} on a {light}).",
+			"PICK-SIX: pick off a pass and get a second of extra speed to run it back.",
+			"Online, the host's settings for these are everyone's.",
 		]},
 	{"title": "THE ROBOTS", "tab": "ROBOTS", "kind": "robots",
 		"lead": "Melee and ability do something different on each. Any robot can be picked.",
@@ -103,7 +130,7 @@ const PAGES := [
 			"Bots fill in so every team has a {heavy}, unless three people make up the team and pick otherwise.",
 			"Bot skill (Easy, Normal or Hard) is on the join screen and in Settings.",
 			"Bots play positions: the biggest robot is the centre, the next the wing, the smallest the guard.",
-			"After the other team scores, a person on your team restarts with the ball.",
+			"After the other team scores, a person on your team is the one deep to take the kickoff.",
 		]},
 ]
 
@@ -157,7 +184,9 @@ static func say(s: String) -> String:
 
 
 static func words() -> Dictionary:
-	var w := {"throw": str(Match.POINTS_THROW), "dunk": str(Match.POINTS_DUNK), "paint": str(roundi(Match.PAINT_R))}
+	var w := {"throw": str(Match.POINTS_THROW), "dunk": str(Match.POINTS_DUNK), "paint": str(roundi(Match.PAINT_R)),
+			"kick_time": str(roundi(Match.KICK_TIME)), "onside": str(roundi(Match.KICK_ONSIDE)),
+			"neutral": str(roundi(Match.KICK_NEUTRAL))}
 	var mins := Match.LENGTH / 60.0
 	w["length"] = ("%d minutes" % roundi(mins)) if is_equal_approx(mins, roundf(mins)) \
 			else ("%d seconds" % roundi(Match.LENGTH))

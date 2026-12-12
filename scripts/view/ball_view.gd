@@ -4,6 +4,8 @@ extends Node3D
 ## under it (pitch, ramp or deck) so you can judge its height, and a short trail when it flies fast.
 ## At the opening tip-off (Ball.tipoff) a gold ring on the floor marks where it will come down, a faint line runs up
 ## from it to the ball hanging high over centre court, and the ball's own glow is turned up so it's easy to find.
+## Lined up for a kickoff after a score (Ball.kick "set"), two glowing lines across the floor: the kick line across
+## centre court in the kicking team's colour, and the receivers' line Match.KICK_NEUTRAL back from it in theirs.
 
 const TRAIL := 10
 const MARK_R := 1.3              # the tip-off ring on the floor: about where you can catch it from
@@ -17,6 +19,8 @@ var _light: OmniLight3D
 var _seam_mat: StandardMaterial3D
 var _team := -2                  # whose colour the seams glow in now (-1: nobody's yet, gold)
 var _mark_t := 0.0
+var _kick_lines: Array[MeshInstance3D] = []   # the kickoff's: [the kick line, the receivers' line]
+var _kick_drawn := -2            # the kicking team they're drawn for
 var _trail: Array[MeshInstance3D] = []
 var _trail_pos: Array[Vector3] = []
 var _trail_t := 0.0
@@ -94,6 +98,21 @@ func _ready() -> void:
 	_line.top_level = true
 	_line.visible = false
 	add_child(_line)
+	for i in 2:
+		var bar := BoxMesh.new()
+		bar.size = Vector3(Arena.HALF_WID * 2.0, 0.02, 0.3 if i == 0 else 0.2)
+		var km := StandardMaterial3D.new()
+		km.emission_enabled = true
+		km.emission_energy_multiplier = 1.6
+		km.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		bar.material = km
+		var line := MeshInstance3D.new()
+		line.name = "KickLine" if i == 0 else "KickNeutral"
+		line.mesh = bar
+		line.top_level = true
+		line.visible = false
+		add_child(line)
+		_kick_lines.append(line)
 	_shadow = Decal.new()
 	var g := Gradient.new()
 	g.set_color(0, Color(0, 0, 0, 0.75))
@@ -190,6 +209,7 @@ func sync(b: Ball, alpha: float, dt: float) -> void:
 		var top := p.y - Ball.RADIUS - 0.2
 		_line.global_transform = Transform3D(Basis.from_scale(Vector3(1.0, maxf(top - gy, 0.01), 1.0)),
 				Vector3(p.x, (top + gy) * 0.5, p.z))
+	_kick_marks(b)
 	# Trail.
 	_trail_t += dt
 	if _trail_t > 0.025:
@@ -202,3 +222,22 @@ func sync(b: Ball, alpha: float, dt: float) -> void:
 		_trail[i].visible = fast and i < _trail_pos.size()
 		if _trail[i].visible:
 			_trail[i].global_position = _trail_pos[i]
+
+
+## The kickoff's lines while the teams are lined up (see the top).
+func _kick_marks(b: Ball) -> void:
+	var lined := b.kick == "set" and b.kick_team >= 0
+	for line in _kick_lines:
+		line.visible = lined
+	if not lined:
+		return
+	if b.kick_team != _kick_drawn:
+		_kick_drawn = b.kick_team
+		for i in 2:
+			var col := ArenaView.team_color(b.kick_team if i == 0 else 1 - b.kick_team)
+			var km := (_kick_lines[i].mesh as BoxMesh).material as StandardMaterial3D
+			km.albedo_color = col
+			km.emission = col
+	var s := Match.attack_side(b.kick_team)
+	_kick_lines[0].global_position = Vector3(0.0, 0.03, 0.0)
+	_kick_lines[1].global_position = Vector3(0.0, 0.03, s * Match.KICK_NEUTRAL)

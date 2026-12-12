@@ -482,6 +482,16 @@ func _check_skip() -> void:
 
 # --- where there are none ---
 
+## Every goal so far, of any kind (the practice bot may be up the mound dunking when the ball is dropped in: at the
+## faster pace it gets there in the second it's given).
+func _goals(m: Match) -> float:
+	var n := 0.0
+	for k in m.stats:
+		if String(k).begins_with("goals_"):
+			n += float(m.stats[k])
+	return n
+
+
 ## Practice: the ball dropped into the hole over and over, no replay and nothing on the tape.
 func _check_sandbox() -> void:
 	var game = await _new_game(0)
@@ -491,27 +501,29 @@ func _check_sandbox() -> void:
 	var goals := 0
 	var replays := 0
 	var hole := Arena.hole_center(Match.attack_side(me.team))
+	var side := float(Match.attack_side(me.team))
 	for rep in 3:
 		for i in int(1.0 / DT):
 			_step(game)
+			# The practice robot held out of the way (its bot heads for the rim with the ball it's given back, and at
+			# the game's pace it would be up there dunking, or catch the drop).
+			me.spawn(hole.x, hole.z - side * 16.0, Vector3(0, 0, side))
 		var h: Athlete = m.ball.holder
 		if h != null:
 			h.has_ball = false
 			m.ball.holder = null
-		# The practice robot back out of the way first (its bot heads for the rim, where it could catch the drop).
-		var side := float(Match.attack_side(me.team))
-		me.spawn(hole.x, hole.z - side * 16.0, Vector3(0, 0, side))
 		m.ball.pos = hole + Vector3(0.2, 2.5, 0.0)
 		m.ball.prev_pos = m.ball.pos
 		m.ball.vel = Vector3(0, -6.0, 0)
 		m.ball.kind = "shot"
 		m.ball.thrower = me
-		var before := float(m.stats.get("goals_throw", 0.0))
+		var before := _goals(m)
 		for i in int(2.0 / DT):
 			_step(game)
+			me.spawn(hole.x, hole.z - side * 16.0, Vector3(0, 0, side))
 			if game.in_replay():
 				replays += 1
-		goals += int(float(m.stats.get("goals_throw", 0.0)) - before)
+		goals += int(_goals(m) - before)
 	_report("practice: %d goals, no replay, nothing recorded" % goals, goals >= 3 and replays == 0
 			and game.replay.frames_recorded() == 0, "goals %d replay frames %d tape %d" % [goals, replays,
 			game.replay.frames_recorded()])

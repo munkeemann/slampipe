@@ -10,7 +10,8 @@ extends SceneTree
 ##                                                                              [--only=front,lobby]
 ##   python tools/ui_shot.py <out_dir>          (draws <out_dir>/*.json to PNGs beside them)
 ## Ends with "ui_shot: N layouts, M problems". "rules" is every page of the rules (rules_1, rules_2, ...:
-## RulesText.PAGES); --only=rules_3 is one of them.
+## RulesText.PAGES); --only=rules_3 is one of them. "developer" is the Developer page on its first tab, and
+## developer_2, developer_3, ... its other tabs (a tab per Menus.DEV_ROWS group).
 
 const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
@@ -56,6 +57,14 @@ func _main() -> void:
 		if scene == "rules":
 			for i in RulesText.PAGES.size():
 				scenes.append("rules_%d" % (i + 1))
+		elif scene == "developer":
+			var groups := []
+			for row in Menus.DEV_ROWS:
+				if not groups.has(row[0]):
+					groups.append(row[0])
+			scenes.append("developer")
+			for i in range(1, groups.size()):
+				scenes.append("developer_%d" % (i + 1))
 		else:
 			scenes.append(scene)
 	only = scenes
@@ -122,6 +131,10 @@ func _shoot(scene: String, size: Vector2i) -> void:
 		"developer":
 			menus.press("settings")
 			menus.press("developer")
+		_ when scene.begins_with("developer_"):
+			menus.press("settings")
+			menus.press("developer")
+			menus.show_dev_tab(int(scene.substr(10)) - 1, true)   # (its first row in focus: its line under the rows)
 		_ when scene.begins_with("rules_"):
 			menus.press("rules")
 			menus.show_rules_page(int(scene.substr(6)) - 1)

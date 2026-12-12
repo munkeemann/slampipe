@@ -2,7 +2,8 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick|jumpball
+##       |defcall]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -25,18 +26,29 @@ extends SceneTree
 ## carry: --who alone running across the camera with the ball, close and side on from the ball's side, --after s in.
 ## blowup: --who alone, blown apart by a hard hit; --after s later (in bits up to Athlete.DOWN_TIME, flying back
 ## together for GETUP_TIME after that, then whole again).
+## block: a lead block (Match.lead_blocks) on a drive: orange's light carries up the court behind orange's heavy, who
+## blocks the teal defender coming at it (--who if it's teal's, else the medium), --after s after it takes hold (the
+## pair tied up; teal's light gets a PANCAKE instead: flattened). sack: teal's medium winding up a throw, orange's
+## medium's shoulder from behind it: --after s after the SACK, the ball popping loose out of the wind-up.
 ## replay: the replay after a goal (scripts/view/replay.gd), from its own camera: the bots play, every tick goes on
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
 ## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
+## kickoff: the first kickoff after a score (Match: "the kickoff"), --after s after both teams lined up: the scorers
+## along the kick line with the scorer on the centre spot holding the ball, the receivers deep in their half, and the
+## two lines on the floor. kick: --after s after that kickoff's kick, the ball in the air. --cam=close for either: high
+## up the side, looking down the receivers' half.
 ## jumpball: a long lob from orange's guard coming down at centre court onto orange's Vector, teal's Vector and teal's
 ## light (Match.jump_balls): each jumps to meet it at the top of its jump (orange's on time, teal's Vector a touch
 ## early, the light late), and the picture is the moment before the first hand gets to it; --cam=close is low and off
 ## to the side, looking up at the ball over the three of them. It says how the contest then goes.
+## defcall: a defensive call (Match.DEF_CALLS): teal's guard brings the ball up, orange's guard (a person) calls BLITZ
+## without the ball, and --after s later (docs/renders/def_call.png: --after=0.9) orange's two bots are on their way at
+## the carrier, the Sentinel out of its paint too; --cam=close is high off to the side, looking down on all three.
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup", "jumpball"]
+		"blowup", "block", "sack", "jumpball", "defcall"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -247,6 +259,67 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					else "hidden", shown, v.piece_count()]}
 		"jumpball":
 			out = _jump_ball_pose(m, views, ballv, pc)
+		"defcall":
+			out = _def_call_pose(m, views, ballv, pc)
+		"block":
+			var car := m.athletes[2]
+			var bk := m.athletes[0]
+			var df := m.athletes[who if who >= 3 else 4]
+			# (A long run-up: the heavy needs about 2 s of it to come in at a pancake's speed, Match.PANCAKE_SPEED x pace.)
+			car.spawn(-0.4, -25.0, Vector3(0, 0, 1))
+			m.give_ball(car)
+			bk.spawn(0.0, -20.5, Vector3(0, 0, 1))
+			df.spawn(0.2, 2.0, Vector3(0, 0, -1))
+			var box := {"at": -1, "pressed": false, "pancake": false}
+			_stage(m, views, ballv, pc, bk.id, 240, func(i):
+				car.intent.move = Vector3(0, 0, 1) if i > 70 else Vector3.ZERO   # (the light gets going quicker: it waits,
+				car.intent.sprint = false                                         # so its blocker stays out in front)
+				bk.intent.move = Vector3(0, 0, 1)
+				bk.intent.sprint = true
+				df.intent.move = Vector3(car.pos.x - df.pos.x, 0, car.pos.z - df.pos.z).normalized()
+				df.intent.sprint = true
+				var gap := Vector2(df.pos.x - bk.pos.x, df.pos.z - bk.pos.z).length() - bk.radius() - df.radius()
+				bk.intent.tackle = not box.pressed and gap < 2.2
+				if bk.intent.tackle:
+					box.pressed = true,
+				func(i, evs):
+					for e in evs:
+						if e.type in ["lead_block", "pancake"] and box.at < 0:
+							box.at = i
+							box.pancake = e.type == "pancake"
+					return box.at >= 0 and i >= box.at + maxi(1, int(_after_s / DT)))
+			var mid := (bk.pos + df.pos) * 0.5
+			out = {"focus": mid, "cam_pos": mid + Vector3(6.2, 1.9, 1.2), "cam_look": mid + Vector3(0, 0.9, -0.6),
+					"note": "%s on the %s %s, %.2f s in (lock %.2f s left, %s)" % [bk.role, df.role,
+					("PANCAKE" if box.pancake else "BLOCK") if box.at >= 0 else "NEVER TOUCHED", _after_s, df.lock_t,
+					Athlete.State.keys()[df.state]]}
+		"sack":
+			var c := m.athletes[4]
+			var t := m.athletes[1]
+			c.spawn(0.0, 6.0, Vector3(0, 0, -1))
+			m.give_ball(c)
+			_stage(m, views, ballv, pc, 4, 14, func(_i): c.intent.shoot = true, none)
+			var bp := m.held_ball(c)
+			var off := Vector3(bp.x - c.pos.x, 0, bp.z - c.pos.z).normalized()
+			t.spawn(c.pos.x - off.x * 2.3, c.pos.z - off.z * 2.3, off)
+			var dir := Vector3(bp.x - t.pos.x, 0, bp.z - t.pos.z).normalized()
+			t.vel = dir * Athlete.SPRINT_SPEED
+			t.facing = dir
+			var box := {"at": -1}
+			_stage(m, views, ballv, pc, 4, 90, func(i):
+				c.intent.shoot = c.has_ball
+				t.intent.move = dir
+				t.intent.tackle = i == 0,
+				func(i, evs):
+					for e in evs:
+						if e.type == "sack" and box.at < 0:
+							box.at = i
+					return box.at >= 0 and i >= box.at + maxi(1, int(_after_s / DT)))
+			var mid := (c.pos + t.pos) * 0.5
+			out = {"focus": mid, "cam_pos": mid + Vector3(-5.6, 2.0, -2.4), "cam_look": mid + Vector3(0.3, 1.2, 0.4),
+					"note": "sack %s, %.2f s after: ball %.1f m up, the carrier %s (stagger %.2f s)" % [
+					"happened" if box.at >= 0 else "DID NOT HAPPEN", _after_s, m.ball.pos.y,
+					Athlete.State.keys()[c.state], c.stagger]}
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
 
@@ -315,6 +388,48 @@ func _jump_ball_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: Pla
 	var mid := Vector3(0.0, 0, 0.3)
 	return {"focus": mid, "cam_pos": mid + Vector3(7.2, 1.6, 3.2), "cam_look": mid + Vector3(0, 3.4, 0),
 			"note": "ball %.2f m up, coming down at %.1f m/s; %s. Next: %s" % [bkeep[0].y, -bkeep[1].y, "; ".join(lines), res]}
+
+
+## The defcall shot (the header): orange's guard, a person, calls BLITZ (the 1 key: Match.DEF_CALLS) with teal's
+## guard bringing the ball up, and orange's two bots (Bot, "defensive calls") play it for --after s.
+func _def_call_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam) -> Dictionary:
+	var me := m.athletes[2]
+	me.human = true
+	me.spawn(4.0, -15.0, Vector3(0, 0, 1))
+	var car := m.athletes[5]
+	car.spawn(-1.0, -9.0, Vector3(0, 0, -1))
+	m.give_ball(car)
+	m.athletes[3].spawn(8.0, -24.0, Vector3(0, 0, -1))
+	m.athletes[4].spawn(-10.0, -20.0, Vector3(0, 0, -1))
+	m.athletes[0].spawn(1.0, -33.0, Vector3(0, 0, 1))
+	m.athletes[1].spawn(9.0, -19.0, Vector3(0, 0, 1))
+	var bots: Array[Bot] = [Bot.new(m.athletes[0], m, 1.0, 301), Bot.new(m.athletes[1], m, 1.0, 302)]
+	for bt in bots:
+		bt.playbook = false
+	var flat := func(a: Vector3, b: Vector3) -> float: return Vector2(a.x - b.x, a.z - b.z).length()
+	var start := [flat.call(m.athletes[0].pos, car.pos), flat.call(m.athletes[1].pos, car.pos)]
+	var secs := _after_s
+	var box := {"called": -1}
+	_stage(m, views, ballv, pc, 0, maxi(1, int(secs / DT)), func(i):
+		me.intent.clear()
+		me.intent.def_calls = true
+		me.intent.call = "lob" if i == 0 else ""
+		for t in [3, 4, 5]:
+			m.athletes[t].intent.clear()
+		car.intent.move = Vector3(0.15, 0, -1).normalized()   # (bringing it up, not in a hurry)
+		for bt in bots:
+			bt.update(DT),
+		func(i, evs):
+			for e in evs:
+				if e.type == "def_call" and box.called < 0:
+					box.called = i
+			return false)
+	var mid := (m.athletes[0].pos + m.athletes[1].pos + car.pos) / 3.0
+	return {"focus": mid, "cam_pos": mid + Vector3(13.0, 8.5, -6.0), "cam_look": mid + Vector3(0, 0.5, 0),
+			"note": "%s at tick %d; %.2f s on: the Sentinel (%s) %.1f -> %.1f m from the carrier, %.1f m from its hole; the Vector (%s) %.1f -> %.1f m" % [
+			("DEF " + String(m.defence[0]).to_upper()) if box.called >= 0 else "NO CALL", box.called, secs,
+			bots[0].doing, start[0], flat.call(m.athletes[0].pos, car.pos), flat.call(m.athletes[0].pos, Arena.hole_center(-1)),
+			bots[1].doing, start[1], flat.call(m.athletes[1].pos, car.pos)]}
 
 
 ## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch
@@ -500,6 +615,9 @@ func _init() -> void:
 			if shot == "tipoff" and e.type == "tipoff_drop" and found < 0.0:
 				found = m.time
 				focus = e.land
+			if found < 0.0 and ((shot == "kickoff" and e.type == "kick_lineup") or (shot == "kick" and e.type == "kick")):
+				found = m.time
+				focus = Vector3(0, 0, Match.attack_side(e.team) * 13.0)
 			if found >= 0.0:
 				continue
 			var hit: bool = e.type == "hit" and e.hard
@@ -553,6 +671,14 @@ func _init() -> void:
 	elif flags.cam == "close" and not staged.is_empty():
 		cam_pos = staged.cam_pos
 		cam_look = staged.cam_look
+	elif flags.cam == "close" and (shot == "kickoff" or shot == "kick"):
+		# High up the side glass behind the kicking team, looking over them down the receivers' half.
+		var ks := signf(focus.z)
+		cam_pos = Vector3(-19.0, 15.0, -ks * 12.0)
+		cam_look = Vector3(2.0, 0.0 if shot == "kickoff" else 3.0, ks * 13.0)
+		fov = 58.0
+		print("KICKOFF %s: ball at %s (%s), kicking team %d, formations %s / %s" % [shot, m.ball.pos.snapped(Vector3.ONE * 0.01),
+				m.ball.kick, m.ball.kick_team, m.kick_form(0), m.kick_form(1)])
 	elif flags.cam == "close" and shot == "tipoff":
 		# Low, out past the ring on the side, looking up at the middle of the drop.
 		cam_pos = focus + Vector3(-13.0, 1.3, -4.0)
@@ -563,8 +689,9 @@ func _init() -> void:
 		var sg := signf(focus.z) if absf(focus.z) > 1.0 else 1.0
 		cam_pos = focus + Vector3(-11.0, 5.5, -sg * 7.0)
 		cam_look = focus + Vector3(0, 1.5, 0)
-	# glTF export writes a MultiMesh as one copy of its mesh at the origin (a stray box on the centre spot): bake the
-	# crowd's instances into one real mesh, with their colours, so the stands are full in the render.
+	# glTF export writes a MultiMesh as one copy of its mesh at the origin (a stray box on the centre spot): bake any
+	# MultiMesh's instances into one real mesh, with their colours (the arena has none now; this keeps a future one
+	# right in the render, if it keeps its layout in "xforms" / "colors" metadata).
 	for n in world.find_children("*", "MultiMeshInstance3D", true, false):
 		var mmi := n as MultiMeshInstance3D
 		var mm := mmi.multimesh
@@ -611,6 +738,7 @@ func _init() -> void:
 			world.add_child(n3)
 			n3.top_level = false
 			n3.global_transform = g
+	var env := ArenaView.shot_info(world)
 	var lights := []
 	for n in world.find_children("*", "Light3D", true, false):
 		var l := n as Light3D
@@ -645,7 +773,7 @@ func _init() -> void:
 	if err == OK:
 		err = doc.write_to_filesystem(state, path)
 	var info := {"cam_pos": [cam_pos.x, cam_pos.y, cam_pos.z], "cam_look": [cam_look.x, cam_look.y, cam_look.z],
-		"fov": fov, "lights": lights, "time": m.time, "score": m.score}
+		"fov": fov, "lights": lights, "time": m.time, "score": m.score, "env": env}
 	var aim := {}
 	if pc != null:
 		var me := m.athletes[who]
