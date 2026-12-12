@@ -923,13 +923,13 @@ func panel_lines() -> String:
 	if kind == "oop":
 		var s: Dictionary = tally[side]
 		var who := "Cutter" if side == "throw" else "Passer"
-		return "Alley-oop: %s      Oops  %d / %d      Streak %d (best %d)\n%s: %s      Rim defender: %s" % [
+		return "Alley-oop: %s      Oops  %d / %d\nStreak %d (best %d)      %s: %s\nRim defender: %s" % [
 				"YOU THROW" if side == "throw" else "YOU FINISH", s.oops, s.reps, tally.streak, tally.best, who,
 				Sandbox._name(partner.role) if partner != null else "-", "ON" if rim else "off"]
 	var wave: String = rep.get("wave", WAVES[0])
-	return "Block      Stops  %d / %d   (round %d of %d)      Streak %d (best %d)\nLevel %d: %s      Now: %s" % [
-			tally.stops, tally.tries, tally.round, ROUND, tally.b_streak, tally.b_best, tally.level,
-			level_text(int(tally.level)), wave_word(wave).to_lower()]
+	return "Block      Stops  %d / %d   (round %d of %d)\nStreak %d (best %d)      Now: %s\nLevel %d: %s" % [
+			tally.stops, tally.tries, tally.round, ROUND, tally.b_streak, tally.b_best, wave_word(wave).to_lower(),
+			tally.level, level_text(int(tally.level))]
 
 
 func summary() -> String:
