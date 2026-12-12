@@ -35,12 +35,16 @@ func _robot(role: String) -> void:
 			% [role, a.size, dims.tall, dims.torso_w, dims.torso_d, dims.arm, dims.hand]
 			+ "ball %.2f m across (%.0f%% of its torso's width)" % [Ball.RADIUS * 2.0, 200.0 * Ball.RADIUS / dims.torso_w])
 	_pose(a, v, "carry, standing")
-	a.vel = a.facing * Athlete.RUN_SPEED
+	# At its own top speeds with the ball (Athlete.top_speed: running, then sprinting).
+	a.intent.sprint = false
+	a.vel = a.facing * a.top_speed()
 	_run(a, v, 40, true)
 	_pose(a, v, "carry, running", 60)
-	a.vel = a.facing * Athlete.SPRINT_SPEED
+	a.intent.sprint = true
+	a.vel = a.facing * a.top_speed()
 	_run(a, v, 30, true)
 	_pose(a, v, "carry, sprinting", 60)
+	a.intent.sprint = false
 	a.vel = Vector3.ZERO
 	if a.carry == "tuck":
 		a.state = Athlete.State.TRUCK
