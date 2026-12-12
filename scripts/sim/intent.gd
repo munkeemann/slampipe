@@ -36,6 +36,9 @@ var dir_tackle := false
 var wedge := 20.0              # degrees (Match.HOOP_WEDGE)
 var pass_cone := 30.0          # degrees (Match.PASS_CONE)
 var contact_arc := 90.0        # degrees (Match.CONTACT_ARC)
+#   def_calls: without the ball, the call keys call a defence for their bot teammates (Match.DEF_CALLS: BLITZ, MAN,
+#     ZONE, SPY); off, a call press on defence does nothing, as it always did.
+var def_calls := false
 
 
 func clear() -> void:
@@ -59,3 +62,4 @@ func clear() -> void:
 	wedge = 20.0
 	pass_cone = 30.0
 	contact_arc = 90.0
+	def_calls = false

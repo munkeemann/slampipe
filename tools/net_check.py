@@ -7,25 +7,27 @@ exits 1 when anything failed.
 What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
            --speed-scale=130 --accel-ramp=1.5 --restart=inbound --inv-time=1.5 --chute-wait=4 --kick-time=4
-           --kick-onside=12 --sacks=0 --burst=0
+           --kick-onside=12 --sacks=0 --burst=0 --jump-balls=off
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal);
                                                             the host's own shot power, pass speed, pace, restart
                                                             (the inbound chute, its own numbers) and contact rules
-                                                            (sacks and the pick-six burst off, lead blocks on)
+                                                            (sacks and the pick-six burst off, lead blocks on), jump
+                                                            balls off
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher --shot-power=110
            --pass-speed=190 --speed-scale=160 --accel-ramp=2.5 --restart=classic --inv-time=0.5 --chute-wait=2
-           --kick-time=7 --sacks=1 --blocks=0 --burst=1
+           --kick-time=7 --sacks=1 --blocks=0 --burst=1 --jump-balls=on
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
                                                             once play starts (sending the try-out modes on, with
                                                             its own numbers), then calls SPREAD (up to 3 times)
-                                                            while its team has the ball
+                                                            while its team has the ball, and BLITZ once while the
+                                                            other team has it (a defence: the same key as LOB)
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
 The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (up to 15 s later
-if it hasn't made its call yet: its team restarts with the ball after a goal against it), stops 2 s after leaving, and
+if it hasn't made its calls yet: its team restarts with the ball after a goal against it), stops 2 s after leaving, and
 the host stops 6 s after that (--net-test). They log "net: H ..." / "net: C ..." lines (positions every
 10 host ticks, goals, who plays which robot), which this reads. --keep=DIR keeps the logs there.
 
@@ -43,6 +45,8 @@ Checks:
                     client's match opens it ("chute_open") and its ball comes up out of it
   rules             the host's contact rules (Settings > Developer: sacks, lead blocks, pick-six burst and their
                     numbers) are the client's match's too, not its own settings
+  jump              so is the host's jump-ball rule (Settings > Developer, DEFENCE: Jump balls, tip margin, timing;
+                    the client's own setting is on, the host's off)
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   modes             a person's own try-out modes (Settings > Developer: directional passing and tackles, and their
                     hoop wedge, teammate cone and contact arc) reach the host in their input
@@ -51,6 +55,9 @@ Checks:
                     client, the host's play_call events play its chirp, once each (call_spread), and so do the
                     formations called while lined up for a kickoff ("kick_call": the client has a robot on each team,
                     so every one is a team of its own)
+  defence           the client's defensive call (BLITZ, without the ball) reaches the host: it counts there (a
+                    "def_call" event from the client's robot, call blitz); back on the client, the host's def_call
+                    event plays LOB's chirp (call_lob), once
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
@@ -167,12 +174,12 @@ def main():
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
                           "--shot-power=150", "--pass-speed=170", "--speed-scale=130", "--accel-ramp=1.5",
                           "--restart=inbound", "--inv-time=1.5", "--chute-wait=4", "--kick-time=4", "--kick-onside=12",
-                          "--sacks=0", "--burst=0", "--quit-after=%d" % (LIMIT - 20)], host_log)
+                          "--sacks=0", "--burst=0", "--jump-balls=off", "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
                             "--net-pick=crusher", "--shot-power=110", "--pass-speed=190", "--speed-scale=160",
                             "--accel-ramp=2.5", "--restart=classic", "--inv-time=0.5", "--chute-wait=2", "--kick-time=7",
-                            "--sacks=1", "--blocks=0", "--burst=1",
+                            "--sacks=1", "--blocks=0", "--burst=1", "--jump-balls=on",
                             "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
@@ -267,6 +274,16 @@ def main():
           "host's match: %s; the client's (its own: sacks on, lead blocks off, pick-six burst on): %s"
           % (hr.group(1) if hr else "?", cr.group(1) if cr else "?"))
 
+    # the host's jump-ball rule (in the contact rules' line: Match.rules() carries it)
+    jre = r"match 1 contact rules: .*jump balls (\w+) \(margin ([\d.]+), window ([\d.]+)\)"
+    hr = find(H, jre)
+    cr = find(C, jre)
+    hrv = hr.groups() if hr else None
+    crv = cr.groups() if cr else None
+    check("jump", hrv is not None and hrv[0] == "off" and crv == hrv,
+          "host's match: jump balls %s; the client's (its own setting on): %s"
+          % (" ".join(hrv) if hrv else "?", " ".join(crv) if crv else "?"))
+
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
     if test:
@@ -311,9 +328,11 @@ def main():
     kick_events = int(kev.group(1)) if kev else 0
     csnd = dict((k, int(v)) for k, v in re.findall(r"(call_\w+) (\d+)(?:,|$)", left_stats.split("sounds", 1)[1])) \
         if "sounds" in left_stats else {}
+    dev = re.search(r'"def_call": (\d+)', left_stats)
+    def_events = int(dev.group(1)) if dev else 0
     chirps = sum(csnd.values())
     check("call", len(sent_calls) >= 1 and len(counted) >= 1 and len(started) >= 1 and call_events >= 1
-          and chirps == call_events + kick_events and csnd.get("call_spread", 0) >= call_events,
+          and chirps == call_events + kick_events + def_events and csnd.get("call_spread", 0) >= call_events,
           "client pressed %d call%s; the host counted %d from its robots, its bots ran %s; the client got %d play_call "
           "event%s (and %d kickoff formation%s) and played %d chirp%s (%s)"
           % (len(sent_calls), "" if len(sent_calls) == 1 else "s", len(counted),
@@ -321,6 +340,21 @@ def main():
              "" if call_events == 1 else "s", kick_events, "" if kick_events == 1 else "s", chirps,
              "" if chirps == 1 else "s",
              ", ".join("%s %d" % kv for kv in csnd.items() if kv[1]) or "none"))
+
+    # defence
+    sent_defs = find_all(C, r"test: athlete (\d+) calls BLITZ \(defence\) at host tick (\d+)")
+    host_defs = [m for m in find_all(H, r"event def_call at host tick (\d+): .*\"who\": (\d+).*\"call\": \"(\w+)\"")
+                 if int(m.group(2)) in mine and m.group(3) == "blitz"]
+    # (its chirp is the LOB key's: every chirp is one event's (the call check), and the client's play calls are SPREADs,
+    # so a call_lob is the defence's or a kickoff formation's)
+    check("defence", len(sent_defs) == 1 and len(host_defs) == 1 and def_events == 1 and csnd.get("call_lob", 0) >= 1
+          and chirps == call_events + kick_events + def_events,
+          "client pressed %d defensive call%s; the host counted %s; the client got %d def_call event%s and played "
+          "call_lob %d time%s (with the kickoff formations')"
+          % (len(sent_defs), "" if len(sent_defs) == 1 else "s",
+             ", ".join("BLITZ from athlete %s at host tick %s" % (m.group(2), m.group(1)) for m in host_defs) or "none",
+             def_events, "" if def_events == 1 else "s", csnd.get("call_lob", 0),
+             "" if csnd.get("call_lob", 0) == 1 else "s"))
 
     # mirror
     common = sorted(set(hp) & set(cp))

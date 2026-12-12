@@ -20,7 +20,7 @@ extends CanvasLayer
 ##
 ## Settings has a DEVELOPER page ("developer", DEV_ROWS): try-out switches and numbers to play with, each a Settings key
 ## in its "developer" section, a tab per group (SPEED, PASSING, ...; LB / RB, Q / E or a click), with RESET TO DEFAULTS
-## for just those.
+## for just those. DEFENCE, the last tab: defensive calls and jump balls.
 ##
 ## For tools: show_screen(name), press(id), state().
 
@@ -68,6 +68,10 @@ const DEV_ROWS := [
 	["CONTACT", "pick_burst", "Pick-six burst"],
 	["CONTACT", "burst_time", "Burst time"],
 	["CONTACT", "burst_speed", "Burst speed"],
+	["DEFENCE", "def_calls", "Defensive calls"],
+	["DEFENCE", "jump_balls", "Jump balls"],
+	["DEFENCE", "jb_margin", "Jump ball tip margin"],
+	["DEFENCE", "jb_window", "Jump ball timing"],
 ]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
@@ -854,7 +858,7 @@ func _build_developer() -> void:
 	tabs.add_child(gap)
 	inner.add_child(tabs)
 	inner.add_child(_title("Try-outs and numbers to play with. The defaults are the game as it plays now. Online, the"
-			+ " host's SPEED, RESTART and CONTACT count for everyone.", "Small"))
+			+ " host's SPEED, RESTART, CONTACT and DEFENCE count for everyone.", "Small"))
 	var holder := UiTheme.vbox(0)
 	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	inner.add_child(holder)
@@ -1319,6 +1323,8 @@ func _rules_page(p: Dictionary) -> VBoxContainer:
 			page.add_child(_rules_robots())
 		"plays":
 			page.add_child(_rules_plays())
+		"defences":
+			page.add_child(_rules_plays(RulesText.DEFENCES))
 	for line in p.get("lines", []):
 		page.add_child(_rules_line(String(line)))
 	return page
@@ -1386,10 +1392,11 @@ func _rules_robots() -> HBoxContainer:
 	return cols
 
 
-## CALLING PLAYS: a row per call: its d-pad and keyboard caps, its name, what happens.
-func _rules_plays() -> VBoxContainer:
+## CALLING PLAYS (and DEFENCE: rows RulesText.DEFENCES): a row per call: its d-pad and keyboard caps, its name, what
+## happens.
+func _rules_plays(rows: Array = RulesText.PLAYS) -> VBoxContainer:
 	var v := UiTheme.vbox(12)
-	for p in RulesText.PLAYS:
+	for p in rows:
 		var h := UiTheme.hbox(14)
 		var caps := UiTheme.hbox(8)
 		caps.custom_minimum_size.x = 140

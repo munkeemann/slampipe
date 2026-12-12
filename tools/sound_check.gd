@@ -647,6 +647,44 @@ func _check_calls() -> void:
 	_report("a call in play (phase %d): %d play_call event, call_spread played %d time(s), %d play-call chirps in all" % [
 			int(m.phase), evs, once, all_after - all_before], m.phase == Match.Phase.PLAY and evs == 1 and once == 1
 			and all_after - all_before == 1)
+	# A defence (the same keys without the ball, Match.DEF_CALLS): the key's chirp, the caller's team only.
+	var dheard := []
+	var dok := true
+	for k in Match.DEF_CALLS:
+		var got := _fired(au, {"type": "def_call", "who": me.id, "team": me.team, "call": Match.DEF_CALLS[k], "key": k,
+				"ball": foe.id})
+		dok = dok and _is(got, ["call_" + k]) and int(got["call_" + k]) == 1
+		dheard.append("%s: %s" % [Match.DEF_CALLS[k], ",".join(got.keys())])
+	var dtheirs := _fired(au, {"type": "def_call", "who": foe.id, "team": foe.team, "call": "zone", "key": "spread",
+			"ball": me.id})
+	_report("defensive calls: our person's %s; the other team's: %s" % [", ".join(dheard),
+			",".join(dtheirs.keys()) if not dtheirs.is_empty() else "nothing"], dok and dtheirs.is_empty())
+	# In play, the other team on the ball: the person's press goes out as one def_call event, one chirp (LOB's).
+	if m.ball.holder != null:
+		m.ball.holder.has_ball = false
+		m.ball.holder = null
+	m.give_ball(foe)
+	var lob_before := int(au.plays.get("call_lob", 0))
+	all_before = 0
+	for c in Match.CALLS:
+		all_before += int(au.plays.get("call_" + c, 0))
+	me.intent.def_calls = true
+	m.events.clear()
+	m._call(me, "lob")
+	var devs := 0
+	for e in m.events:
+		devs += int(e.type == "def_call")
+	for i in 30:
+		g.step_tick(1.0 / 60.0)
+	all_after = 0
+	for c in Match.CALLS:
+		all_after += int(au.plays.get("call_" + c, 0))
+	_report("a defensive call in play: %d def_call event, call_lob played %d time(s), %d chirps in all" % [devs,
+			int(au.plays.get("call_lob", 0)) - lob_before, all_after - all_before], devs == 1
+			and int(au.plays.get("call_lob", 0)) - lob_before == 1 and all_after - all_before == 1)
+	# A jump ball: one clank of bodies where it was.
+	var jb := _fired(au, {"type": "jump_ball", "who": me.id, "team": me.team, "tipped": false, "pos": me.pos, "scores": []})
+	_report("a jump ball: %s" % ",".join(jb.keys()), _is(jb, ["bump"]))
 	g.queue_free()
 	await process_frame
 
