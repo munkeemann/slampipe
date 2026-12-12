@@ -31,8 +31,8 @@ extends Node
 # robots people picked. 3: INTENT has a fifth press counter, a set play's call, and the last call's kind in flag bits
 # 3-5 (Match.CALLS index + 1). 4: INTENT carries each person's own try-out modes (Settings' Developer page): flag bits
 # 6-7 directional passing and tackles, and three bytes after the aim, their hoop wedge, pass cone and contact arc in
-# whole degrees (Intent.dir_pass ...).
-const PROTO := 4
+# whole degrees (Intent.dir_pass ...). 5: the pace (12 Dec: faster robots, the ramp; START carries the host's).
+const PROTO := 5
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -692,8 +692,9 @@ func match_started() -> void:
 	var roster := []
 	for id in _remote:
 		roster.append("athlete %d <- %s (%s, %s)" % [id, _remote[id].dev, game.tags.get(id, ""), game.m.athletes[id].role])
-	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, line-ups %s, %d people online: %s" % [_match_n,
-			game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()), _remote.size(),
+	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, line-ups %s, pace %.2f (ramp %.2f s%s, mounds %.1f), %d people online: %s"
+			% [_match_n, game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
+			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix, _remote.size(),
 			", ".join(roster)])
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
@@ -703,7 +704,8 @@ func _start_msg(full_now: bool) -> Dictionary:
 	var key := _snap.encode(NetSnap.grab(game.m), _tick, true)
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
 			"skill": game.skill_i, "replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power,
-			"pass_speed": game.m.pass_speed, "tick": _tick, "key": key, "late": full_now}
+			"pass_speed": game.m.pass_speed, "speed_scale": game.m.speed_scale, "accel_ramp": game.m.accel_ramp,
+			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "tick": _tick, "key": key, "late": full_now}
 
 
 ## Host, before Match.step: every remote robot's intent for this tick (or its bot's, while its PC is quiet).
@@ -887,8 +889,9 @@ func _on_start(d: Dictionary) -> void:
 	var mine := []
 	for p in game.players:
 		mine.append(p.id)
-	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s" % [_match_n, _first,
-			str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups())])
+	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s, pace %.2f (ramp %.2f s%s, mounds %.1f)"
+			% [_match_n, _first, str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
+			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix])
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0}
 	for pkt in early:

@@ -18,8 +18,9 @@ extends CanvasLayer
 ## keypad for gamepads, recent hosts, the connection's status); the join screen, pause menu and final score say who
 ## hosts and leave out what only the host decides (update_online); "notice" says why online play ended.
 ##
-## Settings has a DEVELOPER page ("developer", DEV_ROWS): try-out switches and numbers to play with (directional
-## passing and tackles first), each a Settings key in its "developer" section, with RESET TO DEFAULTS for just those.
+## Settings has a DEVELOPER page ("developer", DEV_ROWS): try-out switches and numbers to play with, each a Settings key
+## in its "developer" section, a tab per group (SPEED, PASSING, ...; LB / RB, Q / E or a click), with RESET TO DEFAULTS
+## for just those.
 ##
 ## For tools: show_screen(name), press(id), state().
 
@@ -37,11 +38,15 @@ const SETTING_COLUMNS := [
 	[["SCREEN AND CONTROLS", ["display", "fov", "mouse_sens", "pad_sens", "invert_y", "hints"]]],
 	[["GAME", ["bot_skill", "shot_power", "pass_speed", "replays"]], ["SOUND AND ONLINE", ["music_vol", "sfx_vol", "net_port"]]],
 ]
-# The Developer page (Settings > DEVELOPER): one row per try-out, [group heading, Settings key, name], in the order the
-# focus walks them; a new heading starts where the group changes. Each key lives in Settings.SPEC's "developer"
+# The Developer page (Settings > DEVELOPER): one row per try-out, [group, Settings key, name], in the order the focus
+# walks them; each group is a tab (the page shows one at a time, so it never runs off the screen as rows are added). Each key lives in Settings.SPEC's "developer"
 # section with its default, range, step, how it reads (fmt) and a line of help (shown under the rows for the row in
 # focus). A new row: its SPEC entry and a line here.
 const DEV_ROWS := [
+	["SPEED", "speed_scale", "Robot speed"],
+	["SPEED", "accel_ramp", "Time to top speed"],
+	["SPEED", "accel_curve", "Acceleration ramp"],
+	["SPEED", "mound_fix", "Mound feel kept"],
 	["PASSING", "dir_pass", "Directional passing"],
 	["PASSING", "hoop_wedge", "Hoop wedge (stays a shot)"],
 	["PASSING", "pass_cone", "Teammate cone"],
@@ -69,6 +74,10 @@ var _practice_text := {}       # "foes" / "spot" -> Label under it
 var _practice_dev: Label
 var _setting_rows := {}        # key -> UiOption (the Developer page's too)
 var _dev_about: Label          # the Developer page: the row in focus, what it does and its range
+var dev_tab := 0               # the Developer page's tab showing (from 0), one per DEV_ROWS group
+var _dev_pages: Array[Control] = []
+var _dev_tabs: Array[Button] = []
+var _dev_rows: Array = []      # per tab, its rows (UiOption) in the order the focus walks them
 var _slots: Array[Dictionary] = []   # join screen, team-then-slot order: {panel, name, sub, line, who, dev, role}
 var _team_notes: Array[Label] = []   # join screen, per team: "No <heavy>: nobody owns the paint" (three people, no heavy)
 var _skill_chips: Array[Button] = []
@@ -206,7 +215,7 @@ func press(id: String) -> void:
 			Settings.reset_section("developer")
 			game.apply_settings()
 			_refresh_settings()
-			_dev_focus(String(DEV_ROWS[0][1]))
+			_dev_focus("")
 		"resume":
 			game.resume()
 		"leave", "over_menu":
@@ -239,6 +248,8 @@ func press(id: String) -> void:
 					game.set_skill(int(id.substr(6)))
 			elif id.begins_with("rules_tab_"):
 				show_rules_page(int(id.substr(10)))
+			elif id.begins_with("dev_tab_"):
+				show_dev_tab(int(id.substr(8)), true)
 			elif id.begins_with("key_"):
 				_keypad(id.substr(4))
 			elif id.begins_with("recent_"):
@@ -268,7 +279,8 @@ func state() -> Dictionary:
 	return {"screen": screen, "focus": focus, "practice": practice.duplicate(), "from": _from, "slots": slots,
 			"team_notes": notes, "hint": _lobby_hint.text,
 			"over": _over_title.text, "device": _practice_dev.text, "online": _online.duplicate(),
-			"join_status": _join_status.text, "notice": _notice_text.text, "rules_page": rules_page}
+			"join_status": _join_status.text, "notice": _notice_text.text, "rules_page": rules_page,
+			"dev_tab": dev_tab}
 
 
 func _log(pick: String) -> void:
@@ -291,6 +303,9 @@ func _input(e: InputEvent) -> void:
 		last_dev = dev
 		_practice_dev.text = _dev_line()
 	if screen == "rules" and _rules_input(e):
+		get_viewport().set_input_as_handled()
+		return
+	if screen == "developer" and _dev_input(e):
 		get_viewport().set_input_as_handled()
 		return
 	# Nothing in focus (a click on empty space dropped it): the first move or accept picks the screen's first button.
@@ -804,38 +819,57 @@ func _refresh_settings() -> void:
 
 # --- the Developer page ---
 
-## Settings > DEVELOPER: DEV_ROWS under their headings, a line about the row in focus, RESET TO DEFAULTS and BACK.
-## Up / down walk the rows and on to the buttons; left / right (A D, the d-pad, the stick) change a number or flip a
-## switch, and accept (Enter, Space, A) flips a switch or steps a number on.
+## Settings > DEVELOPER: a tab per DEV_ROWS group along the top, that group's rows, a line about the row in focus,
+## RESET TO DEFAULTS and BACK. Up / down walk the tab's rows and on to the buttons; left / right (A D, the d-pad, the
+## stick) change a number or flip a switch, and accept (Enter, Space, A) flips a switch or steps a number on; LB / RB
+## (Q / E on the keyboard) or a click on a tab change the tab.
 func _build_developer() -> void:
 	var v := _screen("developer", 0.7)
-	var inner := UiTheme.vbox(6)
-	inner.add_child(_title("DEVELOPER"))
-	var note := _title("Try-outs. Off and the defaults are the game as it plays now. Each person's own, online too.",
-			"Small")
-	inner.add_child(note)
-	var col := UiTheme.vbox(6)
-	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	inner.add_child(col)
-	var group := ""
-	var order: Array[Control] = []
+	var inner := UiTheme.vbox(8)
+	var tabs := UiTheme.hbox(8)
+	tabs.alignment = BoxContainer.ALIGNMENT_CENTER
+	var head := UiTheme.label("DEVELOPER", "Head")
+	head.add_theme_font_size_override("font_size", UiTheme.F_BUTTON)
+	head.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tabs.add_child(head)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 6
+	gap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tabs.add_child(gap)
+	inner.add_child(tabs)
+	inner.add_child(_title("Try-outs and numbers to play with. Off and the defaults are the game as it plays now.",
+			"Small"))
+	var holder := UiTheme.vbox(0)
+	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	inner.add_child(holder)
+	var groups: Array[String] = []
 	for row in DEV_ROWS:
-		if String(row[0]) != group:
-			group = row[0]
-			var head := MarginContainer.new()
-			head.add_theme_constant_override("margin_left", 18)
-			head.add_theme_constant_override("margin_top", 4)
-			head.add_child(UiTheme.label(group, "Head"))
-			col.add_child(head)
-		var key := String(row[1])
-		var o := UiOption.new(row[2], key, 720)
-		o.custom_minimum_size.y = 44
-		o.set_meta("id", "set_" + key)
-		o.stepped.connect(_setting_step.bind(key))
-		o.focus_entered.connect(_dev_focus.bind(key))
-		col.add_child(o)
-		_setting_rows[key] = o
-		order.append(o)
+		if not groups.has(String(row[0])):
+			groups.append(String(row[0]))
+	var most := 0
+	for g in groups.size():
+		var chip := _chip("dev_tab_%d" % g, groups[g])
+		tabs.add_child(chip)
+		_dev_tabs.append(chip)
+		var page := UiTheme.vbox(6)
+		holder.add_child(page)
+		_dev_pages.append(page)
+		var rows: Array[Control] = []
+		for row in DEV_ROWS:
+			if String(row[0]) != groups[g]:
+				continue
+			var key := String(row[1])
+			var o := UiOption.new(row[2], key, 720)
+			o.custom_minimum_size.y = 44
+			o.set_meta("id", "set_" + key)
+			o.stepped.connect(_setting_step.bind(key))
+			o.focus_entered.connect(_dev_focus.bind(key))
+			page.add_child(o)
+			_setting_rows[key] = o
+			rows.append(o)
+		_dev_rows.append(rows)
+		most = maxi(most, rows.size())
+	holder.custom_minimum_size.y = most * 50 - 6   # as tall as the longest tab, so the page keeps its size
 	_dev_about = _para("", 760)
 	_dev_about.theme_type_variation = "Small"
 	_dev_about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -848,19 +882,72 @@ func _build_developer() -> void:
 	btns.add_child(_button("dev_back", "BACK", 240, true, "back"))
 	inner.add_child(btns)
 	v.add_child(_panel(inner))
-	for i in order.size():
-		if i + 1 < order.size():
-			order[i].focus_neighbor_bottom = order[i].get_path_to(order[i + 1])
-			order[i + 1].focus_neighbor_top = order[i + 1].get_path_to(order[i])
-	order[-1].focus_neighbor_bottom = order[-1].get_path_to(_buttons["dev_reset"])
+	for rows: Array[Control] in _dev_rows:
+		for i in rows.size() - 1:
+			rows[i].focus_neighbor_bottom = rows[i].get_path_to(rows[i + 1])
+			rows[i + 1].focus_neighbor_top = rows[i + 1].get_path_to(rows[i])
+		rows[-1].focus_neighbor_bottom = rows[-1].get_path_to(_buttons["dev_reset"])
+	for id in ["dev_reset", "dev_back"]:
+		(_buttons[id] as Button).focus_entered.connect(_dev_focus.bind(""))
+	_footer("developer", [["Move", "W S", "D-pad"], ["Change", "A D", "D-pad"], ["Tab", "Q E", "LB RB"],
+			["Back", "Esc", "B"]])
+	show_dev_tab(0)
+
+
+## Show tab i of the Developer page (wraps round). With focus, its first row takes the focus.
+func show_dev_tab(i: int, focus := false) -> void:
+	var n := _dev_pages.size()
+	if n == 0:
+		return
+	dev_tab = posmod(i, n)
+	var on := UiTheme.box(UiTheme.CYAN, Color.WHITE, 2, 6, 6)
+	on.content_margin_left = 12
+	on.content_margin_right = 12
+	for k in n:
+		_dev_pages[k].visible = k == dev_tab
+		var t := _dev_tabs[k]
+		for st in ["normal", "hover"]:
+			if k == dev_tab:
+				t.add_theme_stylebox_override(st, on)
+			else:
+				t.remove_theme_stylebox_override(st)
+		for c in ["font_color", "font_hover_color"]:
+			if k == dev_tab:
+				t.add_theme_color_override(c, UiTheme.NAVY)
+			else:
+				t.remove_theme_color_override(c)
+	var rows: Array[Control] = _dev_rows[dev_tab]
+	_first["developer"] = rows[0]
 	for id in ["dev_reset", "dev_back"]:
 		var bt: Button = _buttons[id]
-		bt.focus_neighbor_top = bt.get_path_to(order[-1])
-		bt.focus_entered.connect(_dev_focus.bind(""))
-	_first["developer"] = order[0]
-	_dev_focus(String(DEV_ROWS[0][1]))
-	_footer("developer", [["Move", "W S", "D-pad"], ["Change", "A D", "D-pad"], ["Switch", "Enter", "A"],
-			["Back", "Esc", "B"]])
+		bt.focus_neighbor_top = bt.get_path_to(rows[-1])
+	if focus:
+		rows[0].grab_focus()
+
+
+## LB / RB, Q / E: the Developer page's tabs.
+func _dev_input(e: InputEvent) -> bool:
+	var d := 0
+	if e is InputEventJoypadButton and e.pressed:
+		match (e as InputEventJoypadButton).button_index:
+			JOY_BUTTON_LEFT_SHOULDER:
+				d = -1
+			JOY_BUTTON_RIGHT_SHOULDER:
+				d = 1
+	elif e is InputEventKey and e.pressed and not e.echo:
+		match (e as InputEventKey).physical_keycode:
+			KEY_Q, KEY_PAGEUP:
+				d = -1
+			KEY_E, KEY_PAGEDOWN:
+				d = 1
+	if d == 0:
+		return false
+	AUDIO.ui("move")
+	var on_button := get_viewport().gui_get_focus_owner() in [_buttons["dev_reset"], _buttons["dev_back"]]
+	show_dev_tab(dev_tab + d, not on_button)
+	if on_button:
+		_dev_focus("")
+	return true
 
 
 ## The Developer page's line under the rows: what the row in focus does and its range ("": the buttons' line).

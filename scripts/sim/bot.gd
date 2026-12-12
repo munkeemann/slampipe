@@ -482,7 +482,7 @@ func _long_jet_ok(side: int, hoop: Vector3, hd: float, rim_guard: Athlete) -> bo
 		return false
 	var at := _flat(hoop - me.pos) / hd
 	var v := _flat(me.vel)
-	if v.dot(at) < 7.5 or v.normalized().dot(at) < 0.96:
+	if v.dot(at) < 7.5 * Athlete.pace or v.normalized().dot(at) < 0.96:   # (speeds: x the pace, Athlete.PACED)
 		return false
 	if rim_guard != null and _seg_dist(rim_guard.pos, me.pos, hoop) < 3.8:
 		return false
@@ -583,7 +583,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 				and (o.pos.z - me.pos.z) * side > -1.0:
 			lane_clear = false
 	if think:
-		var committed := going_for_dunk and _on_ramp(side) and _flat(me.vel).dot(to_hoop / maxf(hd, 0.01)) > 3.0
+		var committed := going_for_dunk and _on_ramp(side) and _flat(me.vel).dot(to_hoop / maxf(hd, 0.01)) > 3.0 * Athlete.pace
 		# The slasher sticks with a drive once it's started (a heavy at home is gone round, one in the way dashed past).
 		committed = committed or (going_for_dunk and position == "wing" and hd < 27.0 and not (_is_light() and rim_guard != null)
 				and not (_on_my_line(rim_guard, side) and hd < PAINT_R + 4.0 and not _on_ramp(side)))
@@ -719,7 +719,7 @@ func _target_bonus(t: Athlete, side: int) -> float:
 				return 2.5
 		"wing":
 			var at_rim := _flat(Arena.hole_center(side) - t.pos).normalized()
-			if thd < SLOT_R + 2.0 and m.open_space(t) > 2.5 and _flat(t.vel).dot(at_rim) > 3.0:
+			if thd < SLOT_R + 2.0 and m.open_space(t) > 2.5 and _flat(t.vel).dot(at_rim) > 3.0 * Athlete.pace:
 				return 2.5
 			if thd < SLOT_R + 3.0 and m.open_space(t) > 4.0:
 				return 1.5   # waiting in its slot, open: give it a run at the rim
@@ -921,7 +921,7 @@ func _chase_carrier(carrier: Athlete, think: bool) -> void:
 			return
 	if not carrier.grounded and me.grounded and gap < 4.0 and carrier.pos.y > me.pos.y + 1.0:
 		me.intent.jump = think
-	var lead_t := clampf(gap / 14.0, 0.0, 0.6)
+	var lead_t := clampf(gap / (14.0 * Athlete.pace), 0.0, 0.6)
 	_go(_chase_spot(carrier, lead_t), true, 0.5)
 
 
@@ -1412,7 +1412,7 @@ func _cut_oop(side: int, p: Dictionary) -> bool:
 		return true   # straight on up the mound and off the lip (cut_path follows the same)
 	var jf: float = p.jet_from
 	var v := _flat(me.vel)
-	if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
+	if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 * Athlete.pace and v.normalized().dot(to / hd) > 0.95:
 		me.intent.jump = true
 		jet_at = float(p.jet_at) if p.has("jet_at") else clampf(0.4 + rng.randfn(0.0, 0.02 + 0.05 * (1.0 - skill)), 0.3, 0.5)
 		p.phase = "air"
@@ -1517,7 +1517,7 @@ static func air_path(a: Athlete, move: Vector3, jet: float, secs: float) -> Arra
 		at += dt
 		v.y -= Athlete.GRAVITY * dt
 		var h := Vector3(v.x, 0, v.z)
-		var cap := maxf(a.top_speed(), h.length())
+		var cap := maxf(a.air_top(), h.length())
 		h += fwd * Athlete.AIR_ACCEL * dt
 		if h.length() > cap:
 			h = h.normalized() * cap
@@ -1553,7 +1553,7 @@ func _drive_kick(side: int, think: bool, p: Dictionary, hd: float, opps: Array[A
 				_end_play(book(m), me.team, "stopped")   # he's in front of me on the ball: no drive
 				return false
 			continue
-		if d < 4.5 or (d < 6.5 and _flat(o.vel).dot(rel / maxf(d, 0.01)) > 1.5):
+		if d < 4.5 or (d < 6.5 and _flat(o.vel).dot(rel / maxf(d, 0.01)) > 1.5 * Athlete.pace):
 			var t := _kick_target(side, o, p.marks)
 			if t != null:
 				_pass_to(t)
@@ -1597,7 +1597,7 @@ func _beat_driver(c: Athlete, own: int) -> bool:
 	var cd := _hole_d(c.pos, own)
 	if cd > 18.0 or cd < PAINT_R - 2.0 or not c.grounded or _flat(c.pos - me.pos).length() > 9.0:
 		return false
-	if _flat(c.vel).dot(_flat(Arena.hole_center(own) - c.pos) / cd) < 4.5:
+	if _flat(c.vel).dot(_flat(Arena.hole_center(own) - c.pos) / cd) < 4.5 * Athlete.pace:
 		return false
 	for t in _mates():
 		if pos_of.get(t.id, "") == "centre":
@@ -1691,7 +1691,7 @@ func _bomb_lob_from(passer: Athlete, s: Athlete, side: int, careful: bool) -> Di
 	var hoop := Arena.hole_center(side)
 	for i in 11:
 		var t := 0.7 + 0.1 * i
-		var at := s.center() + _flat(s.vel) * t
+		var at := s.center() + s.run_ahead(t)
 		if _hole_d(at, side) < 9.0:
 			at = hoop + _flat(at - hoop).normalized() * 9.0 + Vector3.UP * (s.center().y - s.pos.y)
 		at = Vector3(clampf(at.x, -Arena.HALF_WID + 1.0, Arena.HALF_WID - 1.0), at.y, at.z)
@@ -2095,7 +2095,7 @@ static func cut_path(c: Athlete, side: int, jf: float, jet: float, secs: float) 
 			it.sprint = true
 			if not lip:
 				var v := Vector3(g.vel.x, 0, g.vel.z)
-				if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
+				if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 * Athlete.pace and v.normalized().dot(to / hd) > 0.95:
 					it.jump = true
 					jet_t = jet
 				elif hd < jf - 1.5:
@@ -2132,19 +2132,13 @@ static func stand_in(a: Athlete) -> Athlete:
 
 # --- the tip-off ---
 
-## How long a sprint to p takes from how a is moving now: speeding up at its own rate to its own top speed.
+## How long a sprint to p takes from how a is moving now: speeding up its own ramp to its own top speed.
 static func sprint_eta(a: Athlete, p: Vector3) -> float:
 	var to := Vector3(p.x - a.pos.x, 0, p.z - a.pos.z)
 	var d := to.length()
 	if d < 0.01:
 		return 0.0
-	var top := Athlete.SPRINT_SPEED * a.sprint_mult * a.speed_mult
-	var acc := Athlete.ACCEL * a.accel_mult
-	var v0 := clampf(Vector3(a.vel.x, 0, a.vel.z).dot(to / d), 0.0, top)
-	var d_acc := (top * top - v0 * v0) / (2.0 * acc)
-	if d <= d_acc:
-		return (sqrt(v0 * v0 + 2.0 * acc * d) - v0) / acc
-	return (top - v0) / acc + (d - d_acc) / top
+	return a.sprint_eta(d, maxf(Vector3(a.vel.x, 0, a.vel.z).dot(to / d), 0.0))
 
 
 ## Seconds until the loose ball, falling, is down to height y (INF if it never gets that low on this flight).
@@ -2221,6 +2215,25 @@ func _ball_spot() -> Vector3:
 	return p
 
 
+## Whether the ball (a pass, in flight) comes within reach of me as I run on the way I'm going (Athlete.run_ahead),
+## at a height I can catch it, in the next 1.2 s (the ball's own path, without its homing).
+func _pass_meets_run() -> bool:
+	var b := m.ball
+	var p := b.pos
+	var v := b.vel
+	var h := 1.0 / 30.0
+	for i in 36:
+		v.y -= Ball.GRAVITY * h
+		p += v * h
+		var at := me.pos + me.run_ahead((i + 1) * h)
+		var y := p.y - at.y
+		if y < 0.2:
+			return false
+		if _flat(p - at).length() < Match.GRAB_REACH + 0.3 and y < me.height() + 0.3 + Match.GRAB_REACH:
+			return true
+	return false
+
+
 func _loose(side: int, think: bool) -> void:
 	var spot := _ball_spot()
 	var mine := _mates()
@@ -2241,7 +2254,14 @@ func _loose(side: int, think: bool) -> void:
 				return
 	if rank <= 1:
 		doing = "loose"
-		_go(spot, true, 0.4)
+		var run := _flat(me.vel)
+		if m.ball.kind == "pass" and m.ball.pass_target == me and run.length() > 2.0 and _pass_meets_run():
+			# A pass led for my run (it homes in on where I'll be: Athlete.run_ahead): keep running and it comes to me.
+			# Turning for the ball costs a run that takes seconds to build back up (the acceleration ramp).
+			me.intent.move = run.normalized()
+			me.intent.sprint = me.stamina > 0.1
+		else:
+			_go(spot, true, 0.4)
 		if m.ball.pos.y > 2.6 and m.ball.vel.y < 0.0 and _flat(m.ball.pos - me.pos).length() < 2.0 and me.grounded:
 			me.intent.jump = think
 		return

@@ -27,10 +27,11 @@ func kick(amount: float) -> void:
 	_shake = maxf(_shake, amount)
 
 
-## Follow a point of interest (usually the ball, nudged toward the action).
+## Follow a point of interest (usually the ball, nudged toward the action): as quickly as the robots run (x
+## Athlete.pace), so it trails a fast break no further behind than it always did.
 func follow(target: Vector3, dt: float) -> void:
 	var tz := clampf(target.z * 0.85, -Arena.BACK_Z + 15.0, Arena.BACK_Z - 15.0)
-	var k := 1.0 - exp(-2.5 * dt)
+	var k := 1.0 - exp(-2.5 * Athlete.pace * dt)
 	focus = focus.lerp(Vector3(0.0, 1.5 + clampf(target.y, 0.0, 8.0) * 0.25, tz), k)
 	_place(dt)
 

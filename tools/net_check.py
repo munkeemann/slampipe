@@ -6,11 +6,12 @@ exits 1 when anything failed.
 
 What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
+           --speed-scale=130 --accel-ramp=1.5
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal);
-                                                            the host's own shot power and pass speed
+                                                            the host's own shot power, pass speed and pace
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher --shot-power=110
-           --pass-speed=190
+           --pass-speed=190 --speed-scale=160 --accel-ramp=2.5
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
@@ -31,6 +32,7 @@ Checks:
                     match (the bots filled round it), and the client's match has the host's line-ups
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
+  pace              the same for the host's Developer pace (Speed and acceleration ramp)
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   modes             a person's own try-out modes (Settings > Developer: directional passing and tackles, and their
                     hoop wedge, teammate cone and contact arc) reach the host in their input
@@ -151,10 +153,12 @@ def main():
         "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
-                          "--shot-power=150", "--pass-speed=170", "--quit-after=%d" % (LIMIT - 20)], host_log)
+                          "--shot-power=150", "--pass-speed=170", "--speed-scale=130", "--accel-ramp=1.5",
+                          "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
-                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190",
+                            "--net-pick=crusher", "--shot-power=110", "--pass-speed=190", "--speed-scale=160",
+                            "--accel-ramp=2.5",
                             "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
@@ -217,6 +221,14 @@ def main():
     check("ball", hv == (1.5, 1.7) and cv == hv,
           "host's match: shot power %s, pass speed %s; the client's (its own settings 1.1, 1.9): %s, %s"
           % (hv[0] if hv else "?", hv[1] if hv else "?", cv[0] if cv else "?", cv[1] if cv else "?"))
+    # pace (the Developer settings)
+    hp_ = find(H, r"match 1 start, seed \d+, .*, pace ([\d.]+) \(ramp ([\d.]+) s")
+    cp_ = find(C, r"match 1 start at tick \d+, .*, pace ([\d.]+) \(ramp ([\d.]+) s")
+    hpv = (float(hp_.group(1)), float(hp_.group(2))) if hp_ else None
+    cpv = (float(cp_.group(1)), float(cp_.group(2))) if cp_ else None
+    check("pace", hpv == (1.3, 1.5) and cpv == hpv,
+          "host's match: pace %s, ramp %s s; the client's (its own settings 1.6, 2.5 s): %s, %s"
+          % (hpv[0] if hpv else "?", hpv[1] if hpv else "?", cpv[0] if cpv else "?", cpv[1] if cpv else "?"))
 
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
