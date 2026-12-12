@@ -5,6 +5,7 @@ writes the audition page.
     python tools/make_sfx.py --all [--takes=3]               new takes for every sound (paid)
     python tools/make_sfx.py --pick=skrrt:3                  play take 3 as skrrt (no new takes, nothing paid)
     python tools/make_sfx.py --pick=skrrt:3,1,rim:2          skrrt: take 3, then 1 in the rotation; rim: take 2
+    python tools/make_sfx.py --pick=contest:none             contest plays nothing (its takes stay, to pick again)
     python tools/make_sfx.py --auto[=skrrt,rim]              re-pick by the numbers (every sound, or those)
     python tools/make_sfx.py --prep                          re-trim, re-level and re-score every take (free)
     python tools/make_sfx.py --board                         rewrite docs/sound_board.html
@@ -17,15 +18,19 @@ audition page plays, the same way the game would): the silence before it trimmed
 levelled to "lk" (RMS dBFS of its loud part) with the peak under -1 dBFS. Neither folder is imported by Godot.
 
 Picks: assets/audio/sfx/picks.json, name -> the take numbers in play, the first the main one. The game plays
-assets/audio/sfx/<name>.wav (the first), <name>-2.wav and <name>-3.wav (the rest, for the sounds that repeat a lot:
-scripts/audio.gd rotates them with a small pitch and volume spread). --pick and --auto rewrite those files.
+assets/audio/sfx/<name>.wav (the first), then <name>-2.wav up to <name>-6.wav (the rest, at most MAX_VARS in all, for
+the sounds that repeat a lot: scripts/audio.gd rotates them, VARIANTS there, with a small pitch and volume spread).
+--pick and --auto rewrite those files and remove the ones no longer picked. A sound picked none (--pick=<name>:none,
+[] in picks.json) has no file at all, so the game plays nothing for it; its takes stay on the board to pick later.
 
 Scores (lower is better), from the prepped take: attack (ms to within 6 dB of its loudest 2 ms), ring (s from the
 loudest moment until it stays 30 dB down), hits (separate onsets), brightness (RMS frequency: how fast it wiggles,
 in Hz), low end (share of energy under 150 Hz), cut (how loud it still was where "max" cut it), clipping in the raw
 take, and whether the peak limit kept it from reaching its loudness. Each sound's targets are its "kind" plus its own
-"atk" / "ring" / "hits" / "br" / "low". --auto picks the best new take; for a sound with "vars" > 1 it adds the next
-best whose score is close and whose brightness and low end match the main one, so the rotation sounds like one sound.
+"atk" / "ring" / "hits" / "br" / "low". --auto picks the best new take (of those asked for with the sound's current
+prompt, when it has any: a rewritten prompt's takes, not the old prompt's); for a sound with "vars" > 1 it adds the
+next best whose score is close and whose brightness and low end match the main one, so the rotation sounds like one
+sound.
 
 The audition page (docs/sound_board.html, rewritten by every run): the newest sounds (NEW) first, every take side by
 side in take order with the --pick command that chooses it under it (a take from an earlier prompt in a row below),
@@ -47,6 +52,7 @@ SCORES = os.path.join(TAKES, "scores.json")
 BOARD = os.path.join(ROOT, "docs", "sound_board.html")
 API = "https://api.elevenlabs.io/v1"
 FORMATS = (("pcm_44100", 44100), ("pcm_22050", 22050))   # the first the account allows
+MAX_VARS = 6   # the most takes a sound rotates: <name>.wav, <name>-2.wav ... <name>-6.wav (scripts/audio.gd VARIANTS)
 
 FX = " Close-miked, crisp sharp transient, completely dry: no reverb, no echo, no room. Arcade sports video game sound effect, no music, no voices."
 AIR = " Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
@@ -73,7 +79,7 @@ KINDS = {
 # "loop": a seamless loop, "text": the prompt}
 SOUNDS = {
     # ------------------------------------------------------------ the ball
-    "ball_floor": {"when": "the ball bouncing on the flat floor", "s": 0.5, "max": 0.32, "lk": -14, "inf": 0.7, "takes": 4, "vars": 3,
+    "ball_floor": {"when": "the ball bouncing on the flat floor", "s": 0.5, "max": 0.32, "lk": -14, "inf": 0.7, "takes": 4, "vars": 6,
                    "kind": "hit", "ring": 0.2, "br": (250, 2500), "low": (0.15, 0.65),
                    "text": "A basketball bouncing once on a hard court: one punchy round rubber bounce thump with a light metallic ring, short." + FX},
     "ball_ramp": {"when": "the ball bouncing on a ramp", "s": 0.5, "max": 0.42, "lk": -14, "inf": 0.7, "takes": 3, "vars": 2,
@@ -142,8 +148,8 @@ SOUNDS = {
                "kind": "boom", "hits": 8, "br": (400, 5000),
                "text": "A robot smashed to pieces: a big crunchy metal burst, then bolts and steel plates clattering across a metal floor." + FX},
     "slam": {"when": "the Sentinel's SLAM", "s": 1.2, "max": 1.1, "lk": -10, "inf": 0.65, "takes": 3, "vars": 1,
-             "kind": "boom", "br": (60, 1500), "low": (0.25, 1.0),
-             "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble." + FX},
+             "kind": "boom", "br": (60, 2500), "low": (0.25, 1.0),
+             "text": "Two huge metal robot fists slamming down onto a steel floor together: one heavy metal double impact boom, a deep crunching clang of steel on steel, then a short low rumble." + FX},
     "shockwave": {"when": "the Sentinel's TACKLE going off", "s": 0.9, "max": 0.8, "lk": -14, "inf": 0.65, "takes": 3, "vars": 1,
                   "kind": "boom", "br": (150, 3500), "low": (0.08, 1.0),
                   "text": "An energy shockwave blasting outward: a deep punchy whoomp with a bright crackling electric sweep." + FX},
@@ -227,7 +233,7 @@ SOUNDS = {
                   "text": "One long electronic beep that zips quickly upward then holds a high steady tone, like a signal sent far away: zzweeeee." + CALL},
 }
 ## This pass's sounds: the sound board shows them first, every take side by side with its own --pick command.
-NEW = ("lunge", "stuff", "strip", "steal", "hold", "whiff", "contest", "oop", "call_lob", "call_screen", "call_spread", "call_long")
+NEW = ("slam", "lunge", "stuff", "strip", "steal", "hold", "whiff", "contest", "oop", "call_lob", "call_screen", "call_spread", "call_long")
 
 
 def api_key() -> str:
@@ -543,9 +549,13 @@ def prep_all(names: list) -> None:
 # ---------------------------------------------------------------- picks
 
 def auto_pick(name: str, scores: dict) -> list:
-    """The best new take, then (for a sound that rotates) the next best that are close and sound alike."""
+    """The best new take, then (for a sound that rotates) the next best that are close and sound alike. New: take 1
+    and up, only those from the current prompt when there are any (a rewritten prompt replaces the old takes)."""
     sc = {int(k): v for k, v in scores.get(name, {}).items() if "error" not in v}
-    new = sorted((k for k in sc if k > 0), key=lambda k: (sc[k]["score"], k))
+    meta = load_json(META, {}).get(name, {})
+    new = [k for k in sc if k > 0]
+    new = sorted([k for k in new if meta.get(str(k), {}).get("text") == SOUNDS[name]["text"]] or new,
+                 key=lambda k: (sc[k]["score"], k))
     if not new:
         return [0] if 0 in sc else []
     main = new[0]
@@ -562,30 +572,33 @@ def auto_pick(name: str, scores: dict) -> list:
 
 
 def apply_picks(picks: dict) -> None:
-    """Copies the picked takes into the files the game plays: <name>.wav, <name>-2.wav, <name>-3.wav."""
+    """Copies the picked takes into the files the game plays: <name>.wav, then <name>-2.wav ... <name>-6.wav, and
+    removes the ones past them (with their .import); a sound picked none ([]) loses <name>.wav too."""
     for name in SOUNDS:
         ks = picks.get(name, [])
         for i, k in enumerate(ks):
             src = os.path.join(TAKES, "%s.%d.wav" % (name, k))
             dst = os.path.join(DIR, name + (".wav" if i == 0 else "-%d.wav" % (i + 1)))
             shutil.copyfile(src, dst)
-        for i in range(max(1, len(ks)), 9):
-            stale = os.path.join(DIR, "%s-%d.wav" % (name, i + 1))
+        for i in range(len(ks) if name in picks else max(1, len(ks)), MAX_VARS + 3):
+            stale = os.path.join(DIR, name + (".wav" if i == 0 else "-%d.wav" % (i + 1)))
             for f in (stale, stale + ".import"):
                 if os.path.exists(f):
                     os.remove(f)
 
 
 def parse_picks(arg: str) -> dict:
-    """skrrt:3,1,rim:2 -> {"skrrt": [3, 1], "rim": [2]}"""
+    """skrrt:3,1,rim:2 -> {"skrrt": [3, 1], "rim": [2]}; contest:none -> {"contest": []}"""
     out, cur = {}, None
     for tok in [t.strip() for t in arg.split(",") if t.strip()]:
         if ":" in tok:
             cur, k = tok.split(":", 1)
             if cur not in SOUNDS:
                 sys.exit("unknown sound %r" % cur)
-            out[cur] = [int(k)]
+            out[cur] = [] if k.strip().lower() == "none" else [int(k)]
         elif cur is not None:
+            if not out[cur]:
+                sys.exit("%s:none takes no other takes" % cur)
             out[cur].append(int(tok))
         else:
             sys.exit("--pick wants name:take, e.g. --pick=skrrt:3")
@@ -622,7 +635,7 @@ def board() -> None:
     for name, s in SOUNDS.items():
         ks = take_numbers(name)
         pk = picks.get(name, [])
-        now = ",".join(str(k) for k in pk) or "?"
+        now = ",".join(str(k) for k in pk) or ("none (plays nothing)" if name in picks else "?")
         if name in NEW:
             cur = [k for k in ks if meta.get(name, {}).get(str(k), {}).get("text") == s["text"]]
             old = [k for k in ks if k not in cur]
@@ -680,13 +693,15 @@ code.cmd.copied { border-color: #3c9a52; color: #2c7a40; }
 ROTATION</span> takes are swapped in turn with it (with a small pitch and volume change) for the sounds that repeat a
 lot. Take 0 is the old first-pass sound. Hover a take for its prompt and numbers.</p>
 <p>To swap one in, say for example "steal: take 3" (or run <code>python tools/make_sfx.py --pick=steal:3</code>;
-<code>--pick=steal:3,1</code> sets the rotation too). Nothing new is generated for a swap.</p>
+<code>--pick=steal:3,1</code> sets the rotation too, up to six takes). <code>--pick=contest:none</code> plays
+nothing for that sound; its takes stay here to pick again. Nothing new is generated for a swap.</p>
 <h2>New sounds: five takes each, pick the one you like</h2>
 <p>Each take is in order, with the command that makes it the one the game plays under it (click the command to copy
-it). The green one is the pick by the numbers, so the game has one now. For a sound that plays in turn (lunge, steal,
-hold) the take you pick leads and the rest of its rotation stays. Where the first prompt came out poorly there is a
-second set of five from a better prompt, with the first set under it. The four play calls are the chirps for a set
-play called with 1-4 or the d-pad, heard by the caller's team.</p>
+it). The green one is your pick, or the pick by the numbers, so the game has one now. For a sound that plays in turn
+(lunge, steal, hold) the take you pick leads and the rest of its rotation stays. Where the first prompt came out poorly
+there is a second set of five from a better prompt, with the first set under it. slam is new again: five takes of two
+metal fists slamming the floor, the old ground pounds under them. The four play calls are the chirps for a set play
+called with 1-4 or the d-pad, heard by the caller's team.</p>
 <table>
 %s
 </table>
@@ -829,12 +844,14 @@ def main() -> None:
         for k in ks:
             if k not in have:
                 sys.exit("%s has no take %d (it has %s)" % (n, k, have))
+        if len(ks) > MAX_VARS:
+            sys.exit("%s: %d takes picked, the game rotates at most %d" % (n, len(ks), MAX_VARS))
         if len(ks) == 1:   # one take named: it leads, the rest of the rotation stays
             ks = ks + [k for k in picks.get(n, []) if k != ks[0]][: int(SOUNDS[n].get("vars", 1)) - 1]
         picks[n] = ks
-        print("PICK %-12s %s" % (n, ks))
+        print("PICK %-12s %s" % (n, ks or "none (plays nothing)"))
     for n in SOUNDS:
-        if not picks.get(n) and take_numbers(n):
+        if n not in picks and take_numbers(n):   # never picked yet; [] is picked none and stays
             picks[n] = [take_numbers(n)[0]]
     save_json(PICKS, picks)
     if paid or prep_only or auto or pick:
