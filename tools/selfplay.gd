@@ -4,6 +4,7 @@ extends SceneTree
 ##   [--seed=1] [--trace=path.json]   (trace: positions every 0.1 s of the first game, for tools/plot_trace.py)
 ##   [--orange=crusher,crusher,crusher --teal=hopper,hopper,hopper] or [--teams=crusher:hopper] (3 of a class a side):
 ##   who plays on each side (default crusher,dasher,hopper both sides); prints a per-side, per-class block at the end.
+##   [--noplays=orange|teal|both]   (that side's bots call no set plays: the playbook's worth, A/B)
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
@@ -31,6 +32,7 @@ func _init() -> void:
 	var points := [0, 0]
 	var by_class := {}   # "side/role" -> summed per-robot stats over all games
 	var by_pos := {}     # "role/position" (with --teams also by side) -> summed per-robot stats over all games
+	var plays := [{}, {}]   # per side: play -> {called, done, scored} summed over all games (Bot.book)
 	var out: FileAccess = null
 	if opts.has("out"):
 		out = FileAccess.open(opts.out, FileAccess.READ_WRITE if FileAccess.file_exists(opts.out) else FileAccess.WRITE)
@@ -52,6 +54,7 @@ func _init() -> void:
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))
+			bots[-1].playbook = not (opts.get("noplays", "") in ["both", Match.team_name(a.team).to_lower()])
 		var tally := Tally.new(m)
 		var trace := []
 		var goals := []
@@ -114,6 +117,13 @@ func _init() -> void:
 						sum[k] = sum.get(k, 0.0) + st[k]
 				sum["robots"] = sum.get("robots", 0.0) + 1.0
 				by_class[key] = sum
+		var bk := Bot.book(m)
+		for t in 2:
+			for pn in bk.stats[t]:
+				var acc: Dictionary = plays[t].get(pn, {"called": 0, "done": 0, "scored": 0})
+				for k in acc:
+					acc[k] += bk.stats[t][pn][k]
+				plays[t][pn] = acc
 		if out != null:
 			out.store_line(JSON.stringify(tally.record(seed_value, [skill, skill2], m)))
 	if out != null:
@@ -142,7 +152,32 @@ func _init() -> void:
 			var n: float = sum.robots / games
 			print("  %-16s %s" % ["%s x%d" % [k, int(n)], " ".join(cols.map(func(c): return "%12.2f" % (sum.get(c, 0.0) / sum.robots)))])
 	_print_positions(by_pos, games)
+	_print_plays(plays, games, not teams.is_empty())
 	quit()
+
+
+## The bots' set plays (Bot.PLAYS), per game: how often called, done (did its job: the pick knocked its man over, the
+## oop was caught in the air, the kick-out caught, the bomb caught past halfway) and scored (a goal within
+## Bot.SCORE_WINDOW s of done, the ball kept). Both teams together; with --teams also per side.
+func _print_plays(plays: Array, games: int, by_side: bool) -> void:
+	print("--- playbook (per game; done = did its job, scored = a goal within %.0f s of that)" % Bot.SCORE_WINDOW)
+	print("  %-14s %8s %8s %8s %8s %8s" % ["", "called", "done", "scored", "done%", "scored%"])
+	var rows := [["both", [0, 1]]]
+	if by_side:
+		rows.append(["orange", [0]])
+		rows.append(["teal", [1]])
+	for row in rows:
+		for pn in Bot.PLAYS:
+			var c := 0.0
+			var d := 0.0
+			var sc := 0.0
+			for t in row[1]:
+				var st: Dictionary = plays[t].get(pn, {})
+				c += st.get("called", 0)
+				d += st.get("done", 0)
+				sc += st.get("scored", 0)
+			print("  %-14s %8.2f %8.2f %8.2f %7.0f%% %7.0f%%" % ["%s %s" % [row[0], pn], c / games, d / games, sc / games,
+					100.0 * d / maxf(c, 1.0), 100.0 * sc / maxf(c, 1.0)])
 
 
 ## Per robot per game, by class and position: where it stands and what it does.
