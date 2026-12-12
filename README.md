@@ -121,7 +121,7 @@ Tackles and abilities go where you look.
 
 |                    | Keyboard + mouse              | Gamepad                         |
 |--------------------|-------------------------------|---------------------------------|
-| move               | WASD                          | left stick / d-pad              |
+| move               | WASD                          | left stick                      |
 | aim (turn camera)  | mouse                         | right stick                     |
 | throw (pass/shot)  | Q (hold for power; to the bottom: fake) | LT                    |
 | call for the ball  | Q without the ball            | LT without the ball             |
@@ -130,21 +130,24 @@ Tackles and abilities go where you look.
 | ability            | F                             | LB or Y                         |
 | jump               | Space                         | A                               |
 | sprint             | Shift                         | RT or L3                        |
+| call a play: LOB / SCREEN / SPREAD / GO LONG (on offence) | 1 / 2 / 3 / 4 | d-pad up / left / right / down |
 | pause              | Esc                           | Start                           |
 
 A dunk locks in early: press throw in the air while your flight (as it goes, jet included once fired) carries you
 near the hole and the robot winds a windmill overhead as it flies and slams it by itself when it gets there
 (`Match.dunk_path`); pressed when the flight won't get there, it's a jump shot's wind-up as before.
 
-The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The crosshair is plain
-on purpose: it never says whether a throw is lined up or who it will reach. The mouse is captured while you play
-a match with it; Esc pauses and frees it, and after switching windows a click in the game takes it back.
+The d-pad never moves your robot: in a match it calls set plays (see Calling plays under Robots), and in practice it's
+the sandbox keys. The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The
+crosshair is plain on purpose: it never says whether a throw is lined up or who it will reach. The mouse is captured
+while you play a match with it; Esc pauses and frees it, and after switching windows a click in the game takes it back.
 
 Screens: one person full screen, two top / bottom, three or four 2x2, five or six 3x2 (an empty cell shows the
 broadcast camera). Bots-only matches and the join screen use the broadcast camera.
 
-F1 shows the controls card (keycaps for keyboard and gamepad, grouped: move, ball, melee, ability) at any time; it
-also shows by itself for a few seconds at the first kickoff. F11 or Alt+Enter switches full screen at any time.
+F1 shows the controls card (keycaps for keyboard and gamepad, grouped: move, ball, melee, ability, and the game keys
+with the plays under them) at any time; it also shows by itself for a few seconds at the first kickoff. F11 or
+Alt+Enter switches full screen at any time.
 
 ## Menus
 
@@ -288,7 +291,7 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | your own robot sprinting | `step`, one quiet footstep a stride; never anyone else's |
 | calling for the ball | `call` |
 | an alley-oop: a pass caught in the air and dunked before landing | `oop` on top of the `dunk` |
-| the play calls on the d-pad: LOB, SCREEN, SPREAD, GO LONG | `call_lob`, `call_screen`, `call_spread`, `call_long` (ready in `audio.gd`; no event plays them yet) |
+| a set play called (1-4 / the d-pad: LOB, SCREEN, SPREAD, GO LONG; see Calling plays) | `call_lob`, `call_screen`, `call_spread`, `call_long`: a team chirp, heard only on a PC where someone on the caller's team plays, at full volume (like the word on their crosshairs); online it comes from the host's event, once |
 | menus | `ui_move` (focus, a setting stepped), `ui_accept`, `ui_back` |
 
 Robots and the ball are quieter the further they are from the nearest robot that has a camera (each person's own,
@@ -330,7 +333,8 @@ attack, a short ring, one clean hit, the right brightness and low end for what i
 tail. The mix and when each plays are in `audio.gd` (SOUNDS, HOOKS). `sound_check.gd` checks every
 hook has its file and every file is used, the variants against `picks.json` and that they rotate, each moment with a
 sound of its own (lunge, whiff, steal, strip, STUFFED, BLOCKED, holding on, a contested shot, an alley-oop: fed in
-by hand, and replayed from what the event noted, never from the match as it is by then), the buses
+by hand, and replayed from what the event noted, never from the match as it is by then), the play-call chirps (each
+call its own, only for the caller's team, once a call through the game's tick), the buses
 (limiter, reverb, World), the duck under a score, the volume settings, the distance rule, that the ball's hits are
 heard as what they hit, that footsteps only come from a person's own robot, and counts every sound in a whole
 headless bot match (skids, landings and footsteps thinned).
@@ -380,7 +384,7 @@ decide how it does it.
 
 **Set plays.** On top of their positions the bots run a small playbook from basketball and football. The carrier
 calls a play by situation (one at a time a team, 2 s apart at least) and the teammate it's built round plays its part.
-People are never drafted into one.
+The bots never draft a person into one of theirs; people call their own (below).
 - **Pick and roll**: the guard or wing has a defender on it and our centre is 3.5-10 m from him. The centre runs at
   him and knocks him off the play (the heavy's tackle at a run flattens him; right on him even a bump frees the
   ball) while the handler keeps the ball alive. Then the centre rolls to the rim, and the handler hits him if he's
@@ -396,6 +400,26 @@ People are never drafted into one.
   The carrier throws it a long lob to where it will be, if it gets there before anyone of theirs.
 - **Help defence**: the wing and guard step up to a carrier who drives at their hole past his man (or whose man has
   been flattened: the switch). That leaves their own man open for the kick-out.
+
+**Calling plays.** People call plays too, on offence (their team has the ball): 1-4 on the keyboard, the d-pad on a
+gamepad. Only the caller's bot teammates respond. The call shows as a word under the crosshair of everyone on that
+team on this PC (LOB, SCREEN, SPREAD, GO LONG; a teammate's call has their tag in front). A call replaces whatever play
+the bots were running. It ends after 5 s, when it has done its job, or when the ball goes elsewhere (a shot, another
+pass, the other team), and then the bots go back to calling their own (`scripts/sim/bot.gd`, "people's calls").
+
+| Call | Key | Pad | With the ball | Off the ball (a bot has it) |
+|------|-----|-----|---------------|-----------------------------|
+| LOB (alley-oop) | 1 | d-pad up | A bot cutter (the Vector if a bot plays it) runs at the rim: the JET cut if its jet is ready and it has room, else up the mound and off the lip. Your next pass is the lob to where it will be in the air; it catches and dunks. | "Lob it to me": run at the rim. The carrier lobs it to where you'll be as you get there (best: sprint straight up the mound, then press throw to dunk). |
+| SCREEN (pick and roll) | 2 | d-pad left | A bot (the Sentinel if a bot plays it, else the nearest) runs at your man and knocks him off you, then rolls to the rim. Your next pass goes to the roller. | "Screen for me": a bot screens your man; the carrier finds you once you're free (or the roller). |
+| SPREAD (drive and kick) | 3 | d-pad right | The bots spread to open spots round the arc (corners, wings, the top). Your next pass finds the most open one. | The bot carrier drives and kicks it out when help comes (to you first if you're open); the others spread. |
+| GO LONG (go route) | 4 | d-pad down | A bot (not the Sentinel if another can) runs deep. Your next pass is the long lob leading it. | You run deep; the carrier throws it long once you're ahead and clear. |
+
+"Your next pass" is any throw that isn't a shot: the crosshair on the floor, on the teammate or anywhere but at the
+hole you attack or up into the air toward it (right on another teammate it still goes to them). The play chooses where
+it goes and when it lands; how hard you held it doesn't matter. A shot is still a shot. Online, a joining PC's calls
+go to the host with its other presses. In practice 1-4 and the d-pad stay sandbox keys. Fake people (`--humans=N`,
+bots with cameras) never call. The play log records every call, whether the bots ran it, whether it did its job and
+whether it scored (see Play logs). Each call has its own chirp for the caller's team (Sound).
 
 `tools/selfplay.gd` also prints a playbook block: per game, how often each play was called, done (the pick knocked
 its man off, the oop was caught in the air, the kick-out was caught, the bomb was caught past halfway) and scored (a
@@ -621,9 +645,10 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   `tools/net_check.py`: online play end to end: a host and a client on this PC over 127.0.0.1 (two people on each),
   plus a game of another build; checks the client gets in and plays two robots on the host, a robot picked on the
   client's join screen is the one it plays in the host's match (and the client builds the host's line-ups), its input
-  moves them, its picture matches the host's to the centimetre, the host's Shot power and Pass speed are its match's
-  (not its own), goals reach it with their sounds and replay, leaving hands its robots to bots, the other build is
-  turned away, and what the host sends a client a second.
+  moves them, its set play call reaches the host's bots (and its chirp plays on the client once a call), its picture
+  matches the host's to the centimetre, the host's Shot power and Pass speed are its match's (not its own), goals
+  reach it with their sounds and replay, leaving hands its robots to bots, the other build is turned away, and what
+  the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
@@ -671,10 +696,11 @@ Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays o
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
-every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
-host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
+every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts, then
+calls SPREAD (up to 3 times) while its team has the ball; a test host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
 goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
-`--leave-after=goal` (a client leaves then, or 12 s after the first goal), `--net-pick=ROLE` (a client's first
+`--leave-after=goal` (a client leaves then, or 12 s after the first goal; a `--net-test` client that hasn't made its
+test call yet stays up to 15 s more for it), `--net-pick=ROLE` (a client's first
 `--humans` bot picks that robot, `crusher` / `dasher` / `hopper`, through the host before the others join). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
@@ -715,7 +741,8 @@ Matches people play in a window are recorded, so they can be read afterwards: on
 `%APPDATA%/Godot/app_userdata/Slampipe/sessions/<YYYY-MM-DD_HH-MM-SS>/log.jsonl`, one folder per launch. It holds
 which robot each player plays (the team line-ups, and whether a person picked theirs), every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
-release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint), pauses,
+release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint, the set
+plays they called), how each called play went (play_call, call_start, call_end with done and why, call_scored), pauses,
 menu picks and settings changes,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.
@@ -730,5 +757,6 @@ Godot_console --headless --fixed-fps 60 --path . -- --humans=2 --log-dir=<dir> -
 The report gives, per match: each person next to the bots (time on the ball, carries, passes and where they went,
 throws at the hole and what the run-up added, fakes, dunks, hits, the melee moves and what came of them, ball-hand
 switches, sprinting, speed, inputs), the three robot types side by side, every score
-with the possession that led to it, how often passing paid off, and how the field was used (thirds along the length,
-five lanes across, x-spread, which way passes and runs go).
+with the possession that led to it, the set plays people called (per call: how often, run by the bots, did its job,
+scored, and why the rest fell through), how often passing paid off, and how the field was used (thirds along the
+length, five lanes across, x-spread, which way passes and runs go).

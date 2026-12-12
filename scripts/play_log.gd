@@ -37,17 +37,26 @@ extends Node
 ##              {who, dir}: a press with the ball.
 ##              hand {who, side (left / right), why (run: the court side it was running toward, for a second;
 ##              spin)}: the ball changed hands
+##            Set plays a person called (1-4 / the d-pad; scripts/sim/bot.gd "people's calls"): "play_call" {who, call
+##            (lob / screen / spread / long), ball (who had it)}: it counted (their team had the ball); "call_start"
+##            {who, team, call, play (the book's play: oop / pnr / kick / spread / bomb), handler, partner (the cutter,
+##            screener or runner; -1 none), bots (ids of the bots in it)}: the bot teammates took it up; "call_end"
+##            {who, team, call, play, done (it did its job: the lob caught in the air, the screen hit, the kick or
+##            spread pass caught, the long pass caught), why ("" done, time, moved_on, loose_<kind>, called (another
+##            call replaced it), nobody (no bot teammates to run it), landed, cutter_down, short, pressed, no_help,
+##            stopped), secs}; "call_scored" {who, team, call, points}: a goal within Bot.SCORE_WINDOW of it doing
+##            its job. A pass that was a called play's carries play: true.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
 ##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
 ##            the button, moving, not winded), w (winded)}, ball {p, v (speed), h (holder id, -1 loose), k (kind)}
 ##   in       an input edge of a robot with a camera, stamped with the tick it acts in (that tick's events have the
 ##            same t): k = throw (down: true on the press, false on the release), tackle, ability, jump, sprint (on;
-##            real people only: bots flick it). All carry ball / air (carrying / off the ground then). Throws and
-##            tackles carry aim (Match.aim_info: hole, on_target, mate, who, point, surface, miss) and cam {yaw, pitch}
-##            in degrees (yaw 0 looks down +z, pitch up positive); a release carries power (0..1, -1: no wind-up
-##            running: after a fake, say), falling (the power was on its way back down) and held (seconds since the
-##            press).
+##            real people only: bots flick it), call (call: lob / screen / spread / long: a set play pressed). All
+##            carry ball / air (carrying / off the ground then). Throws and tackles carry aim (Match.aim_info: hole,
+##            on_target, mate, who, point, surface, miss) and cam {yaw, pitch} in degrees (yaw 0 looks down +z, pitch
+##            up positive); a release carries power (0..1, -1: no wind-up running: after a fake, say), falling (the
+##            power was on its way back down) and held (seconds since the press).
 ##   menu     start / back pressed in a match, the pause menu or the end screen: dev, press, mode, wall
 ##   mode     the game's screen changed: from, to (menu / lobby / match / pause / over), wall
 ##   ui       a menu pick (do "menu": screen, pick, dev) or a settings change (do "setting": key, value); "early":
@@ -216,6 +225,8 @@ func before_step(g: Node) -> void:
 			_pending.append({"log": "in", "t": 0.0, "who": id, "k": "ability", "ball": a.has_ball, "air": not a.grounded})
 		if it.jump:
 			_pending.append({"log": "in", "t": 0.0, "who": id, "k": "jump", "ball": a.has_ball, "air": not a.grounded})
+		if it.call != "":
+			_pending.append({"log": "in", "t": 0.0, "who": id, "k": "call", "call": it.call, "ball": a.has_ball})
 		was.shoot = it.shoot
 		was.sprint = it.sprint
 		_held[id] = was
