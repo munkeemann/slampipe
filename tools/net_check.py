@@ -10,7 +10,8 @@ What runs (under a minute):
                                                             in, the ball is dropped into a hole (so there's a goal)
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal
                                                             two people on the client's couch; the first one's robot
-                                                            sprints to its own end for 1.5 s once play starts
+                                                            sprints to its own end for 1.5 s once play starts, then
+                                                            calls SPREAD (up to 3 times) while its team has the ball
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
 The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
@@ -21,6 +22,8 @@ Checks:
   connects          the client gets in (welcome) and the host lets it in (ok)
   robots            the client's two people play two robots on the host (athlete N <- net<id>:fake0 / fake1)
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
+  call              the client's set play call reaches the host: it counts there (a "play_call" event from the
+                    client's robot) and the host's bots take it up ("call_start", with the bots in it)
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
@@ -185,6 +188,21 @@ def main():
             check("input", False, "no host positions around ticks %d to %d" % (t_from, t_to))
     else:
         check("input", False, "the client never started its test sprint")
+
+    # call
+    sent_calls = find_all(C, r"test: athlete (\d+) calls (\w+) at host tick (\d+)")
+    counted = [m for m in find_all(H, r"event play_call at host tick (\d+): .*\"who\": (\d+)")
+               if int(m.group(2)) in mine]
+    started = []
+    for m in find_all(H, r"event call_start at host tick (\d+): (.*)"):
+        who = re.search(r"\"who\": (\d+)", m.group(2))
+        bots = re.search(r"\"bots\": \[([\d, ]*)\]", m.group(2))
+        if who and int(who.group(1)) in mine and bots and bots.group(1).strip():
+            started.append((int(m.group(1)), bots.group(1)))
+    check("call", len(sent_calls) >= 1 and len(counted) >= 1 and len(started) >= 1,
+          "client pressed %d call%s; the host counted %d from its robots, its bots ran %s"
+          % (len(sent_calls), "" if len(sent_calls) == 1 else "s", len(counted),
+             ", ".join("one at host tick %d (bots %s)" % s for s in started) or "none"))
 
     # mirror
     common = sorted(set(hp) & set(cp))

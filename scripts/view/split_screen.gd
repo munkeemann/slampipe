@@ -204,6 +204,7 @@ func update(m: Match, alpha: float, dt: float) -> void:
 				hair.set_stamina(a.stamina, CrossHair.tank_of(a.role), a.winded)
 				hair.set_ability(a.role, a.ability, a.ability_cd, float(Athlete.ROLES[a.role].cooldown))
 				hair.set_loft(_loft_mark(m, a, cell.cam as Camera3D, hair))
+				hair.tick_call(dt)
 		elif broadcast != null:
 			var cam := cell.cam as Camera3D
 			cam.global_transform = broadcast.global_transform

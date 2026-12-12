@@ -59,6 +59,7 @@ func _init() -> void:
 	_tipoff_bots()
 	_bot_positions()
 	_bot_plays()
+	_called_plays()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2360,3 +2361,370 @@ func _bot_plays() -> void:
 				break
 		bombs += Bot.book(m).stats[0].bomb.done
 	ok(bombs >= 3, "go route: the long lob is caught on the run past halfway (%d of 4)" % bombs)
+
+
+## Ticks with a person scripted by `each` (it sets their intent, i: the tick) and these bots: the person, then the bots
+## (the first one runs the playbook), then the step, as Game does. The events (a catch with "air": the catcher was off
+## the ground).
+func play_with(m: Match, bots: Array[Bot], seconds: float, each: Callable) -> Array[Dictionary]:
+	var got: Array[Dictionary] = []
+	for i in int(seconds / DT):
+		each.call(i)
+		for b in bots:
+			b.update(DT)
+		m.step(DT)
+		for e in m.take_events():
+			if e.type == "catch":
+				e["air"] = not m.athletes[e.who].grounded
+			got.append(e)
+	return got
+
+
+func count(evs: Array[Dictionary], type: String, cond: Callable = Callable()) -> int:
+	var n := 0
+	for e in evs:
+		if e.type == type and (not cond.is_valid() or cond.call(e)):
+			n += 1
+	return n
+
+
+## A person's set plays (1-4 / the d-pad: Intent.call), answered by the bot teammates (Bot "people's calls").
+func _called_plays() -> void:
+	var at := Arena.hole_center(1)
+	# The keys: 1-4 (the d-pad on a pad) are the calls in a match, nothing in practice.
+	var c := Controls.new("kb1")
+	var it := Intent.new()
+	var names: Array[String] = []
+	for k in ["call_lob", "call_screen", "call_spread", "call_long"]:
+		var pr: Array[String] = [k]
+		c.fill(it, pr, Vector3.RIGHT, Vector3.FORWARD)
+		names.append(it.call)
+	ok(names == ["lob", "screen", "spread", "long"], "1-4 / the d-pad call lob, screen, spread, go long (%s)" % [names])
+	c.sandbox = true
+	var pr2: Array[String] = ["call_lob"]
+	c.fill(it, pr2, Vector3.RIGHT, Vector3.FORWARD)
+	ok(it.call == "", "in practice they're sandbox keys, not calls")
+
+	# On defence a call doesn't count; on offence it does (and the press is used up).
+	var m0 := fresh()
+	var p0 := m0.athletes[2]
+	p0.human = true
+	give(m0, m0.athletes[5])
+	p0.intent.call = "lob"
+	var e0 := run(m0, 0.1)
+	ok(count(e0, "play_call") == 0 and p0.play_calls == 0, "a call on defence doesn't count")
+	give(m0, m0.athletes[1])
+	p0.intent.call = "screen"
+	e0 = run(m0, 0.1)
+	var pc := find(e0, "play_call")
+	ok(not pc.is_empty() and pc.call == "screen" and pc.who == p0.id and pc.ball == 1 and p0.play_calls == 1
+			and p0.intent.call == "", "a call on offence counts: the play_call event (%s)" % pc)
+
+	# LOB with the ball: the Vector (a bot) cuts to the rim; the person's throw, aimed at it, is the lob to where it'll
+	# be in the air: caught up there, dunked, credited to the call.
+	var lobs := 0
+	var air := 0
+	var dunks := 0
+	var credited := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[2]
+		me.human = true
+		var ga := -0.5 + k * 0.1
+		me.spawn(at.x + sin(ga) * 12.0, at.z - cos(ga) * 12.0, Vector3(0, 0, 1))
+		give(m, me)
+		var w := m.athletes[1]
+		var wa := 0.45 - k * 0.1
+		w.spawn(at.x + sin(wa) * 18.0, at.z - cos(wa) * 18.0, Vector3(0, 0, 1))
+		var bots: Array[Bot] = [Bot.new(w, m, 1.0, 200 + k)]
+		var st := {"down": false, "gone": false}
+		var evs := play_with(m, bots, 4.0, func(i):
+			aim_at(me, w.center())
+			me.intent.call = "lob" if i == 1 else ""
+			var p: Dictionary = Bot.book(m).play[0]
+			if st.gone or not me.has_ball:
+				me.intent.shoot = false
+				return
+			if not st.down and not p.is_empty() and Bot._hole_d(w.pos, 1) < 14.0:
+				st.down = true
+			if st.down and me.intent.pass_time > 0.0 and me.charge > 0.1:
+				st.gone = true
+			me.intent.shoot = st.down and not st.gone)
+		for e in evs:
+			if e.type == "pass" and e.who == me.id and e.get("lob", false) and e.get("play", false) and e.to == w.id:
+				lobs += 1
+			if e.type == "catch" and e.who == w.id and e.air:
+				air += 1
+			if e.type == "goal" and e.kind == "dunk" and e.by == w.id:
+				dunks += 1
+			if e.type == "call_scored" and e.call == "lob":
+				credited += 1
+		if k == 0:
+			var cs := find(evs, "call_start")
+			ok(not cs.is_empty() and cs.play == "oop" and cs.partner == w.id and cs.bots == [w.id],
+					"LOB: the bot Vector takes the cut (%s)" % cs)
+	ok(lobs >= 3, "LOB: the person's throw at the cutter goes as the lob to its dunk point (%d of 4)" % lobs)
+	ok(air >= 3 and dunks >= 3, "LOB: ... caught in the air (%d) and dunked (%d of 4)" % [air, dunks])
+	ok(credited == dunks, "LOB: each dunk is credited to the call (%d)" % credited)
+
+	# LOB off the ball ("lob it to me"): the person runs at the rim; the bot carrier lobs it to them as they get there;
+	# they catch it in the air and dunk.
+	var to_me := 0
+	var air_me := 0
+	var dunk_me := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[2]
+		me.human = true
+		var ma := 0.5 - k * 0.12
+		me.spawn(at.x + sin(ma) * 19.0, at.z - cos(ma) * 19.0, Vector3(0, 0, 1))
+		var car := m.athletes[1]
+		var ca := -0.4 + k * 0.1
+		car.spawn(at.x + sin(ca) * 13.0, at.z - cos(ca) * 13.0, Vector3(0, 0, 1))
+		give(m, car)
+		var bc := Bot.new(car, m, 1.0, 210 + k)
+		bc.playbook = false
+		bc.think_t = 0.2   # (its first look after the call: no shot of its own already on the way)
+		var bots: Array[Bot] = [bc]
+		var evs := play_with(m, bots, 4.0, func(i):
+			me.intent.call = "lob" if i == 1 else ""
+			var to := Vector3(at.x - me.pos.x, 0, at.z - me.pos.z)
+			me.intent.move = to.normalized() if i > 20 else Vector3.ZERO
+			me.intent.sprint = true
+			aim_at(me, at + Vector3(0, 1, 0))
+			me.intent.shoot = me.has_ball and m.can_dunk(me))
+		for e in evs:
+			if e.type == "pass" and e.who == car.id and e.to == me.id and e.get("lob", false):
+				to_me += 1
+			if e.type == "catch" and e.who == me.id and (e.air or Bot._hole_d(me.pos, 1) < Match.DUNK_REACH):
+				air_me += 1
+			if e.type == "goal" and e.kind == "dunk" and e.by == me.id:
+				dunk_me += 1
+	ok(to_me >= 3, "LOB off the ball: the bot carrier lobs it to the person cutting to the rim (%d of 4)" % to_me)
+	ok(air_me >= 3 and dunk_me >= 3, "LOB off the ball: ... caught at the rim (%d) and dunked (%d of 4)" % [air_me, dunk_me])
+
+	# SCREEN with the ball: the Sentinel (a bot) runs at the person's man (standing on him) and knocks him off it, then
+	# rolls to the rim; the person's next pass (crosshair on the floor) finds the roller.
+	var hit := 0
+	var rolled := 0
+	var fed := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[2]
+		me.human = true
+		me.spawn(-3.0 + k * 1.0, at.z - 17.0, Vector3(0, 0, 1))
+		give(m, me)
+		var man := m.athletes[4]
+		man.spawn(me.pos.x + 0.5, me.pos.z + 2.5, Vector3(0, 0, -1))
+		var cen := m.athletes[0]
+		cen.spawn(me.pos.x + 6.0, me.pos.z - 3.0, Vector3(0, 0, 1))
+		var bots: Array[Bot] = [Bot.new(cen, m, 1.0, 220 + k)]
+		var st := {"hd": 99.0, "rolling": false, "t": -1}
+		var evs := play_with(m, bots, 4.5, func(i):
+			me.intent.call = "screen" if i == 1 else ""
+			var p: Dictionary = Bot.book(m).play[0]
+			if not p.is_empty() and p.phase == "roll" and not st.rolling:
+				st.rolling = true
+				st.hd = Bot._hole_d(cen.pos, 1)
+				st.t = i
+			# Aim at the floor 3 m ahead (not at anybody): the play says where the pass goes.
+			aim_at(me, me.pos + Vector3(0.0, -1.5, 3.0))
+			me.intent.shoot = me.has_ball and st.rolling and i >= int(st.t) + 30 and i < int(st.t) + 45)
+		var cs := find(evs, "call_start")
+		if k == 0:
+			ok(not cs.is_empty() and cs.play == "pnr" and cs.partner == cen.id, "SCREEN: the Sentinel sets it (%s)" % cs)
+		var hits := count(evs, "hit", func(e): return e.by == cen.id and e.on == man.id) \
+				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id)
+		hit += 1 if hits > 0 else 0
+		rolled += 1 if st.rolling and count(evs, "pass", func(e): return e.who == me.id and e.to == cen.id \
+				and e.get("play", false)) > 0 else 0
+		fed += count(evs, "catch", func(e): return e.who == cen.id)
+	ok(hit >= 3, "SCREEN: the screener knocks the person's man off the play (%d of 4)" % hit)
+	ok(rolled >= 3 and fed >= 3, "SCREEN: then rolls, and the person's pass goes to the roller (%d passes, %d caught, of 4)" % [rolled, fed])
+
+	# SCREEN off the ball ("screen for me"): the bot screener goes for the person's man, not the carrier's.
+	var freed := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[1]
+		me.human = true
+		me.spawn(6.0, at.z - 15.0 + k, Vector3(0, 0, 1))
+		var man := m.athletes[4]
+		man.spawn(me.pos.x - 0.5, me.pos.z + 2.0, Vector3(0, 0, -1))
+		var car := m.athletes[2]
+		car.spawn(-6.0, at.z - 18.0, Vector3(0, 0, 1))
+		give(m, car)
+		var cen := m.athletes[0]
+		cen.spawn(0.0, at.z - 20.0 + k, Vector3(0, 0, 1))
+		var bc := Bot.new(car, m, 1.0, 240 + k)
+		bc.playbook = false
+		bc.think_t = 0.2
+		var bots: Array[Bot] = [bc, Bot.new(cen, m, 1.0, 250 + k)]
+		var evs := play_with(m, bots, 3.5, func(i):
+			me.intent.call = "screen" if i == 1 else ""
+			aim_at(me, at))
+		var cs := find(evs, "call_start")
+		var good: bool = not cs.is_empty() and cs.partner == cen.id and cs.handler == car.id
+		var hits := count(evs, "hit", func(e): return e.by == cen.id and e.on == man.id) \
+				+ count(evs, "bump", func(e): return e.by == cen.id and e.on == man.id)
+		freed += 1 if good and hits > 0 else 0
+	ok(freed >= 3, "SCREEN off the ball: the bot screens the caller's man (%d of 4)" % freed)
+
+	# SPREAD with the ball: the bots off the ball go to open spots round the arc, apart; the person's pass (crosshair on
+	# the floor) finds one of them.
+	var spread_ok := 0
+	var found := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[2]
+		me.human = true
+		me.spawn(1.0 - k, at.z - 15.0, Vector3(0, 0, 1))
+		give(m, me)
+		var b0 := m.athletes[0]
+		var b1 := m.athletes[1]
+		b0.spawn(me.pos.x + 2.0, me.pos.z - 1.0, Vector3(0, 0, 1))
+		b1.spawn(me.pos.x - 2.0, me.pos.z + 1.0, Vector3(0, 0, 1))
+		m.athletes[3].spawn(0.0, at.z - 7.0, Vector3(0, 0, -1))   # teal's heavy in its paint
+		var bots: Array[Bot] = [Bot.new(b0, m, 1.0, 260 + k), Bot.new(b1, m, 1.0, 270 + k)]
+		var st := {"spots": {}, "near": 0}
+		var evs := play_with(m, bots, 4.0, func(i):
+			me.intent.call = "spread" if i == 1 else ""
+			var p: Dictionary = Bot.book(m).play[0]
+			if not p.is_empty() and p.has("spots"):
+				st.spots = p.spots
+			if i == 140 and (st.spots as Dictionary).size() == 2:
+				for b in [b0, b1]:
+					var d := Vector3(st.spots[b.id].x - b.pos.x, 0, st.spots[b.id].z - b.pos.z).length()
+					st.near += 1 if d < 3.0 else 0
+			aim_at(me, me.pos + Vector3(0.0, -1.5, 3.0))
+			me.intent.shoot = me.has_ball and i >= 150 and i < 160)
+		var sp: Dictionary = st.spots
+		if sp.size() == 2:
+			var s0: Vector3 = sp[b0.id]
+			var s1: Vector3 = sp[b1.id]
+			var apart := Vector3(s0.x - s1.x, 0, s0.z - s1.z).length()
+			spread_ok += 1 if apart > 6.0 and st.near == 2 else 0
+		found += count(evs, "catch", func(e): return e.who == b0.id or e.who == b1.id)
+	ok(spread_ok >= 3, "SPREAD: the two bots go to spots apart round the arc (%d of 4)" % spread_ok)
+	ok(found >= 3, "SPREAD: the person's pass finds an open bot (%d of 4)" % found)
+
+	# SPREAD with a bot on the ball: drive and kick (the bot's own play, run for the caller).
+	var mk := fresh()
+	var caller := mk.athletes[1]
+	caller.human = true
+	caller.spawn(8.0, at.z - 12.0, Vector3(0, 0, 1))
+	var drv := mk.athletes[2]
+	drv.spawn(0.0, at.z - 17.0, Vector3(0, 0, 1))
+	give(mk, drv)
+	mk.athletes[4].spawn(caller.pos.x, caller.pos.z + 0.9, Vector3(0, 0, -1))   # on the caller (standing)
+	mk.athletes[5].spawn(drv.pos.x, drv.pos.z + 4.0, Vector3(0, 0, -1))         # and one in front of the driver
+	var bd := Bot.new(drv, mk, 1.0, 280)
+	bd.playbook = false
+	bd.think_t = 0.2
+	var dbots: Array[Bot] = [bd, Bot.new(mk.athletes[0], mk, 1.0, 281)]
+	var doing := []
+	var ek := play_with(mk, dbots, 0.5, func(i):
+		caller.intent.call = "spread" if i == 1 else ""
+		aim_at(caller, at)
+		if i == 10:
+			doing.append(bd.doing))
+	var csk := find(ek, "call_start")
+	ok(not csk.is_empty() and csk.play == "kick" and csk.handler == drv.id and drv.id in csk.bots and doing == ["drive"],
+			"SPREAD with a bot on the ball: it drives to kick it out (%s, doing %s)" % [csk, doing])
+
+	# GO LONG with the ball: a bot (the Vector, not the Sentinel) runs a go route; the person's throw is the long lob
+	# leading it, caught.
+	var longs := 0
+	var caught_long := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[2]
+		me.human = true
+		me.spawn(-2.0 + k, at.z - 46.0, Vector3(0, 0, 1))
+		give(m, me)
+		var s := m.athletes[1]
+		s.spawn(6.0 - k, at.z - 42.0, Vector3(0, 0, 1))
+		var cen := m.athletes[0]
+		cen.spawn(-6.0, at.z - 42.0, Vector3(0, 0, 1))
+		var bots: Array[Bot] = [Bot.new(s, m, 1.0, 290 + k), Bot.new(cen, m, 1.0, 300 + k)]
+		var st := {"down": -1, "partner": -1}
+		var evs := play_with(m, bots, 4.0, func(i):
+			me.intent.call = "long" if i == 1 else ""
+			var p: Dictionary = Bot.book(m).play[0]
+			if not p.is_empty():
+				st.partner = int(p.partner)
+			aim_at(me, s.center())
+			if st.down < 0 and me.has_ball and Bot._hole_d(me.pos, 1) - Bot._hole_d(s.pos, 1) > 10.0:
+				st.down = i
+			me.intent.shoot = me.has_ball and st.down >= 0 and (i - int(st.down) < 15 or me.intent.pass_time <= 0.0) \
+					and i - int(st.down) < 40)
+		if k == 0:
+			ok(st.partner == s.id, "GO LONG: the Vector runs it, not the Sentinel (runner %d)" % st.partner)
+		longs += count(evs, "pass", func(e): return e.who == me.id and e.to == s.id and e.get("play", false))
+		caught_long += count(evs, "catch", func(e): return e.who == s.id)
+	ok(longs >= 3 and caught_long >= 3, "GO LONG: the person's throw leads the runner deep (%d passes, %d caught, of 4)" % [longs, caught_long])
+
+	# GO LONG off the ball: the person runs; the bot carrier throws it long to them.
+	var thrown_me := 0
+	var caught_me := 0
+	for k in 4:
+		var m := fresh()
+		var me := m.athletes[1]
+		me.human = true
+		me.spawn(5.0 - k, at.z - 42.0, Vector3(0, 0, 1))
+		var car := m.athletes[2]
+		car.spawn(-3.0 + k, at.z - 47.0, Vector3(0, 0, 1))
+		give(m, car)
+		var bc := Bot.new(car, m, 1.0, 310 + k)
+		bc.playbook = false
+		var bots: Array[Bot] = [bc]
+		var evs := play_with(m, bots, 4.0, func(i):
+			me.intent.call = "long" if i == 1 else ""
+			me.intent.move = Vector3(0, 0, 1) if not me.has_ball else Vector3.ZERO
+			me.intent.sprint = true
+			aim_at(me, at))
+		thrown_me += count(evs, "pass", func(e): return e.who == car.id and e.to == me.id)
+		caught_me += count(evs, "catch", func(e): return e.who == me.id)
+	ok(thrown_me >= 3 and caught_me >= 3, "GO LONG off the ball: the bot carrier throws it long to the running person (%d thrown, %d caught, of 4)" % [thrown_me, caught_me])
+
+	# Calls expire: a SCREEN the person never passes out of is over after a few seconds; one when the other team gets
+	# the ball at once. Only the caller's teammates take part.
+	var mx := fresh()
+	var px := mx.athletes[2]
+	px.human = true
+	px.spawn(0.0, at.z - 16.0, Vector3(0, 0, 1))
+	give(mx, px)
+	mx.athletes[4].spawn(0.5, at.z - 13.5, Vector3(0, 0, -1))   # their man, standing
+	var cx := mx.athletes[0]
+	cx.spawn(6.0, at.z - 19.0, Vector3(0, 0, 1))
+	var xbots: Array[Bot] = [Bot.new(cx, mx, 1.0, 320)]
+	var ex := play_with(mx, xbots, Bot.CALL_LIVE + 1.0, func(i):
+		px.intent.call = "screen" if i == 1 else ""
+		aim_at(px, at + Vector3(0, -4, -8)))
+	var endx := find(ex, "call_end")
+	var startx := find(ex, "call_start")
+	ok(not endx.is_empty() and endx.why == "time" and absf(float(endx.secs) - Bot.CALL_LIVE) < 0.1
+			and Bot.book(mx).play[0].is_empty(), "a call the person never passes out of ends after %.0f s (%s)" % [Bot.CALL_LIVE, endx])
+	ok(not startx.is_empty() and startx.bots == [cx.id], "the call's bots: the screener (%s)" % [startx.get("bots", [])])
+	var my := fresh()
+	var py := my.athletes[2]
+	py.human = true
+	py.spawn(0.0, at.z - 14.0, Vector3(0, 0, 1))
+	give(my, py)
+	var wy := my.athletes[1]
+	var ybots: Array[Bot] = [Bot.new(wy, my, 1.0, 330), Bot.new(my.athletes[0], my, 1.0, 331),
+			Bot.new(my.athletes[3], my, 1.0, 332), Bot.new(my.athletes[4], my, 1.0, 333)]
+	var ey := play_with(my, ybots, 0.6, func(i):
+		py.intent.call = "spread" if i == 1 else ""
+		if i == 10:
+			py.has_ball = false
+			give(my, my.athletes[5]))
+	var endy := find(ey, "call_end")
+	var starty := find(ey, "call_start")
+	var mates_only := not starty.is_empty() and (starty.bots as Array).size() == 2
+	for id in starty.get("bots", []):
+		mates_only = mates_only and my.athletes[id].team == py.team
+	ok(mates_only, "only the caller's teammates take part, not the other team's bots (%s)" % [starty.get("bots", [])])
+	ok(not endy.is_empty() and endy.why in ["lost", "moved_on"] and not endy.done and Bot.book(my).play[0].is_empty(),
+			"a call ends when the other team gets the ball (%s)" % endy)
+	ok(count(ey, "call_end") == 1 and Bot.book(my).calls[0].spread.called == 1, "and is counted once")
