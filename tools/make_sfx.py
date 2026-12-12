@@ -27,6 +27,10 @@ take, and whether the peak limit kept it from reaching its loudness. Each sound'
 "atk" / "ring" / "hits" / "br" / "low". --auto picks the best new take; for a sound with "vars" > 1 it adds the next
 best whose score is close and whose brightness and low end match the main one, so the rotation sounds like one sound.
 
+The audition page (docs/sound_board.html, rewritten by every run): the newest sounds (NEW) first, every take side by
+side in take order with the --pick command that chooses it under it (a take from an earlier prompt in a row below),
+then every other sound.
+
 Reads the key from ELEVENLABS_API_KEY (environment, or the Windows user environment) and never prints it. Prints
 the account's credits before and after a paid run, and stops if a call is refused.
 """
@@ -48,6 +52,8 @@ FX = " Close-miked, crisp sharp transient, completely dry: no reverb, no echo, n
 AIR = " Close-miked, tight and quick, completely dry: no reverb, no echo. Arcade sports video game sound effect, no music, no voices."
 UI = " Clean arcade video game menu sound, crisp, completely dry, no reverb, no music, no voices."
 BIG = " Punchy arcade sports video game sound effect, no music, no speech."
+STING = " Arcade sports video game highlight sound effect, punchy and short, completely dry, no voices, no speech."
+CALL = " A robot's short coded signal in an arcade sports video game: synthesized electronic tones only, crisp, completely dry, no reverb, no music, no voices, no words."
 
 # kind: the default targets for scoring. atk: attack in ms at most; hits: separate onsets at most; ring: seconds from
 # the loudest moment until it stays 30 dB down, at most.
@@ -82,7 +88,7 @@ SOUNDS = {
     "swish": {"when": "a score: the ball going in", "s": 1.0, "max": 0.9, "lk": -14, "inf": 0.6, "takes": 3, "vars": 1,
               "kind": "long", "br": (400, 5000),
               "text": "A ball dropping through a glowing energy hoop: a fast clean net swish into a deep punchy electric whoomp." + AIR},
-    "catch": {"when": "a catch, interception or steal", "s": 0.5, "max": 0.28, "lk": -14, "inf": 0.7, "takes": 4, "vars": 3,
+    "catch": {"when": "a catch, and a block (with stuff)", "s": 0.5, "max": 0.28, "lk": -14, "inf": 0.7, "takes": 4, "vars": 3,
               "kind": "hit", "ring": 0.15, "br": (500, 5000),
               "text": "A robot catching a basketball in metal hands: one tight leather slap with a crisp mechanical clamp click." + FX},
     "pickup": {"when": "picking the ball up, or it being handed back", "s": 0.5, "max": 0.28, "lk": -17, "inf": 0.7, "takes": 3, "vars": 2,
@@ -92,19 +98,19 @@ SOUNDS = {
     "skrrt": {"when": "a really sharp cut or stop at speed", "s": 0.6, "max": 0.45, "lk": -15, "inf": 0.65, "takes": 4, "vars": 3,
               "kind": "hit", "atk": 25, "hits": 2, "ring": 0.4, "br": (1800, 9000), "low": (0.0, 0.1),
               "text": "A sneaker squeak skid on a basketball court, but a robot foot on polished steel: one sharp high squealing skrrt with a gritty metal scrape, short." + FX},
-    "dash": {"when": "the medium's DASH", "s": 0.5, "max": 0.42, "lk": -15, "inf": 0.65, "takes": 3, "vars": 1,
+    "dash": {"when": "the Vector's DASH (and a replay ending)", "s": 0.5, "max": 0.42, "lk": -15, "inf": 0.65, "takes": 3, "vars": 1,
              "kind": "whoosh", "atk": 80, "br": (1200, 8000), "low": (0.0, 0.15),
              "text": "A sharp fast airy whoosh of something blurring right past the microphone: a quick bright swell and a clean cut, no thump, no impact." + AIR},
-    "boost": {"when": "the medium's BOOST", "s": 1.2, "max": 1.0, "lk": -14, "inf": 0.6, "takes": 3, "vars": 1,
+    "boost": {"when": "the Relay's BOOST", "s": 1.2, "max": 1.0, "lk": -14, "inf": 0.6, "takes": 3, "vars": 1,
               "kind": "long", "atk": 25, "br": (500, 6000),
               "text": "A rocket booster kicking in: an explosive ignition pop then a short roaring jet blast that quickly fades." + AIR},
-    "jet": {"when": "the light's JET", "s": 0.7, "max": 0.6, "lk": -15, "inf": 0.6, "takes": 3, "vars": 1,
+    "jet": {"when": "the Vector's JET", "s": 0.7, "max": 0.6, "lk": -15, "inf": 0.6, "takes": 3, "vars": 1,
             "kind": "long", "atk": 30, "br": (800, 7000),
             "text": "A short powerful burst of a jetpack thruster: a punchy pressurized whoosh-roar." + AIR},
-    "truck": {"when": "the heavy's TRUCK", "s": 1.0, "max": 0.85, "lk": -13, "inf": 0.6, "takes": 3, "vars": 1,
+    "truck": {"when": "the Sentinel's TRUCK", "s": 1.0, "max": 0.85, "lk": -13, "inf": 0.6, "takes": 3, "vars": 1,
               "kind": "boom", "hits": 5, "br": (150, 2500), "low": (0.1, 1.0),
               "text": "A heavy robot charging like a bull: fast pounding heavy metal stomps over a growling engine rev." + FX},
-    "spin": {"when": "the light's SPIN", "s": 0.5, "max": 0.45, "lk": -16, "inf": 0.65, "takes": 3, "vars": 1,
+    "spin": {"when": "the Relay's SPIN", "s": 0.5, "max": 0.45, "lk": -16, "inf": 0.65, "takes": 3, "vars": 1,
              "kind": "whoosh", "atk": 60, "br": (900, 8000), "low": (0.0, 0.15),
              "text": "A fast spin move: a quick whirling double whoosh with a mechanical servo whirr." + AIR},
     "launch": {"when": "flying off the top of a ramp", "s": 0.6, "max": 0.5, "lk": -16, "inf": 0.65, "takes": 3, "vars": 1,
@@ -126,7 +132,7 @@ SOUNDS = {
     "bump": {"when": "a bump, a strip, a soft hit", "s": 0.5, "max": 0.32, "lk": -14, "inf": 0.7, "takes": 4, "vars": 3,
              "kind": "boom", "hits": 1, "ring": 0.25, "br": (150, 2500), "low": (0.08, 1.0),
              "text": "Two metal robots colliding shoulder to shoulder: one short punchy clank-thud, a solid metal body hit with a little crunch." + FX},
-    "swipe": {"when": "the light's STEAL swipe", "s": 0.5, "max": 0.3, "lk": -17, "inf": 0.65, "takes": 3, "vars": 2,
+    "swipe": {"when": "the Relay's STEAL swipe", "s": 0.5, "max": 0.3, "lk": -17, "inf": 0.65, "takes": 3, "vars": 2,
               "kind": "whoosh", "atk": 50, "ring": 0.2, "br": (1500, 9000), "low": (0.0, 0.1),
               "text": "A fast arm swiping through the air like a sword: one short thin bright airy swish, no impact, no thump." + AIR},
     "tackle": {"when": "a hard hit landing", "s": 0.7, "max": 0.6, "lk": -11, "inf": 0.65, "takes": 3, "vars": 2,
@@ -135,12 +141,30 @@ SOUNDS = {
     "blowup": {"when": "a robot blown apart", "s": 1.4, "max": 1.3, "lk": -12, "inf": 0.6, "takes": 3, "vars": 2,
                "kind": "boom", "hits": 8, "br": (400, 5000),
                "text": "A robot smashed to pieces: a big crunchy metal burst, then bolts and steel plates clattering across a metal floor." + FX},
-    "slam": {"when": "the heavy's SLAM", "s": 1.2, "max": 1.1, "lk": -10, "inf": 0.65, "takes": 3, "vars": 1,
+    "slam": {"when": "the Sentinel's SLAM", "s": 1.2, "max": 1.1, "lk": -10, "inf": 0.65, "takes": 3, "vars": 1,
              "kind": "boom", "br": (60, 1500), "low": (0.25, 1.0),
              "text": "A giant robot ground pound: a massive deep punchy boom on a steel floor with a short shuddering rumble." + FX},
-    "shockwave": {"when": "the heavy's TACKLE going off", "s": 0.9, "max": 0.8, "lk": -14, "inf": 0.65, "takes": 3, "vars": 1,
+    "shockwave": {"when": "the Sentinel's TACKLE going off", "s": 0.9, "max": 0.8, "lk": -14, "inf": 0.65, "takes": 3, "vars": 1,
                   "kind": "boom", "br": (150, 3500), "low": (0.08, 1.0),
                   "text": "An energy shockwave blasting outward: a deep punchy whoomp with a bright crackling electric sweep." + FX},
+    "lunge": {"when": "a lunge: the Vector's SHOULDER or the Sentinel's TACKLE", "s": 0.5, "max": 0.4, "lk": -15, "inf": 0.65, "takes": 5,
+              "vars": 3, "kind": "whoosh", "atk": 40, "ring": 0.25, "br": (600, 6000), "low": (0.0, 0.35),
+              "text": "A robot lunging forward fast: a sharp hiss of pneumatic air pistons firing and a quick bright airy whoosh, mid and high frequencies, no rumble, no bass, no impact." + AIR},
+    "stuff": {"when": "STUFFED! (a dunk swatted or knocked away) and BLOCKED! (a shot caught at the hole)", "s": 0.7, "max": 0.6, "lk": -12,
+              "inf": 0.65, "takes": 5, "vars": 1, "kind": "boom", "ring": 0.4, "br": (250, 3500), "low": (0.15, 0.9),
+              "text": "A huge robot hand swatting a basketball away at the rim: one loud sharp metal-and-rubber palm smack, crisp and cracking like a whip, with a short punchy low thump under it." + FX},
+    "strip": {"when": "STRIPPED!: a shoulder knocking the ball loose", "s": 0.5, "max": 0.4, "lk": -14, "inf": 0.7, "takes": 5, "vars": 1,
+              "kind": "hit", "atk": 8, "hits": 2, "ring": 0.3, "br": (500, 5000), "low": (0.03, 0.6),
+              "text": "A metal robot shoulder slamming into a basketball and knocking it loose: one loud sharp clank on the ball and a bright springy rubber boing as the ball pops free, short and punchy." + FX},
+    "steal": {"when": "STOLEN! and PICKED OFF!: a steal or an interception", "s": 0.5, "max": 0.35, "lk": -15, "inf": 0.7, "takes": 5, "vars": 2,
+              "kind": "hit", "atk": 40, "hits": 2, "ring": 0.2, "br": (1000, 8000), "low": (0.0, 0.3),
+              "text": "A fast robot hand snatching a basketball away: a quick tight zip whoosh that ends in a crisp magnetic clamp snap, short." + FX},
+    "hold": {"when": "a carrier holding on to the ball through a hit, a shoulder or a steal try (a Sentinel in his paint, a bigger robot)", "s": 0.5, "max": 0.4, "lk": -15, "inf": 0.7,
+             "takes": 5, "vars": 2, "kind": "hit", "atk": 10, "hits": 2, "ring": 0.3, "br": (250, 3500), "low": (0.05, 0.7),
+             "text": "A heavy robot gripping a ball tight through a hit: one solid hydraulic clamp locking shut with a short strained low servo groan, stubborn and heavy, short." + FX},
+    "whiff": {"when": "the Relay's STEAL swipe missing", "s": 0.5, "max": 0.4, "lk": -18, "inf": 0.65, "takes": 5, "vars": 1,
+              "kind": "whoosh", "atk": 60, "ring": 0.25, "br": (700, 7000), "low": (0.0, 0.25),
+              "text": "A robot grabbing at a ball and missing: a thin empty airy swish then a small loose metal rattle as it stumbles off balance, short." + AIR},
     # ------------------------------------------------------------ throws
     "throw": {"when": "a pass (and a dunk's swing)", "s": 0.5, "max": 0.34, "lk": -16, "inf": 0.65, "takes": 4, "vars": 3,
               "kind": "whoosh", "atk": 40, "ring": 0.25, "br": (800, 8000), "low": (0.0, 0.15),
@@ -148,6 +172,9 @@ SOUNDS = {
     "shot": {"when": "a shot", "s": 0.6, "max": 0.5, "lk": -14, "inf": 0.65, "takes": 3, "vars": 2,
              "kind": "whoosh", "atk": 15, "br": (600, 7000),
              "text": "A basketball launched hard from a robot arm: a crisp pneumatic launch thump into a fast rising whoosh." + AIR},
+    "contest": {"when": "a contested shot: a defender close enough to widen it (with the shot)", "s": 0.5, "max": 0.35, "lk": -18, "inf": 0.65,
+                "takes": 5, "vars": 1, "kind": "whoosh", "atk": 30, "ring": 0.2, "br": (900, 8000), "low": (0.0, 0.2),
+                "text": "A defender's metal hand flashing up right in a shooter's face: a quick tight close-up fwip with a short crackling electric zap." + AIR},
     "charge": {"when": "a person holding a throw (loops; pitch follows the power)", "s": 2.0, "max": 2.0, "lk": -20, "inf": 0.6, "takes": 3,
                "vars": 1, "kind": "loop", "loop": True, "br": (150, 3000),
                "text": "A steady charging energy hum: one smooth sustained synth drone with a gentle electric shimmer, constant pitch and constant volume." + UI},
@@ -167,6 +194,9 @@ SOUNDS = {
     "dunk": {"when": "a dunk", "s": 3.0, "max": 2.9, "lk": -11, "inf": 0.5, "takes": 3, "vars": 1,
              "kind": "long", "atk": 15, "br": (200, 5000),
              "text": "A monster slam dunk in an arena: a huge booming metal rim slam impact, then a stadium horn and a roaring crowd." + BIG},
+    "oop": {"when": "an alley-oop: a pass caught in the air and dunked (on top of the dunk)", "s": 1.0, "max": 0.9, "lk": -16, "inf": 0.6,
+            "takes": 5, "vars": 1, "kind": "long", "atk": 200, "br": (500, 6000),
+            "text": "An alley-oop highlight sting: a fast rising synth whoosh swooping up into one punchy bright synth stab hit with a quick DJ record scratch." + STING},
     "buzzer": {"when": "the clock running out", "s": 1.6, "max": 1.5, "lk": -13, "inf": 0.7, "takes": 3, "vars": 1,
                "kind": "long", "atk": 20, "br": (300, 4000),
                "text": "The final buzzer of a basketball game: one long loud harsh arena buzzer horn." + BIG},
@@ -182,7 +212,22 @@ SOUNDS = {
     "ui_back": {"when": "Back in the menus", "s": 0.5, "max": 0.3, "lk": -19, "inf": 0.7, "takes": 3, "vars": 1,
                 "kind": "ui", "ring": 0.25, "br": (300, 5000),
                 "text": "A soft short digital back blip: one falling tone." + UI},
+    # ------------------------------------------------------------ play calls (the d-pad): one chirp each, told apart by shape
+    "call_lob": {"when": "play call: LOB (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+                 "kind": "ui", "atk": 10, "ring": 0.3, "br": (900, 9000),
+                 "text": "One bright electronic blip that slides smoothly up and back down in pitch like a ball's high arc: a quick boo-weeoo." + CALL},
+    "call_screen": {"when": "play call: SCREEN (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+                    "kind": "ui", "ring": 0.25, "br": (300, 4500),
+                    "text": "Two very short low square-wave computer beeps with a clear silent gap between them, both on the same pitch, then silence: bup ... bup." + CALL},
+    "call_spread": {"when": "play call: SPREAD (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+                    "kind": "ui", "hits": 3, "ring": 0.25, "br": (900, 9000),
+                    "text": "Three very quick bright electronic beeps stepping upward in pitch, fanning out: bip-bip-bip." + CALL},
+    "call_long": {"when": "play call: GO LONG (for the d-pad calls, not in the game yet)", "s": 0.6, "max": 0.55, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+                  "kind": "ui", "atk": 10, "hits": 1, "ring": 0.45, "br": (900, 9000),
+                  "text": "One long electronic beep that zips quickly upward then holds a high steady tone, like a signal sent far away: zzweeeee." + CALL},
 }
+## This pass's sounds: the sound board shows them first, every take side by side with its own --pick command.
+NEW = ("lunge", "stuff", "strip", "steal", "hold", "whiff", "contest", "oop", "call_lob", "call_screen", "call_spread", "call_long")
 
 
 def api_key() -> str:
@@ -549,34 +594,56 @@ def parse_picks(arg: str) -> dict:
 
 # ---------------------------------------------------------------- the audition page
 
+def _take(name: str, k: int, meta: dict, scores: dict, pk: list, cmd: bool) -> str:
+    """One take's play button (and with cmd, under it the command that picks it)."""
+    m = scores.get(name, {}).get(str(k), {})
+    if "error" in m:
+        return ""
+    cls = "main" if pk[:1] == [k] else ("var" if k in pk else "")
+    tag = "PLAYING" if cls == "main" else ("IN ROTATION" if cls == "var" else ("first pass" if k == 0 else ""))
+    tip = "%s&#10;score %s (lower is better)%s&#10;%.2f s, attack %s ms, ring %s s, %s hit(s), brightness %s Hz, low end %d%%" % (
+        html.escape(meta.get(name, {}).get(str(k), {}).get("text", "")), m.get("score"),
+        ("&#10;" + html.escape(", ".join(m.get("why", [])))) if m.get("why") else "", m.get("len", 0),
+        m.get("atk_ms"), m.get("ring_s"), m.get("hits"), m.get("bright"), round(100 * m.get("low", 0)))
+    b = ('<button class="take %s" data-src="../assets/audio/sfx/takes/%s.%d.wav" title="%s"><b>take %d</b>'
+         '<small>%s</small><i>%s</i></button>' % (cls, name, k, tip, k, tag or "&nbsp;", "score %s" % m.get("score")))
+    if not cmd:
+        return b
+    return '<div class="card">%s<code class="cmd" title="click to copy">python tools/make_sfx.py --pick=%s:%d</code></div>' % (b, name, k)
+
+
 def board() -> None:
+    """docs/sound_board.html: this pass's sounds (NEW) first, every take side by side in take order with the command
+    that picks it (the current prompt's takes, then any from an earlier prompt), then every other sound."""
     meta = load_json(META, {})
     scores = load_json(SCORES, {})
     picks = load_json(PICKS, {})
-    rows = []
+    fresh, rows = [], []
     for name, s in SOUNDS.items():
         ks = take_numbers(name)
         pk = picks.get(name, [])
-        cells = []
-        for k in sorted(ks, key=lambda k: (k not in pk, pk.index(k) if k in pk else 0, k)):
-            m = scores.get(name, {}).get(str(k), {})
-            if "error" in m:
-                continue
-            cls = "main" if pk[:1] == [k] else ("var" if k in pk else "")
-            tag = "PLAYING" if cls == "main" else ("IN ROTATION" if cls == "var" else ("first pass" if k == 0 else ""))
-            tip = "%s&#10;score %s (lower is better)%s&#10;%.2f s, attack %s ms, ring %s s, %s hit(s), brightness %s Hz, low end %d%%" % (
-                html.escape(meta.get(name, {}).get(str(k), {}).get("text", "")), m.get("score"),
-                ("&#10;" + html.escape(", ".join(m.get("why", [])))) if m.get("why") else "", m.get("len", 0),
-                m.get("atk_ms"), m.get("ring_s"), m.get("hits"), m.get("bright"), round(100 * m.get("low", 0)))
-            cells.append('<button class="take %s" data-src="../assets/audio/sfx/takes/%s.%d.wav" title="%s"><b>take %d</b>'
-                         '<small>%s</small><i>%s</i></button>' % (cls, name, k, tip, k, tag or "&nbsp;", "score %s" % m.get("score")))
+        now = ",".join(str(k) for k in pk) or "?"
+        if name in NEW:
+            cur = [k for k in ks if meta.get(name, {}).get(str(k), {}).get("text") == s["text"]]
+            old = [k for k in ks if k not in cur]
+            cells = "".join(_take(name, k, meta, scores, pk, True) for k in cur)
+            if old:
+                cells += ('<div class="older"><span>earlier prompt</span>%s</div>'
+                          % "".join(_take(name, k, meta, scores, pk, True) for k in old))
+            rot = (" (plays in turn with %d more)" % (len(pk) - 1)) if len(pk) > 1 else ""
+            fresh.append('<tr id="%s"><td class="name"><b>%s</b><small>%s</small><code>now: --pick=%s:%s%s</code></td>'
+                         '<td><div class="cards">%s</div></td></tr>' % (name, name, html.escape(s["when"]), name, now, rot, cells))
+            continue
+        cells = [_take(name, k, meta, scores, pk, False)
+                 for k in sorted(ks, key=lambda k: (k not in pk, pk.index(k) if k in pk else 0, k))]
         rows.append('<tr id="%s"><td class="name"><b>%s</b><small>%s</small><code>--pick=%s:%s</code></td><td>%s</td></tr>' % (
-            name, name, html.escape(s["when"]), name, ",".join(str(k) for k in pk) or "?", "".join(cells)))
+            name, name, html.escape(s["when"]), name, now, "".join(cells)))
     page = """<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Slampipe sound board</title>
 <style>
 body { font: 14px/1.4 system-ui, sans-serif; margin: 24px; color: #1d2330; background: #f4f5f8; }
 h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 17px; margin: 26px 0 4px; }
 p { margin: 4px 0 14px; color: #4a5263; max-width: 980px; }
 table { border-collapse: collapse; width: 100%%; }
 td { padding: 8px 10px; border-top: 1px solid #dde1ea; vertical-align: top; }
@@ -596,6 +663,15 @@ button.main small { color: #2c7a40; font-weight: 600; }
 button.var { background: #eef6ef; border-color: #8cc79a; }
 button.var small { color: #3c8a50; }
 button.playing { outline: 2px solid #5878c8; }
+.cards { display: flex; flex-wrap: wrap; align-items: flex-start; }
+.card { display: inline-flex; flex-direction: column; margin: 0 8px 8px 0; }
+.card button.take { width: 100%%; margin: 0 0 3px; box-sizing: border-box; }
+code.cmd { font-size: 10.5px; color: #4a5263; background: #fff; border: 1px dashed #c8cedb; border-radius: 4px; padding: 2px 5px;
+  cursor: copy; user-select: all; white-space: nowrap; }
+code.cmd.copied { border-color: #3c9a52; color: #2c7a40; }
+.older { display: flex; flex-wrap: wrap; align-items: flex-start; width: 100%%; margin-top: 4px; padding-top: 6px;
+  border-top: 1px dotted #dde1ea; opacity: .75; }
+.older > span { width: 100%%; font-size: 11px; color: #8a90a0; margin-bottom: 4px; }
 .key { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 12px; }
 </style></head><body>
 <h1>Slampipe sound board</h1>
@@ -603,8 +679,18 @@ button.playing { outline: 2px solid #5878c8; }
 <span class="key" style="background:#e3f4e6">PLAYING</span> is the main take, <span class="key" style="background:#eef6ef">IN
 ROTATION</span> takes are swapped in turn with it (with a small pitch and volume change) for the sounds that repeat a
 lot. Take 0 is the old first-pass sound. Hover a take for its prompt and numbers.</p>
-<p>To swap one in, say for example "skrrt: take 3" (or run <code>python tools/make_sfx.py --pick=skrrt:3</code>;
-<code>--pick=skrrt:3,1</code> sets the rotation too). Nothing new is generated for a swap.</p>
+<p>To swap one in, say for example "steal: take 3" (or run <code>python tools/make_sfx.py --pick=steal:3</code>;
+<code>--pick=steal:3,1</code> sets the rotation too). Nothing new is generated for a swap.</p>
+<h2>New sounds: five takes each, pick the one you like</h2>
+<p>Each take is in order, with the command that makes it the one the game plays under it (click the command to copy
+it). The green one is the pick by the numbers, so the game has one now. For a sound that plays in turn (lunge, steal,
+hold) the take you pick leads and the rest of its rotation stays. Where the first prompt came out poorly there is a
+second set of five from a better prompt, with the first set under it. The four play calls are for the d-pad calls
+and aren't in the game yet.</p>
+<table>
+%s
+</table>
+<h2>Every other sound</h2>
 <table>
 %s
 </table>
@@ -617,9 +703,13 @@ document.querySelectorAll("button.take").forEach(b => b.addEventListener("click"
   cur.addEventListener("ended", () => b.classList.remove("playing"));
   cur.play();
 }));
+document.querySelectorAll("code.cmd").forEach(c => c.addEventListener("click", () => {
+  const done = () => { c.classList.add("copied"); setTimeout(() => c.classList.remove("copied"), 900); };
+  if (navigator.clipboard) { navigator.clipboard.writeText(c.textContent).then(done, () => {}); }
+}));
 </script>
 </body></html>
-""" % "\n".join(rows)
+""" % ("\n".join(fresh), "\n".join(rows))
     os.makedirs(os.path.dirname(BOARD), exist_ok=True)
     with open(BOARD, "w", encoding="utf-8") as fh:
         fh.write(page)
