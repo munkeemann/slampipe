@@ -552,7 +552,9 @@ func _build_model() -> bool:
 	var glow_path := MODEL_DIR + "%s_glow_%d.png" % [role, team]
 	if ResourceLoader.exists(glow_path):
 		mat.emission_enabled = true
-		mat.emission = Color.WHITE
+		# Godot ADDS the emission colour to the texture (glTF and Blender multiply): black, so only the mask glows.
+		mat.emission = Color.BLACK
+		mat.emission_operator = BaseMaterial3D.EMISSION_OP_ADD
 		mat.emission_texture = load(glow_path)
 		mat.emission_energy_multiplier = GLOW_ENERGY
 	_m_glow = mat   # the visor dims and flickers with the robot (_update_fx)
