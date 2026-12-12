@@ -91,10 +91,16 @@ func _run(a: Athlete, v: RobotView, n: int, move: bool, lock: bool = false) -> v
 func _pose(a: Athlete, v: RobotView, what: String) -> void:
 	var c := a.carry_point()
 	var hits: Array[String] = []
-	for mi: MeshInstance3D in _parts(v):
-		var d := _depth(mi, c)
-		if d > 0.02:
-			hits.append("%s %.2f" % [_label(v, mi), d])
+	if v._skin != null and v._skin.visible:
+		var deep := _skin_depths(v, c)
+		for k in deep:
+			if deep[k] > 0.02:
+				hits.append("%s %.2f" % [k, deep[k]])
+	else:
+		for mi: MeshInstance3D in _parts(v):
+			var d := _depth(mi, c)
+			if d > 0.02:
+				hits.append("%s %.2f" % [_label(v, mi), d])
 	var gaps: Array[String] = []
 	for side: float in [1.0, -1.0]:
 		var g := v.hand_tip(side).distance_to(c) - Ball.RADIUS
@@ -104,12 +110,19 @@ func _pose(a: Athlete, v: RobotView, what: String) -> void:
 			"nothing" if hits.is_empty() else ", ".join(hits)])
 
 
+## The robot's parts. With a skin up the cut parts are hidden, but they follow the same pivots as the skin's joints, so
+## they stand in for it (the skin itself, a mesh bent by its skeleton, is left out).
 func _parts(v: RobotView) -> Array[MeshInstance3D]:
 	var out: Array[MeshInstance3D] = []
+	var pieces := {}
+	for i in v.piece_count():
+		pieces[v.piece_node(i)] = true
 	var stack: Array[Node] = [v._body]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n is MeshInstance3D and (n as MeshInstance3D).visible and (n as MeshInstance3D).mesh != null:
+		if n == v._skin:
+			continue
+		if n is MeshInstance3D and ((n as MeshInstance3D).visible or pieces.has(n)) and (n as MeshInstance3D).mesh != null:
 			var mesh := (n as MeshInstance3D).mesh
 			if mesh is BoxMesh or mesh is SphereMesh or mesh is CapsuleMesh or mesh is CylinderMesh or mesh is ArrayMesh:
 				out.append(n)
@@ -228,3 +241,48 @@ func _dims(v: RobotView) -> Dictionary:
 		hand = 0.0
 	return {"tall": hi - lo, "torso_w": ts.x, "torso_d": ts.z, "arm": v._arm_r.global_position.distance_to(v._tip_r.global_position),
 			"hand": hand}
+
+
+## With a skin: how far the ball (centre c) reaches into the skin as it's bent now, by the bone that moves each bit
+## most (Left/Right as "left " / "right "), from its vertices skinned here (bone pose x bind pose, weighted: the headless
+## renderer has no skinning of its own to bake).
+func _skin_depths(v: RobotView, c: Vector3) -> Dictionary:
+	v._skel.force_update_all_bone_transforms()
+	var to_world := v._skel.global_transform
+	var out := {}
+	var stack: Array[Node] = [v._skin]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if not n is MeshInstance3D or (n as MeshInstance3D).skin == null:
+			continue
+		var mi := n as MeshInstance3D
+		var sk := mi.skin
+		var mats: Array[Transform3D] = []
+		var names: Array[String] = []
+		for b in sk.get_bind_count():
+			var bone := sk.get_bind_bone(b)
+			if bone < 0:
+				bone = v._skel.find_bone(sk.get_bind_name(b))
+			mats.append(to_world * v._skel.get_bone_global_pose(bone) * sk.get_bind_pose(b))
+			names.append(v._skel.get_bone_name(bone).replace("Left", "left ").replace("Right", "right ").to_lower())
+		for si in mi.mesh.get_surface_count():
+			var arrs := mi.mesh.surface_get_arrays(si)
+			var verts: PackedVector3Array = arrs[Mesh.ARRAY_VERTEX]
+			var bones: PackedInt32Array = arrs[Mesh.ARRAY_BONES]
+			var weights: PackedFloat32Array = arrs[Mesh.ARRAY_WEIGHTS]
+			var per := bones.size() / maxi(1, verts.size())
+			for i in verts.size():
+				var at := Vector3.ZERO
+				var best := 0
+				for w in per:
+					var k := i * per + w
+					at += (mats[bones[k]] * verts[i]) * weights[k]
+					if weights[k] > weights[i * per + best]:
+						best = w
+				var d := Ball.RADIUS - c.distance_to(at)
+				if d > 0.0:
+					var name := names[bones[i * per + best]]
+					out[name] = maxf(float(out.get(name, 0.0)), d)
+	return out

@@ -590,6 +590,24 @@ width off the ball, and where the arm can't reach round it the hand palms the to
 far the ball sinks into each part in each carry, and `scene_shot.gd --shot=lineup --who=N` renders a team side by
 side with N holding the ball.
 
+What you see while they play is the skin: Meshy also rigged each model (a 24-bone humanoid skeleton, the same mesh and
+UVs) and animated it walking and running. Put each robot's `<name>_run.glb` and `<name>_walk.glb` from Meshy in one
+folder and run
+
+```
+blender -b --factory-startup --python tools/build_rigs.py -- <that folder> [--only=relay]
+```
+
+It writes `assets/robots/<role>_skin.glb` (the skinned mesh and skeleton, scaled and placed like the cut model, no
+animation, no images: the game puts the team's texture on it) and `assets/robots/gait.json` (the skeleton's joints at
+rest and at 32 steps round each clip). `scripts/view/robot_gait.gd` turns those steps into the robot's pose channels
+(chest turn, arm pitch, yaw and roll, elbow, hip, knee, ankle, how high the hips ride), so Meshy's walk and run go
+through the same pose code as the tackles, throws and dunks, and the hand still goes onto the ball. The robot's pivots
+sit on the skeleton's joints and its bones follow them each frame. The Relay doesn't use the run: it bounds on both
+feet like a kangaroo, longer bounds the faster it goes. When a robot blows apart the skin hides and the cut parts fly
+off; they come back together and the skin takes over again. With a thick forearm (the Sentinel's) the carrying hand
+moves round the ball toward the shoulder until the forearm clears it, and `fit_check.gd` measures the bent skin itself.
+
 ## Logo
 
 `docs/logo/options.png` shows the five logo options side by side, numbered, each with its icon at 64 and 32 px on a
@@ -660,7 +678,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
-- `assets/robots/`: the robot models (see Robot models), made by `tools/build_robots.py`.
+- `assets/robots/`: the robot models (see Robot models): the cut parts from `tools/build_robots.py`, the skins and
+  `gait.json` from `tools/build_rigs.py`.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
   abilities. 09-19 show the game as it is now: the round mounds with their light columns, the launch, the tip-off,
   each robot's melee, shielding the ball, the long shot and a title splash. The art often draws the mounds smaller
