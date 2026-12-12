@@ -30,12 +30,27 @@
  "call": [
   2
  ],
+ "call_lob": [
+  5
+ ],
+ "call_long": [
+  3
+ ],
+ "call_screen": [
+  7
+ ],
+ "call_spread": [
+  1
+ ],
  "catch": [
   4,
   3
  ],
  "charge": [
   1
+ ],
+ "contest": [
+  3
  ],
  "dash": [
   6
@@ -48,6 +63,10 @@
  ],
  "goal": [
   2
+ ],
+ "hold": [
+  2,
+  5
  ],
  "jet": [
   3
@@ -63,6 +82,14 @@
  ],
  "launch": [
   3
+ ],
+ "lunge": [
+  9,
+  8,
+  6
+ ],
+ "oop": [
+  2
  ],
  "pickup": [
   2,
@@ -92,8 +119,18 @@
  "spin": [
   1
  ],
+ "steal": [
+  2,
+  1
+ ],
  "step": [
   8
+ ],
+ "strip": [
+  9
+ ],
+ "stuff": [
+  10
  ],
  "swipe": [
   8,
@@ -121,6 +158,9 @@
  ],
  "ui_move": [
   0
+ ],
+ "whiff": [
+  3
  ],
  "whistle": [
   1

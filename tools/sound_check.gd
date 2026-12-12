@@ -14,6 +14,12 @@ extends SceneTree
 ##   - the distance rule: full volume near the listener, FAR_DB down far away;
 ##   - a whole bot match: how often each sound started, that the ones a bot match must make all did, and that the
 ##     repeaters are thinned (no footsteps without a person, skids and landings rare);
+##   - the moments with sounds of their own, each event fed in by hand: a lunge (not the dash), a whiff (and the
+##     carrier it reached holding on), a steal and an interception, a strip, STUFFED (a swat, a stuffed steal or
+##     strip) and BLOCKED, a carrier holding on through a soft hit or a shoulder (not one without the ball), a
+##     contested shot (louder the bigger the defender; none when open), an alley-oop (a catch in the air, then the
+##     dunk; none from a catch on the ground); replays play them again from what the event noted, never from the
+##     match as it is by then; the four play-call chirps load and play (no event sends them yet);
 ##   - two --humans players (bots with cameras): the throw's charge hum starts and stops; footsteps only from their
 ##     own robots;
 ##   - the menus click (move, accept, back).
@@ -24,7 +30,7 @@ const GAME := preload("res://scripts/game.gd")
 const AUDIO := preload("res://scripts/audio.gd")
 ## A bot match must make these (every one has a sim event or a state bots reach in three minutes).
 const BOT_MATCH := ["whistle", "throw", "shot", "catch", "pickup", "ball_floor", "skrrt", "jump", "land",
-		"bump", "blowup", "reassemble", "buzzer", "banner"]
+		"bump", "blowup", "reassemble", "lunge", "steal", "buzzer", "banner"]
 const PICKS := "res://assets/audio/sfx/picks.json"
 ## Sim events made by name at run time (match.gd's `how` and the shoulder's "strip" / "bump").
 const DYNAMIC_EVENTS := ["catch", "pickup", "block", "intercept", "strip", "bump"]
@@ -347,6 +353,7 @@ func _check_game() -> void:
 		held1 += int(au.plays.get(k, 0))
 	m.ball.holder = null
 	_report("the ball's first hit is heard as what it hit: %s; nothing while held" % ", ".join(heard), ok_ball and held0 == held1)
+	_check_moments(au, m)
 	# --- the distance rule
 	var lp: Vector3 = au.listeners()[0]
 	var near: float = au.distance_db(lp + Vector3(3, 0, 0))
@@ -438,6 +445,133 @@ func _check_game() -> void:
 			counted > 0 and started == 0)
 	g3.queue_free()
 	await process_frame
+
+
+## The sounds one event starts: name -> how many (live, or with replay true as the replay reaches it at full speed).
+func _fired(au, e: Dictionary, replay: bool = false) -> Dictionary:
+	var before: Dictionary = (au.replay_plays if replay else au.plays).duplicate(true)
+	if replay:
+		au.replay_event(e, 1.0)
+	else:
+		au.event(e)
+	var now: Dictionary = au.replay_plays if replay else au.plays
+	var out := {}
+	for n in now:
+		var c := int(now[n][0]) if replay else int(now[n])
+		var b := (int(before[n][0]) if replay else int(before[n])) if before.has(n) else 0
+		if c > b:
+			out[n] = c - b
+	return out
+
+
+## Whether the sounds an event started are exactly `want` (names, any order).
+func _is(got: Dictionary, want: Array) -> bool:
+	if got.size() != want.size():
+		return false
+	for n in want:
+		if not got.has(n):
+			return false
+	return true
+
+
+## The moments with sounds of their own (see the top), each event fed in by hand on the finished bot match.
+func _check_moments(au, m: Match) -> void:
+	var by_role := {}
+	for a in m.athletes:
+		a.state = Athlete.State.RUN   # nobody down (a contest only counts defenders on their feet)
+		a.has_ball = false
+		by_role["%s%d" % [a.role, a.team]] = a
+	var light: Athlete = by_role.get("hopper0", m.athletes[0])
+	var big: Athlete = by_role.get("crusher1", m.athletes[m.athletes.size() - 1])
+	var mid: Athlete = by_role.get("dasher1", big)
+	var mate: Athlete = by_role.get("dasher0", light)
+	var lines := []
+	var ok := true
+	var cases := [
+		["tackle shoulder", {"type": "tackle", "who": mid.id, "move": "shoulder"}, ["lunge"]],
+		["tackle (the Sentinel's)", {"type": "tackle", "who": big.id, "move": "tackle"}, ["lunge"]],
+		["tackle swipe", {"type": "tackle", "who": light.id, "move": "swipe"}, ["swipe"]],
+		["whiff, ran out", {"type": "whiff", "who": light.id, "on": -1}, ["whiff"]],
+		["whiff on a carrier", {"type": "whiff", "who": light.id, "on": big.id}, ["whiff", "hold"]],
+		["steal", {"type": "steal", "who": light.id, "on": mid.id, "stuffed": false}, ["steal"]],
+		["steal of a dunk", {"type": "steal", "who": light.id, "on": mid.id, "stuffed": true}, ["steal", "stuff"]],
+		["intercept", {"type": "intercept", "who": light.id}, ["steal"]],
+		["strip", {"type": "strip", "by": mid.id, "on": light.id, "ball": true, "stuffed": false}, ["bump", "strip"]],
+		["strip of a dunk", {"type": "strip", "by": mid.id, "on": light.id, "ball": true, "stuffed": true}, ["bump", "stuff"]],
+		["shoulder on a carrier who keeps it", {"type": "bump", "by": mid.id, "on": light.id, "ball": true}, ["bump", "hold"]],
+		["shoulder on no ball", {"type": "bump", "by": mid.id, "on": light.id, "ball": false}, ["bump"]],
+		["swat (STUFFED)", {"type": "hit", "by": big.id, "on": light.id, "hard": true, "stuffed": true, "swat": true,
+				"fumble": true}, ["stuff", "blowup"]],
+		["hard hit", {"type": "hit", "by": big.id, "on": light.id, "hard": true, "fumble": false}, ["tackle", "blowup"]],
+		["block", {"type": "block", "who": big.id}, ["catch", "stuff"]],
+	]
+	for c in cases:
+		var got := _fired(au, c[1])
+		var good := _is(got, c[2])
+		ok = ok and good
+		lines.append("%s -> %s%s" % [c[0], ",".join(got.keys()), "" if good else " (want %s)" % ",".join(c[2])])
+	_report("the new moments' sounds: " + "; ".join(lines), ok)
+	# a soft hit: the carrier holding on (noted in the event), not one without the ball
+	big.has_ball = true
+	var held := {"type": "hit", "by": mid.id, "on": big.id, "hard": false, "fumble": false}
+	var g1 := _fired(au, held)
+	big.has_ball = false
+	var loose := {"type": "hit", "by": mid.id, "on": big.id, "hard": false, "fumble": false}
+	var g2 := _fired(au, loose)
+	var r1 := _fired(au, held.duplicate(), true)
+	_report("a soft hit on a carrier: %s (noted held %s), on no ball: %s; its replay: %s" % [",".join(g1.keys()),
+			held.get("sfx_held"), ",".join(g2.keys()), ",".join(r1.keys())],
+			_is(g1, ["bump", "hold"]) and held.get("sfx_held") == true and _is(g2, ["bump"]) and _is(r1, ["bump", "hold"]))
+	# a contested shot: a bigger robot right in the shooter's face, then nobody near
+	var spot := Vector3(0.0, Arena.ground_y(0.0, 2.0), 2.0)
+	light.pos = spot
+	for a in m.athletes:
+		if a.team != light.team:
+			a.pos = spot + Vector3(14.0 + a.id, 0.0, 0.0)
+	big.pos = spot + Vector3(1.2, 0.0, 0.0)
+	var kc := m.contest(light)
+	var shot := {"type": "shot", "who": light.id}
+	var g3 := _fired(au, shot)
+	big.pos = spot + Vector3(14.0, 0.0, 0.0)
+	var ko := m.contest(light)
+	var open := {"type": "shot", "who": light.id}
+	var g4 := _fired(au, open)
+	big.pos = spot + Vector3(1.2, 0.0, 0.0)   # the replay must not look at the match as it is now
+	var r2 := _fired(au, shot.duplicate(), true)
+	var r3 := _fired(au, open.duplicate(), true)
+	var r4 := _fired(au, {"type": "shot", "who": light.id}, true)
+	_report("a contested shot (contest %.2f): %s; open (%.2f): %s; replays: %s / %s / never noted %s" % [kc,
+			",".join(g3.keys()), ko, ",".join(g4.keys()), ",".join(r2.keys()), ",".join(r3.keys()), ",".join(r4.keys())],
+			kc >= AUDIO.CONTEST_MIN and _is(g3, ["shot", "contest"]) and ko == 1.0 and _is(g4, ["shot"])
+			and _is(r2, ["shot", "contest"]) and _is(r3, ["shot"]) and _is(r4, ["shot"]))
+	# an alley-oop: caught in the air, dunked, scored; then the same from a catch on the ground
+	mate.grounded = false
+	_fired(au, {"type": "catch", "who": mate.id})
+	_fired(au, {"type": "dunk_start", "who": mate.id})
+	var oop := {"type": "goal", "team": mate.team, "points": 3, "kind": "dunk", "by": mate.id}
+	var g5 := _fired(au, oop)
+	mate.grounded = true
+	_fired(au, {"type": "catch", "who": mate.id})
+	mate.grounded = false
+	_fired(au, {"type": "dunk_start", "who": mate.id})
+	var plain := {"type": "goal", "team": mate.team, "points": 3, "kind": "dunk", "by": mate.id}
+	var g6 := _fired(au, plain)
+	mate.grounded = true
+	var r5 := _fired(au, oop.duplicate(), true)
+	var r6 := _fired(au, plain.duplicate(), true)
+	_report("an alley-oop: %s; a dunk from a catch on the ground: %s; replays: %s / %s" % [",".join(g5.keys()),
+			",".join(g6.keys()), ",".join(r5.keys()), ",".join(r6.keys())],
+			_is(g5, ["swish", "dunk", "oop"]) and _is(g6, ["swish", "dunk"]) and _is(r5, ["swish", "dunk", "oop"])
+			and _is(r6, ["swish", "dunk"]))
+	# the play calls: loaded and playable, no event yet
+	var calls := []
+	var calls_ok := true
+	for n in AUDIO.HOOKS["@playcall"]:
+		var p0 := int(au.plays.get(n, 0))
+		au.play(n, 0.0, 1.0, false)
+		calls_ok = calls_ok and au.variants(n) == 1 and int(au.plays.get(n, 0)) == p0 + 1
+		calls.append("%s %.2f s" % [n, (au._first(n) as AudioStream).get_length() if au._first(n) != null else 0.0])
+	_report("the play-call chirps load and play: %s" % ", ".join(calls), calls_ok and calls.size() == 4)
 
 
 ## Whether a person-view robot is holding a throw right now.
