@@ -47,6 +47,23 @@ SETTING UP THE CONTROLS (once)
   reads. The trackpads do nothing with this layout, and nothing in the game needs them.
   Also leave Properties > Compatibility switched off: it's a Linux game and must not run in Proton.
 
+UPDATING
+  When a newer build is out, the front menu says so at the top right: UPDATE AVAILABLE and the
+  new build's name. From PLAY press d-pad up to reach UPDATE, then A. Read what's new and pick
+  DOWNLOAD AND INSTALL. When it says "Updated", pick QUIT, then press Play in Steam again: the new
+  build starts. It replaces Slampipe.x86_64 where it is, under the same name, so Steam's entry and
+  your controller layout stay as they are, and so do your settings and match logs.
+  - CHECK FOR UPDATES in the same corner looks again. Online, "Update your game" comes with an
+    UPDATE button too.
+  - When it starts, the game asks GitHub which build is the newest. It sends nothing about you,
+    and without internet it says nothing and you play as usual.
+  - If anything goes wrong, the game stays exactly as it was and says why. You can always do it
+    by hand: steps 2 and 3 of PUTTING IT ON THE DECK, then move the new Slampipe.x86_64 and
+    README.txt into your Slampipe folder, replacing the old ones (Steam's entry points at that
+    file, so it stays).
+  - Builds older than this one can't update themselves: anyone on an older one puts this one on
+    by hand once, as above. From this build on, UPDATE does it.
+
 PLAYING
   Press Play. The game fills the screen. Everything works with the Deck's buttons alone:
   in menus the d-pad or left stick moves, A picks, B goes back.

@@ -21,7 +21,8 @@ extends SceneTree
 ## the bots filling round them (a heavy unless a team is three people, and the note then) and the match playing the
 ## cards' line-ups. Online's menus with a gamepad: Host and Join on
 ## the front menu, the join screen's keypad and Back, hosting (its join screen's line) and stopping (a real port,
-## nobody joins: tools/net_check.py plays online for real). The rules from the front menu: opened, paged and left with
+## nobody joins: tools/net_check.py plays online for real). The updater's corner and update screen with a gamepad (below,
+## _check_update_menu). The rules from the front menu: opened, paged and left with
 ## a gamepad, with the keyboard and with clicks, and from How to play. Settings > DEVELOPER with a gamepad (the rows,
 ## A and left / right, RESET TO DEFAULTS, back), and its two try-outs through real key presses: directional passing (W +
 ## A and Q pass 45 degrees left of the crosshair) and directional tackles (D and E swipe to the right and take the
@@ -85,6 +86,7 @@ func _main() -> void:
 	await _check_def_call()
 	await _check_dir_practice()
 	await _check_drills()
+	await _check_update_menu()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -2475,3 +2477,121 @@ func _check_drills() -> void:
 		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
 		DirAccess.remove_absolute(log_dir.path_join(f))
 	DirAccess.remove_absolute(log_dir)
+
+
+# --- the updater's corner and update screen (scripts/updater.gd) ---
+
+## Through a real gamepad. A dev run shows no update corner. Acting as a release build that's behind (the fake release
+## tests/update_release.json, through the real judging): the front menu's corner says "UPDATE AVAILABLE" with the
+## release's title and UPDATE with the size; d-pad up from PLAY reaches it and A opens the update screen on DOWNLOAD
+## AND INSTALL with the notes' first lines and the size; right and A on NOT NOW go back, and B. A on DOWNLOAD AND
+## INSTALL against a server that answers 404: it fails in plain words, TRY AGAIN in focus, the fake game folder
+## untouched. Online's "Update your game" puts UPDATE on the join screen, in focus: A opens the same screen, B goes back
+## to the join screen. Up to date: the corner says so, with CHECK FOR UPDATES.
+func _check_update_menu() -> void:
+	var game = await _new_game(0, Vector2i(1600, 900))
+	var menus: Menus = game.menus
+	var u: Updater = game.updater
+	var st: Dictionary = menus.state()
+	_report("update: a dev run (no build stamp) has no update corner (updater '%s')" % u.state,
+			u.state == "off" and not st.update.corner and st.focus == "play")
+	var tmp := OS.get_temp_dir().replace("\\", "/").path_join("slampipe-view-check-update")
+	UpdateInstall.remove_tree(tmp)
+	DirAccess.make_dir_recursive_absolute(tmp)
+	var exe := tmp.path_join("Slampipe.exe")
+	var fa := FileAccess.open(exe, FileAccess.WRITE)
+	fa.store_string("MZ old")
+	fa.close()
+	# A server that answers every request with a 404 (polled below).
+	var srv := TCPServer.new()
+	srv.listen(0, "127.0.0.1")
+	var conns := []
+	var rel_text := FileAccess.get_file_as_string("res://tests/update_release.json").replace("http://127.0.0.1:9",
+			"http://127.0.0.1:%d" % srv.get_local_port())
+	u.setup({"commit": "1111111111111111111111111111111111111111", "build": "2026-12-12"}, exe, "windows")
+	u.release = Updater.parse_release(rel_text)
+	Updater.apply_info(u.release, {"ok": true, "commit": "2222222222222222222222222222222222222222", "date": "2026-12-13",
+			"files": {}})
+	u._judge()
+	st = menus.state()
+	var title := "Slampipe build, 13 Dec 2026 (the test build)"
+	_report("update: behind a release, the corner says '%s' / '%s' with '%s'" % [st.update.corner_head,
+			st.update.corner_line, st.update.corner_button], st.update.corner and st.update.corner_head == "UPDATE AVAILABLE"
+			and st.update.corner_line == title and st.update.corner_button == "UPDATE  (53 MB)")
+	await _pad(JOY_BUTTON_DPAD_UP)
+	var f_up: String = menus.state().focus
+	var help: String = menus._front_text.text
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	st = menus.state()
+	_report("update: d-pad up from PLAY reaches UPDATE ('%s': '%s'), A opens the update screen ('%s', focus '%s') with "
+			% [f_up, help, st.screen, st.focus] + "the title, the notes' lines and the size ('%s')" % st.update.text,
+			f_up == "update" and help.begins_with("Download the new build") and st.screen == "update"
+			and st.focus == "update_go" and st.update.name == title and st.update.notes.begins_with("New since")
+			and st.update.notes.split("\n").size() == 5 and "53 MB" in st.update.text
+			and st.update.buttons == ["update_go", "update_back"])
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	var f_r: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	st = menus.state()
+	var back1: bool = st.screen == "front" and st.focus == "play" and u.state == "available"
+	await _pad(JOY_BUTTON_DPAD_UP)
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	var again: bool = menus.state().screen == "update"
+	await _pad_b(game)
+	st = menus.state()
+	_report("update: right is NOT NOW ('%s') and A goes back to the front menu (%s); opened again (%s), B goes back too ('%s')"
+			% [f_r, back1, again, st.screen], f_r == "update_back" and back1 and again and st.screen == "front")
+	# DOWNLOAD AND INSTALL: the server says 404.
+	await _pad(JOY_BUTTON_DPAD_UP)
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	await _pad(JOY_BUTTON_A)
+	var went: String = u.state
+	var t0 := Time.get_ticks_msec()
+	while u.state in ["downloading", "installing"] and Time.get_ticks_msec() - t0 < 20000:
+		if srv.is_connection_available():
+			var c := srv.take_connection()
+			c.put_data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_ascii_buffer())
+			conns.append(c)
+		await process_frame
+	st = menus.state()
+	_report("update: A on DOWNLOAD AND INSTALL downloads ('%s'); a 404 fails in plain words ('%s'), TRY AGAIN in focus "
+			% [went, st.update.text.get_slice("\n", 0)] + "('%s'), the game folder as it was (%s)" % [st.focus,
+			Array(DirAccess.get_files_at(tmp))], went == "downloading" and st.update.state == "failed"
+			and st.focus == "update_retry" and st.update.text.contains("didn't work") and st.update.text.contains("404")
+			and FileAccess.get_file_as_string(exe) == "MZ old" and Array(DirAccess.get_files_at(tmp)) == ["Slampipe.exe"]
+			and DirAccess.get_directories_at(tmp).is_empty())
+	await _pad_b(game)
+	srv.stop()
+	# Online: the host turned this build away.
+	u._judge()   # (the update waiting again)
+	menus.press("join")
+	game.step_tick(DT)
+	game.net_failed("Update your game: the host has 2222222 (2026-12-13), you have 1111111 (2026-12-12). Both need the "
+			+ "same release.")
+	st = menus.state()
+	var on_join: bool = st.screen == "join" and st.update.join_update and st.focus == "join_update"
+	var f_join: String = st.focus
+	await _pad(JOY_BUTTON_A)
+	game.step_tick(DT)
+	st = menus.state()
+	var opened: bool = st.screen == "update" and st.focus == "update_go"
+	await _pad_b(game)
+	st = menus.state()
+	_report("update: online's 'Update your game' puts UPDATE on the join screen in focus ('%s'), A opens the update "
+			% f_join + "screen (%s), B goes back to the join screen ('%s')" % [opened, st.screen], on_join and opened
+			and st.screen == "join")
+	menus.press("join_back")
+	game.step_tick(DT)
+	Updater.apply_info(u.release, {"ok": true, "commit": "1111111111111111111111111111111111111111", "date": "2026-12-12",
+			"files": {}})
+	u._judge()
+	st = menus.state()
+	_report("update: up to date, the corner says so ('%s', '%s') with '%s'" % [st.update.corner_head,
+			st.update.corner_line, st.update.corner_button], st.screen == "front" and st.update.corner_head == "UP TO DATE"
+			and st.update.corner_line == "Build 1111111, 12 Dec 2026" and st.update.corner_button == "CHECK FOR UPDATES")
+	UpdateInstall.remove_tree(tmp)
+	await _free_game(game)

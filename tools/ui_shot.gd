@@ -19,7 +19,8 @@ const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), 
 const SCENES := ["front", "practice", "lobby", "lobby_picks", "settings", "developer", "howto", "rules", "controls",
 		"pause", "pause_controls", "over", "hud1", "hud1_card", "hud1_pass", "hud2", "hud4", "hud6", "replay", "practice_hud",
 		"practice_hud_pad", "join", "join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over",
-		"notice", "drill_oop", "drill_oop_pad", "drill_block_pad", "drill_pause"]
+		"notice", "drill_oop", "drill_oop_pad", "drill_block_pad", "drill_pause", "front_update", "update", "update_progress",
+		"update_failed", "update_done_deck", "join_update"]
 const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
@@ -148,6 +149,33 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game.step_frame(DT)
 		"notice":
 			menus.notice("DISCONNECTED", "The host left the game.")
+		"front_update":
+			_fake_update(game, "available")
+		"update":
+			_fake_update(game, "available")
+			menus.press("update")
+		"update_progress":
+			_fake_update(game, "available")
+			menus.press("update")
+			game.updater.downloaded = 31400000
+			game.updater.total = 53233884
+			game.updater._set_state("downloading")
+		"update_failed":
+			_fake_update(game, "available")
+			menus.press("update")
+			game.updater.message = "Slampipe isn't allowed to write in its folder (C:\\Program Files (x86)\\Games\\Slampipe)." \
+					+ " Move the Slampipe folder somewhere of yours (like Documents or the Desktop) and update from there."
+			game.updater._set_state("failed")
+		"update_done_deck":
+			_fake_update(game, "available", "linux")
+			menus.press("update")
+			game.updater.message = "Updated. Quit, then start Slampipe again from Steam to play the new build."
+			game.updater._set_state("done")
+		"join_update":
+			_fake_update(game, "available")
+			menus.press("join")
+			game.net_failed("Update your game: the host has 0e2e0e2 (2026-12-13), you have 90a5b1f (2026-12-12). Both "
+					+ "need the same release.")
 		"host_lobby", "host_over":
 			game.host_game(NET_PORT)
 			game._join("kb1")
@@ -281,6 +309,21 @@ func _fake_client(game) -> void:
 	net.my_id = 5
 	net.address = "100.101.102.103"
 	net.port = 7777
+
+
+## The updater acting as a release build behind tests/update_release.json (a stand-in game folder that isn't written
+## to: nothing is downloaded), in `state`.
+func _fake_update(game, state: String, system: String = "windows") -> void:
+	var u: Updater = game.updater
+	u.setup({"commit": "90a5b1facfb3d401188f2de8aed0e50a9c0ba4a5", "build": "2026-12-12"},
+			OS.get_temp_dir().path_join("slampipe-ui-shot/Slampipe.exe" if system == "windows" else "slampipe-ui-shot/Slampipe.x86_64"),
+			system)
+	u.release = Updater.parse_release(FileAccess.get_file_as_string("res://tests/update_release.json"))
+	Updater.apply_info(u.release, {"ok": true, "commit": "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e", "date": "2026-12-13",
+			"files": {}})
+	u._judge()
+	if state != u.state:
+		u._set_state(state)
 
 
 ## A lot on the HUD at once: a goal banner, a toast, a throw being held, some stamina gone, an ability cooling down.

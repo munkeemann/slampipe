@@ -6,6 +6,22 @@ HOW TO START
   3. Windows may say "Windows protected your PC", because the game isn't signed.
      Click "More info", then "Run anyway". Your antivirus may scan it the first time.
 
+UPDATING
+  When a newer build is out, the front menu says so at the top right: UPDATE AVAILABLE and the
+  new build's name. Click UPDATE (on a gamepad: d-pad up from PLAY, then A), read what's new and
+  pick DOWNLOAD AND INSTALL. The game downloads the new build (about 50 MB), puts it in place of
+  this one and starts again by itself. Your settings and match logs stay as they are.
+  - CHECK FOR UPDATES in the same corner looks again. Online, "Update your game" comes with an
+    UPDATE button too.
+  - When it starts, the game asks GitHub which build is the newest. It sends nothing about you,
+    and without internet it says nothing and you play as usual.
+  - If anything goes wrong, the game stays exactly as it was and says why. You can always get the
+    newest zip from https://github.com/munkeemann/slampipe/releases and unzip it over this folder.
+  - Keep the Slampipe folder somewhere of yours (Desktop, Documents, Downloads). In Program Files,
+    Windows doesn't let the game replace its own files.
+  - Builds older than this one can't update themselves: anyone on an older one gets this zip by
+    hand once. From this build on, UPDATE does it.
+
 NEW IN THIS BUILD
   - A rooftop arena over a neon city.
   - Everyone is faster (145%), with a longer run-up to top speed. The Vector sprints, the

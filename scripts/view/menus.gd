@@ -22,11 +22,17 @@ extends CanvasLayer
 ## in its "developer" section, a tab per group (SPEED, PASSING, ...; LB / RB, Q / E or a click), with RESET TO DEFAULTS
 ## for just those. DEFENCE, the last tab: defensive calls and jump balls.
 ##
+## Updating (scripts/updater.gd, a release build only): the front menu's top-right corner says which build this is
+## with CHECK FOR UPDATES, or "Update available" and the release's title with UPDATE and the download's size (up from
+## PLAY reaches it). Its button, and the join screen's UPDATE after "Update your game", open "update": the release, its
+## notes' first lines and the size, DOWNLOAD AND INSTALL or NOT NOW; then the download's bar with CANCEL, and what came
+## of it (QUIT on the Steam Deck; Windows restarts by itself; TRY AGAIN and why, when it failed).
+##
 ## For tools: show_screen(name), press(id), state().
 
 const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
 const SCREENS := ["front", "practice", "lobby", "settings", "developer", "howto", "rules", "controls", "pause", "over",
-		"join", "notice"]
+		"join", "notice", "update"]
 const SIDE_SCREENS := ["settings", "developer", "controls", "howto", "rules"]   # back goes to where they were opened from
 # The settings screen: every setting's row [key, name], in the order the focus walks them (down the left column, then
 # the right), and how they sit: two columns of groups under a heading each (too many rows for one column on 16:9).
@@ -117,6 +123,17 @@ var _recent_row: HBoxContainer
 var _join_status: Label
 var _notice_title: Label
 var _notice_text: Label
+var _corner: PanelContainer    # the front menu's top right: this build, or the update waiting
+var _corner_head: Label
+var _corner_line: Label
+var _upd_name: Label           # the update screen: the release's title
+var _upd_sub: Label            #   this build -> the new one
+var _upd_notes: Label          #   the release notes' first lines
+var _upd_notes_box: PanelContainer
+var _upd_text: Label           #   the size, what's happening, or why it failed
+var _upd_bar: ProgressBar
+var _upd_from := "front"       # where its Back goes: "front" or "join"
+var _upd_shown := ""           # the updater state it last laid out (the focus moves when it changes)
 
 
 func _ready() -> void:
@@ -138,6 +155,7 @@ func _ready() -> void:
 	_build_over()
 	_build_join()
 	_build_notice()
+	_build_update()
 	for k in _screens:
 		(_screens[k] as Control).visible = false
 
@@ -198,15 +216,43 @@ func back() -> bool:
 			AUDIO.ui("back")
 			show_screen("front")
 			return true
+		"update":
+			var u: Updater = game.updater
+			if u.state == "installing" or (u.state == "done" and u.platform == "windows"):
+				return true   # a second or two: it can't stop half way (and Windows restarts by itself)
+			AUDIO.ui("back")
+			_log("back")
+			if u.state == "downloading":
+				u.cancel()
+			show_screen(_upd_from)
+			return true
 	return false
 
 
 ## A button, by its id (the buttons call this; tools can too).
 func press(id: String) -> void:
 	game.swallow()
-	AUDIO.ui("back" if id in ["back", "lobby_back", "leave", "over_menu", "join_back"] else "accept")
+	AUDIO.ui("back" if id in ["back", "lobby_back", "leave", "over_menu", "join_back", "update_back", "update_cancel"]
+			else "accept")
 	_log(id)
 	match id:
+		"update":
+			game.open_update("front")
+		"join_update":
+			game.open_update("join")
+		"update_go":
+			game.updater.install()
+		"update_retry":
+			if game.updater.state == "error":
+				game.updater.check()
+			else:
+				game.updater.install()
+		"update_cancel":
+			game.updater.cancel()
+		"update_quit":
+			game.quit_game()
+		"update_back":
+			back()
 		"play":
 			game.enter_lobby()
 		"practice":
@@ -302,7 +348,12 @@ func state() -> Dictionary:
 			"team_notes": notes, "hint": _lobby_hint.text,
 			"over": _over_title.text, "device": _practice_dev.text, "online": _online.duplicate(),
 			"join_status": _join_status.text, "notice": _notice_text.text, "rules_page": rules_page,
-			"dev_tab": dev_tab}
+			"dev_tab": dev_tab, "update": {"state": game.updater.state if game != null else "",
+			"corner": _corner.visible, "corner_head": _corner_head.text, "corner_line": _corner_line.text,
+			"corner_button": (_buttons["update"] as Button).text, "name": _upd_name.text, "sub": _upd_sub.text,
+			"notes": _upd_notes.text if _upd_notes_box.visible else "", "text": _upd_text.text,
+			"bar": _upd_bar.value if _upd_bar.visible else -1.0, "buttons": _update_buttons(),
+			"join_update": (_buttons["join_update"] as Button).visible}}
 
 
 func _log(pick: String) -> void:
@@ -472,10 +523,48 @@ func _build_front() -> void:
 	v.add_child(_front_text)
 	_first["front"] = _buttons["play"]
 	_footer("front", [["Move", "W S", "D-pad"], ["Select", "Enter", "A"], ["Controls", "F1", ""], ["Full screen", "F11", ""]])
+	_build_corner()
 
 
 func _front_focus(id: String) -> void:
+	if id == "update":
+		var u: Updater = game.updater
+		_front_text.text = "Download the new build and start it. Your settings stay as they are." \
+				if u.state in ["available", "failed", "downloading", "installing", "done"] \
+				else "Ask GitHub whether there's a newer build of the game."
+		return
 	_front_text.text = UiText.MENU_TEXT.get(id, "")
+
+
+## The front menu's top right corner (a release build only): which build this is and CHECK FOR UPDATES, or the update
+## waiting and UPDATE with its size. Up (or right) from PLAY reaches its button; down or left goes back.
+func _build_corner() -> void:
+	_corner = PanelContainer.new()
+	_corner.theme_type_variation = "HudPanel"
+	_corner.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_corner.offset_left = -28
+	_corner.offset_right = -28
+	_corner.offset_top = 24
+	var v := UiTheme.vbox(6)
+	_corner_head = UiTheme.label("", "Head")
+	v.add_child(_corner_head)
+	_corner_line = UiTheme.label("")
+	_corner_line.custom_minimum_size.x = 380
+	_corner_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(_corner_line)
+	var b := _button("update", "CHECK FOR UPDATES", 380)
+	b.custom_minimum_size.y = 50
+	b.focus_entered.connect(_front_focus.bind("update"))
+	v.add_child(b)
+	_corner.add_child(v)
+	(_screens["front"] as Control).add_child(_corner)
+	var play: Button = _buttons["play"]
+	b.focus_neighbor_bottom = b.get_path_to(play)
+	b.focus_neighbor_left = b.get_path_to(play)
+	b.focus_neighbor_top = b.get_path_to(b)
+	b.focus_neighbor_right = b.get_path_to(b)
+	_corner.visible = false
 
 
 ## The front menu's title: the game's logo (LOGO, which tools/use_logo.py writes), or the word if it's missing.
@@ -1171,6 +1260,9 @@ func _build_join() -> void:
 	inner.add_child(_centered(_join_status))
 	var btns := UiTheme.hbox(18)
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	var upd := _button("join_update", "UPDATE", 240)   # after "Update your game" (a release build only)
+	upd.visible = false
+	btns.add_child(upd)
 	btns.add_child(_button("join_connect", "CONNECT", 300))
 	btns.add_child(_button("join_back", "BACK", 220))
 	inner.add_child(btns)
@@ -1212,6 +1304,21 @@ func _show_join_status() -> void:
 				% int(Settings.val("net_port"))
 	_join_status.text = s
 	_join_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45) if bad else UiTheme.DIM)
+	(_buttons["join_update"] as Button).visible = _join_wants_update()
+
+
+## Turned away for another build ("Update your game"), in a build that can update itself.
+func _join_wants_update() -> bool:
+	var net: Net = game.net if game != null else null
+	return net != null and net.status_bad and net.status.begins_with("Update your game") and game.updater.enabled()
+
+
+## Net turned us away (Game.net_failed): after "Update your game", the join screen's UPDATE takes the focus.
+func focus_join_update() -> void:
+	_show_join_status()
+	var b: Button = _buttons["join_update"]
+	if screen == "join" and b.visible:
+		b.grab_focus()
 
 
 ## A keypad key: a digit or a dot into the box last in focus, or DEL.
@@ -1229,6 +1336,8 @@ func _keypad(k: String) -> void:
 func _process(_dt: float) -> void:
 	if screen == "join" and _join_status != null:
 		_show_join_status()
+	elif screen == "update" and game != null and game.updater.state == "downloading":
+		_refresh_update()   # the bar and the megabytes
 
 
 func _build_notice() -> void:
@@ -1250,6 +1359,199 @@ func notice(title: String, text: String) -> void:
 	_notice_title.text = title
 	_notice_text.text = text
 	show_screen("notice")
+
+
+# --- updating (scripts/updater.gd) ---
+
+const UPDATE_BUTTONS := ["update_go", "update_retry", "update_cancel", "update_quit", "update_back"]
+
+
+func _build_update() -> void:
+	var v := _screen("update", 0.75)
+	var inner := UiTheme.vbox(12)
+	inner.add_child(_title("UPDATE SLAMPIPE"))
+	_upd_name = _title("", "H2")
+	_upd_name.add_theme_color_override("font_color", UiTheme.GOLD)
+	_upd_name.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_upd_name.custom_minimum_size.x = 900
+	inner.add_child(_centered(_upd_name))
+	_upd_sub = _title("", "Small")
+	inner.add_child(_upd_sub)
+	_upd_notes = _para("", 860)
+	_upd_notes.add_theme_font_size_override("font_size", UiTheme.F_SMALL)
+	_upd_notes_box = PanelContainer.new()
+	_upd_notes_box.theme_type_variation = "Card"
+	_upd_notes_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_upd_notes_box.add_child(_upd_notes)
+	inner.add_child(_upd_notes_box)
+	_upd_text = _para("", 900)
+	_upd_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner.add_child(_centered(_upd_text))
+	_upd_bar = ProgressBar.new()
+	_upd_bar.custom_minimum_size = Vector2(760, 24)
+	_upd_bar.show_percentage = false
+	_upd_bar.min_value = 0.0
+	_upd_bar.max_value = 1.0
+	_upd_bar.step = 0.0
+	_upd_bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	inner.add_child(_upd_bar)
+	var btns := UiTheme.hbox(18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	for it in [["update_go", "DOWNLOAD AND INSTALL", 400], ["update_retry", "TRY AGAIN", 260],
+			["update_cancel", "CANCEL", 260], ["update_quit", "QUIT", 260], ["update_back", "NOT NOW", 260]]:
+		btns.add_child(_button(it[0], it[1], it[2]))
+	inner.add_child(btns)
+	v.add_child(_panel(inner))
+	_footer("update", [["Move", "A D", "D-pad"], ["Select", "Enter", "A"], ["Back", "Esc", "B"]])
+
+
+## The update screen, from the front menu's corner ("front") or the join screen's UPDATE ("join"): Back goes there.
+func open_update(from: String) -> void:
+	_upd_from = from
+	_upd_shown = ""
+	show_screen("update")
+	_refresh_update()
+
+
+## The updater's state changed: the corner, and the update screen if it's showing.
+func update_changed() -> void:
+	_refresh_corner()
+	if screen == "update":
+		_refresh_update()
+	elif screen == "join":
+		_show_join_status()
+
+
+func _refresh_corner() -> void:
+	if _corner == null or game == null or game.updater == null:
+		return
+	var u: Updater = game.updater
+	_corner.visible = u.enabled()
+	var b: Button = _buttons["update"]
+	var play: Button = _buttons["play"]
+	play.focus_neighbor_top = play.get_path_to(b) if _corner.visible else NodePath("")
+	play.focus_neighbor_right = play.get_path_to(b) if _corner.visible else NodePath("")
+	if not _corner.visible:
+		return
+	var waiting := u.state in ["available", "failed", "downloading", "installing", "done"]
+	var gold := waiting or (u.updated and u.state in ["idle", "checking", "none"])
+	var style := UiTheme.box(Color(UiTheme.NAVY, 0.86), Color(UiTheme.GOLD if gold else UiTheme.LINE, 0.9 if gold else 0.5),
+			2, 6, 12)
+	_corner.add_theme_stylebox_override("panel", style)
+	_corner_head.add_theme_color_override("font_color", UiTheme.GOLD if gold else UiTheme.CYAN)
+	if waiting:
+		_corner_head.text = {"downloading": "UPDATING", "installing": "UPDATING", "done": "UPDATED"}.get(u.state,
+				"UPDATE AVAILABLE")
+		_corner_line.text = String(u.release.get("title", ""))
+		b.text = "UPDATE  (%s)" % Updater.size_text(int(u.asset().get("size", 0))) if u.state in ["available", "failed"] \
+				else ("FINISH THE UPDATE" if u.state == "done" else "SHOW THE UPDATE")
+	else:
+		_corner_head.text = "UPDATED TO" if u.updated and u.state in ["idle", "checking", "none"] \
+				else ("UP TO DATE" if u.state == "none" else "THIS BUILD")
+		_corner_line.text = "Build " + build_line(u.mine)
+		b.text = "CHECKING ..." if u.state == "checking" else "CHECK FOR UPDATES"
+	if b.has_focus():
+		_front_focus("update")
+
+
+## "90a5b1f, 12 Dec 2026" for a build stamp or a release.
+static func build_line(b: Dictionary) -> String:
+	var c := String(b.get("commit", ""))
+	var short := c.left(7) + ("+changes" if c.ends_with("+changes") else "")
+	var d := day(String(b.get("build", b.get("date", ""))))
+	return short + (", " + d if d != "" else "")
+
+
+## "2026-12-12" -> "12 Dec 2026" ("" stays "").
+static func day(iso: String) -> String:
+	if iso.length() != 10:
+		return iso
+	var months := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+	var mo := clampi(iso.substr(5, 2).to_int(), 1, 12)
+	return "%d %s %s" % [iso.substr(8, 2).to_int(), months[mo - 1], iso.left(4)]
+
+
+## The update screen as the updater is now. The focus moves to the state's own button when the state changes.
+func _refresh_update() -> void:
+	var u: Updater = game.updater
+	var rel: Dictionary = u.release
+	var a := u.asset()
+	var size := Updater.size_text(int(a.get("size", 0)))
+	var have := not rel.is_empty() and String(rel.get("title", "")) != ""
+	_upd_name.text = String(rel.title) if have and u.state != "checking" else ""
+	_upd_name.visible = _upd_name.text != ""
+	_upd_sub.text = "This build: %s" % build_line(u.mine)
+	if have and String(rel.get("commit", "")) != "" and u.state != "checking":
+		_upd_sub.text += "        The release: %s" % build_line(rel)
+	var lines := Updater.notes(String(rel.get("notes", ""))) if have else []
+	_upd_notes.text = "\n".join(lines)
+	_upd_notes_box.visible = u.state in ["available", "failed", "downloading", "installing"] and not lines.is_empty()
+	_upd_bar.visible = u.state in ["downloading", "installing"]
+	var shown := {}   # button id -> its text
+	match u.state:
+		"checking":
+			_upd_text.text = "Asking GitHub for the newest build ..."
+			shown = {"update_back": "BACK"}
+		"available":
+			_upd_text.text = ((u.message + " ") if u.message != "" else "") \
+					+ "Download %s and install it over this build. Your settings and play logs stay as they are." % size
+			shown = {"update_go": "DOWNLOAD AND INSTALL", "update_back": "NOT NOW"}
+		"downloading":
+			_upd_bar.value = float(u.downloaded) / maxf(1.0, float(u.total))
+			_upd_text.text = "Downloading: %s of %s" % [Updater.size_text(u.downloaded), Updater.size_text(u.total)]
+			shown = {"update_cancel": "CANCEL"}
+		"installing":
+			_upd_bar.value = 1.0
+			_upd_text.text = "Checking the download and installing it ..."
+		"done":
+			_upd_text.text = u.message
+			if u.platform != "windows" or not u.message.ends_with("Restarting ..."):
+				shown = {"update_quit": "QUIT"}
+		"failed":
+			_upd_text.text = "The update didn't work: %s\nYour game is as it was. You can also download the new build " \
+					% u.message + "from github.com/munkeemann/slampipe/releases."
+			shown = {"update_retry": "TRY AGAIN", "update_back": "BACK"}
+		"error":
+			_upd_text.text = "Couldn't check for updates: " + u.message
+			shown = {"update_retry": "TRY AGAIN", "update_back": "BACK"}
+		"none":
+			_upd_text.text = "You have the newest build." + ("\nThe host needs to update: their front menu has the " \
+					+ "Update button." if _upd_from == "join" else "")
+			shown = {"update_back": "OK"}
+		"older":
+			_upd_text.text = "This build is newer than the newest release on GitHub: nothing to update."
+			shown = {"update_back": "OK"}
+		_:
+			_upd_text.text = "The newest release doesn't say which build it is, so Slampipe can't tell whether it's " \
+					+ "newer. Get it from github.com/munkeemann/slampipe/releases if you want it." \
+					if u.state == "unknown" else "This copy of the game can't update itself."
+			shown = {"update_back": "OK"}
+	for id in UPDATE_BUTTONS:
+		var b: Button = _buttons[id]
+		b.visible = shown.has(id)
+		if b.visible:
+			b.text = shown[id]
+	var main := ""
+	for id in UPDATE_BUTTONS:
+		if shown.has(id):
+			main = id
+			break
+	_first["update"] = _buttons[main] if main != "" else null
+	if u.state != _upd_shown and screen == "update":
+		_upd_shown = u.state
+		var owner := get_viewport().gui_get_focus_owner() if _root.is_inside_tree() else null
+		if main != "":
+			(_buttons[main] as Button).grab_focus()
+		elif owner != null:
+			owner.release_focus()
+
+
+func _update_buttons() -> Array:
+	var out := []
+	for id in UPDATE_BUTTONS:
+		if (_buttons[id] as Button).visible:
+			out.append(id)
+	return out
 
 
 # --- rules ---

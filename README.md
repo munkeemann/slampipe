@@ -12,7 +12,9 @@ Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 [Releases page](https://github.com/munkeemann/slampipe/releases), unzip it and double-click `Slampipe.exe` (64-bit
 Windows, nothing else to install). Windows may warn that it's unsigned: More info, then Run anyway.
 `python tools/build_win.py` makes that zip (the Windows preset in `export_presets.cfg`; the commit goes in, so a play
-log from the build says which version it was).
+log from the build says which version it was). From then on the game updates itself: see Updating. Both build
+scripts run `tools/privacy_check.py` (the builder's home folder, user name and git email) on the tracked files before
+exporting and on the exported program, the archive and `slampipe-build.json` after, and stop if anything turns up.
 
 ## Steam Deck
 
@@ -54,7 +56,7 @@ and bots for the other three all works.
   anyone: a bot plays your robot until you resume. Leave the game hands your robot to a bot for good. If the
   connection drops or the host stops, you're back on the front menu with a note saying why.
 - **The same release on every PC.** A game of another build is turned away: "Update your game: the host has 1a2b3c4,
-  you have 5d6e7f8." Get the newest zip from the Releases page.
+  you have 5d6e7f8." The join screen then has an UPDATE button (in focus), the same as the front menu's (see Updating).
 
 **Connecting over the internet.** The easy way is [Tailscale](https://tailscale.com) (free): both people install it
 and the host shares their PC with the other person's Tailscale account (or invites them to their tailnet). Nothing to
@@ -78,6 +80,58 @@ reliably; each joining PC sends its people's controls 60 times a second (about 5
 a joining PC your robot answers your stick after a round trip to the host and back, plus about 70 ms, the jitter
 buffer that keeps the picture smooth. Only the throw's power bar is counted on your own PC (how long you've held
 throw), so the power you let go at is the power the host throws with.
+
+## Updating
+
+Release builds update themselves, on Windows and on the Steam Deck (`scripts/updater.gd`; the file work is
+`scripts/update_install.gd`). Two seconds after the start, in the background and silent when offline, and again from
+the front menu's top-right corner (CHECK FOR UPDATES), the game asks GitHub for the latest release
+(`api.github.com/repos/munkeemann/slampipe/releases/latest`, no account; the only headers are User-Agent
+`Slampipe-updater` and Accept, nothing about the player). When the release is another build, the corner says UPDATE
+AVAILABLE with the release's title and UPDATE (53 MB); the update screen shows the notes' first lines (from a line
+starting "New", markdown stripped), the size and DOWNLOAD AND INSTALL, which downloads with a progress bar and
+CANCEL. Online's "Update your game" puts UPDATE on the join screen. All of it works on a gamepad: d-pad up from PLAY
+reaches the corner.
+
+- **Which build is newer.** Each release carries `slampipe-build.json`, written by the build scripts from the same
+  stamp they pack into the game (`res://build_stamp.txt`): the commit, the day, and each archive's name, size and
+  SHA-256. The same commit as this build's: up to date. Another commit: an update, unless the release's day is
+  before this build's (a build of your own, ahead of it). A `+changes` build (built from uncommitted work) is never
+  the same as a release. Without the file, the release's `target_commitish` counts when it's a commit hash; a branch
+  name says nothing, and then nothing is offered. Not the tag's commit: a release built from one commit and tagged
+  at another would offer itself again after every update. Dev runs (no build stamp) never offer anything.
+- **Windows.** The zip downloads into `.slampipe-update/` next to Slampipe.exe (a folder the game can't write in,
+  like Program Files, is reported before anything downloads). Its size and SHA-256 are checked (GitHub's own
+  `digest`, else the build file's), it's unpacked, then each old file is renamed to `*.old` and the new one moved in;
+  if a step fails every step is undone. The new Slampipe.exe starts and the old one quits; the next start deletes
+  the `.old` files and the staging folder. When Godot's TLS can't reach GitHub (Avast's Web Shield and the like sign
+  GitHub's pages with their own root certificate, which Windows trusts and Godot can't read) or a download drops, it
+  fetches through Windows' own `curl.exe` instead.
+- **Steam Deck.** The .tar.gz is unpacked by the game itself (no `tar` needed), and the new `Slampipe.x86_64`
+  (runnable) and README.txt are renamed over the old ones in place: the same folder, the same name. It doesn't start
+  the new build itself: Steam started this one, and a game started by the game wouldn't be Steam's (its overlay, its
+  Gamepad layout, Gaming Mode's tracking). So it says "Updated. Quit, then start Slampipe again from Steam" with QUIT.
+- Every failure leaves the game as it was and says why in plain words (no connection, cut short, the wrong size or
+  checksum, not an archive, no Slampipe.exe in it, a folder it may not write in, a file in use). Settings and play
+  logs (`user://`) are never touched.
+
+**Releasing.** `python tools/build_win.py` and `python tools/build_deck.py` from the same commit each add their
+archive to `../builds/slampipe-build.json`; upload it to the release with the two archives. The archives' names must
+start `Slampipe-windows-` (`.zip`) and `Slampipe-steamdeck-` (`.tar.gz`). Builds from before the updater (the 12 Dec
+2026 "inbound" build and earlier) can't update themselves: their players download the new build by hand once.
+
+**Testing.** Flags after `--` (release builds; a dev run only checks): `--update-url=URL` (another "latest release"
+JSON), `--update-check` (headless: print this build, the release and the verdict, exit 1 if the check failed),
+`--update-now` (headless: install it; exit 0 installed, 1 failed, 2 nothing to install), `--update-platform=linux
+--update-target=PATH` (a Steam Deck install onto a test folder, from Windows), `--update-curl` (fetch through
+curl.exe). `python tools/update_check.py` runs it end to end: it exports two real Windows builds (this one, and one
+stamped as a newer commit), serves a fake release from a local server, and checks the old build finds it, installs
+it, restarts as the new one and cleans up, sends nothing but `Slampipe-updater`, and fails cleanly (the folder as it
+was, the old build still running) with no network, a download cut short, the wrong size or checksum, a damaged
+archive, no Slampipe.exe in it, a 404, and a read-only folder; then a Steam Deck install onto a fake folder. The
+settings file and a play log in a stand-in user folder stay untouched. `--fixtures` rewrites `tests/update_fixture*`
+(the unit tests' archives). Not tested without a Deck: the runnable bit on a real Linux file system, renaming over
+the running program there, and starting again from Steam.
 
 ## The arena
 
@@ -1021,6 +1075,8 @@ Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [
                                                                      (--only=rules: every page of the rules, rules_1 ...)
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
 python tools/net_check.py [--keep=<dir>]                             (online play end to end, under a minute)
+python tools/update_check.py [--reuse] [--scratch=<dir>]             (the updater end to end, about 5 minutes)
+python tools/privacy_check.py [FILE ...]                             (no home folder, user name or email in them)
 Godot_console --headless --path . -- --host --humans=1 --start-when=1 --quit-after=60
 Godot_console --headless --path . -- --join=127.0.0.1 --humans=1 --quit-after=50
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
@@ -1036,7 +1092,8 @@ Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays o
 `--shot-power=150`), `--sacks=0|1`, `--blocks=0|1`, `--burst=0|1` (the contact rules for this run), `--jump-balls=off`,
 `--def-calls=off` (the DEFENCE tab's two switches), `--drill=oop|oop_finish|block` (with `--sandbox`: straight into
 a practice drill),
-`--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
+`--quit-after=SECONDS`, `--log-dir=PATH`, and the updater's (see Updating: `--update-check`, `--update-now`,
+`--update-url=URL`, ...). The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions

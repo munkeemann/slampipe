@@ -1,0 +1,45 @@
+{
+  "url": "http://127.0.0.1:9/repos/munkeemann/slampipe/releases/1",
+  "html_url": "http://127.0.0.1:9/munkeemann/slampipe/releases/tag/build-2026-12-13-test",
+  "id": 1,
+  "tag_name": "build-2026-12-13-test",
+  "target_commitish": "master",
+  "name": "Slampipe build, 13 Dec 2026 (the test build)",
+  "draft": false,
+  "prerelease": false,
+  "created_at": "2026-12-13T16:40:00Z",
+  "published_at": "2026-12-13T16:46:57Z",
+  "assets": [
+    {
+      "name": "Slampipe-steamdeck-2026-12-13-test.tar.gz",
+      "label": "",
+      "content_type": "application/x-gtar",
+      "state": "uploaded",
+      "size": 43623943,
+      "digest": "sha256:fde04f2870dc8182a60574ca4a12754bac607c28bc73996e9d3040f6b3616911",
+      "download_count": 0,
+      "browser_download_url": "http://127.0.0.1:9/download/Slampipe-steamdeck-2026-12-13-test.tar.gz"
+    },
+    {
+      "name": "Slampipe-windows-2026-12-13-test.zip",
+      "label": "",
+      "content_type": "application/zip",
+      "state": "uploaded",
+      "size": 53233884,
+      "digest": null,
+      "download_count": 0,
+      "browser_download_url": "http://127.0.0.1:9/download/Slampipe-windows-2026-12-13-test.zip"
+    },
+    {
+      "name": "slampipe-build.json",
+      "label": "",
+      "content_type": "application/json",
+      "state": "uploaded",
+      "size": 412,
+      "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+      "download_count": 0,
+      "browser_download_url": "http://127.0.0.1:9/download/slampipe-build.json"
+    }
+  ],
+  "body": "An early prototype of Slampipe, a 3v3 robot ramp-ball game. **Now with a test build.**\n\n**Windows (64-bit):** download `Slampipe-windows-2026-12-13-test.zip` below, unzip it, and double-click `Slampipe.exe`.\n\n**Steam Deck:** download `Slampipe-steamdeck-2026-12-13-test.tar.gz` in Desktop Mode (see the [README](http://127.0.0.1:9/readme)).\n\n**New since the inbound build of 12 Dec**\n- **The in-game updater.** The front menu says when a newer build is out, and UPDATE downloads and installs it, on Windows and on the Steam Deck, with the gamepad alone.\n- **Faster menus** for testing the notes' lines.\n- A third line.\n- A fourth line.\n- A fifth line.\n- A sixth line that shouldn't show.\n\nBuilt from commit 2222222.\n"
+}

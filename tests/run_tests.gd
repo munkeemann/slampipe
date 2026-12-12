@@ -90,6 +90,7 @@ func _init() -> void:
 	_inbound_def_call()
 	_restart_modes()
 	_drills()
+	_updater()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -5273,3 +5274,215 @@ func _drills() -> void:
 			and count(evs, "kickoff", func(e): return e.t > 0.0) == 0,   # (t 0: the new match's own tip-off)
 			"block drill: scores (%d) bring no chute (%d) or kickoff: the next attack comes from the drill" % [
 			count(evs, "goal"), count(evs, "chute_open")])
+
+
+# --- the updater (scripts/updater.gd, scripts/update_install.gd) ---
+
+## Which build is newer, GitHub's release JSON and the build file, the notes' lines; then real release-shaped archives
+## (tests/update_fixture*, from tools/update_check.py --fixtures with the build scripts' own packers) unpacked into a
+## fake game folder and put in place the Windows way (renamed aside to .old, undone when a step fails, deleted at the
+## next start) and the Steam Deck's (renamed over, in place). tools/update_check.py runs real builds end to end.
+func _updater() -> void:
+	_update_versions()
+	_update_release_json()
+	_update_files()
+
+
+func _update_versions() -> void:
+	var a := "90a5b1facfb3d401188f2de8aed0e50a9c0ba4a5"
+	var b := "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e"
+	var me := {"commit": a, "build": "2026-12-12"}
+	ok(Updater.verdict({}, {"commit": b, "date": "2026-12-13"}) == "dev"
+			and Updater.verdict({"commit": "", "build": ""}, {"commit": b}) == "dev",
+			"updater: a dev run (no build stamp) never sees an update")
+	ok(Updater.verdict(me, {"commit": a, "date": "2026-12-12"}) == "same"
+			and Updater.verdict(me, {"commit": a, "date": "2026-12-20"}) == "same"
+			and Updater.verdict(me, {"commit": a.left(7), "date": ""}) == "same"
+			and Updater.verdict(me, {"commit": a.to_upper(), "date": ""}) == "same",
+			"updater: the same commit is up to date, whatever the release's day (and a short or upper-case hash too)")
+	ok(Updater.verdict(me, {"commit": b, "date": "2026-12-13"}) == "newer"
+			and Updater.verdict(me, {"commit": b, "date": "2026-12-12"}) == "newer"
+			and Updater.verdict(me, {"commit": b, "date": ""}) == "newer",
+			"updater: another commit from the same day or later is an update (a day missing too)")
+	ok(Updater.verdict(me, {"commit": b, "date": "2026-12-11"}) == "older",
+			"updater: another commit from an earlier day isn't offered (a build of your own, ahead of the release)")
+	ok(Updater.verdict(me, {"commit": "", "date": "2026-12-13"}) == "unknown",
+			"updater: a release that doesn't say which build it is isn't offered")
+	ok(Updater.verdict({"commit": a + "+changes", "build": "2026-12-12"}, {"commit": a, "date": "2026-12-12"}) == "newer"
+			and Updater.same_commit(a + "+changes", a + "+changes") and not Updater.same_commit(a + "+changes", a)
+			and not Updater.same_commit("90a5b1f", "90a5b1e"),
+			"updater: a +changes build is a different build from its commit's release")
+	ok(Updater.is_sha(a) and Updater.is_sha("90a5b1f") and not Updater.is_sha("master") and not Updater.is_sha("90a5b1")
+			and not Updater.is_sha(a + "0"), "updater: commit hashes told from branch names")
+	ok(Updater.size_text(53233884) == "53 MB" and Updater.size_text(4200000) == "4.2 MB"
+			and Menus.day("2026-12-03") == "3 Dec 2026" and Menus.build_line(me) == "90a5b1f, 12 Dec 2026"
+			and Menus.build_line({"commit": a + "+changes", "build": "2026-01-31"}) == "90a5b1f+changes, 31 Jan 2026"
+			and Updater.stamp_text({}) == "dev run (no build stamp)",
+			"updater: sizes, days and builds read plainly (%s, %s)" % [Updater.size_text(53233884), Menus.build_line(me)])
+
+
+func _update_release_json() -> void:
+	var text := FileAccess.get_file_as_string("res://tests/update_release.json")
+	var rel := Updater.parse_release(text)
+	var win: Dictionary = rel.get("assets", {}).get("windows", {})
+	var deck: Dictionary = rel.get("assets", {}).get("linux", {})
+	ok(rel.ok and rel.tag == "build-2026-12-13-test" and rel.title == "Slampipe build, 13 Dec 2026 (the test build)"
+			and rel.published.begins_with("2026-12-13") and rel.info_url.ends_with("/slampipe-build.json"),
+			"updater: GitHub's release JSON: tag, title, day, the build file (%s, '%s')" % [rel.get("tag"), rel.get("title")])
+	ok(win.get("name") == "Slampipe-windows-2026-12-13-test.zip" and int(win.get("size")) == 53233884
+			and String(win.get("url")).ends_with(".zip") and win.get("sha256") == ""
+			and deck.get("name") == "Slampipe-steamdeck-2026-12-13-test.tar.gz" and int(deck.get("size")) == 43623943
+			and deck.get("sha256") == "fde04f2870dc8182a60574ca4a12754bac607c28bc73996e9d3040f6b3616911",
+			"updater: each system's archive found by name, with its size and GitHub's checksum (none: '')")
+	ok(rel.commit == "" and Updater.verdict({"commit": "90a5b1f", "build": "2026-12-12"}, rel) == "unknown",
+			"updater: a release tagged at a branch ('master') says no commit by itself")
+	var info := Updater.parse_info(JSON.stringify({"commit": "0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e0e2e", "date": "2026-12-13",
+			"files": {"windows": {"name": "x.zip", "size": 53233884, "sha256": "AB" + "cd".repeat(31)},
+			"linux": {"size": 1, "sha256": "ff"}}}))
+	Updater.apply_info(rel, info)
+	ok(info.ok and rel.commit.begins_with("0e2e") and rel.date == "2026-12-13"
+			and rel.assets.windows.sha256 == "ab" + "cd".repeat(31)
+			and rel.assets.linux.sha256 == "fde04f2870dc8182a60574ca4a12754bac607c28bc73996e9d3040f6b3616911"
+			and Updater.verdict({"commit": "90a5b1f", "build": "2026-12-12"}, rel) == "newer",
+			"updater: slampipe-build.json gives the commit and day, and a checksum where GitHub gave none")
+	var tagged := Updater.parse_release(JSON.stringify({"tag_name": "t", "name": null, "body": null, "assets": [],
+			"target_commitish": "90A5B1FACFB3D401188F2DE8AED0E50A9C0BA4A5", "published_at": "2026-12-12T16:46:57Z"}))
+	ok(tagged.ok and tagged.title == "t" and tagged.notes == "" and tagged.commit == "90a5b1facfb3d401188f2de8aed0e50a9c0ba4a5"
+			and tagged.date == "2026-12-12" and tagged.assets.is_empty(),
+			"updater: without the build file, the commit the release was tagged at (no name: the tag; nulls are '')")
+	var bad := [Updater.parse_release("<html>rate limited</html>"), Updater.parse_release("{}"),
+			Updater.parse_release("[1, 2]"), Updater.parse_release(JSON.stringify({"tag_name": "x", "assets": "no"}))]
+	ok(bad.all(func(r): return not r.ok and String(r.why).length() > 10) and not Updater.parse_info("nope").ok
+			and not Updater.parse_info("{}").ok, "updater: anything but a release is refused in plain words")
+	var lines := Updater.notes(rel.notes)
+	ok(lines.size() == 5 and lines[0] == "New since the inbound build of 12 Dec" and lines[1].begins_with("- The in-game updater.")
+			and lines[1].ends_with(" ...") and lines[1].length() <= 114 and not "**" in lines[1] and lines[4] == "- A fourth line.",
+			"updater: the notes' first lines: from 'New ...', plain text, long lines cut (%s)" % [lines])
+	var top := Updater.notes("**Bold** start with `code` and a [link](http://x/y).\n\n- two\n- three", 2)
+	ok(Array(top) == ["Bold start with code and a link.", "- two"],
+			"updater: notes without a 'New' part start at the top (%s)" % [top])
+	ok(Updater.net_words(HTTPRequest.RESULT_CANT_CONNECT).contains("connect")
+			and Updater.net_words(HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR).contains("secure connection")
+			and Updater.net_words(HTTPRequest.RESULT_DOWNLOAD_FILE_WRITE_ERROR).contains("disk"),
+			"updater: network failures in plain words")
+
+
+## A fake game folder: these files (name -> text) under a fresh temp folder; returns the folder.
+func _fake_folder(root: String, name: String, files: Dictionary) -> String:
+	var d := root.path_join(name)
+	UpdateInstall.remove_tree(d)
+	DirAccess.make_dir_recursive_absolute(d)
+	for f in files:
+		DirAccess.make_dir_recursive_absolute(d.path_join(f).get_base_dir())
+		var fa := FileAccess.open(d.path_join(f), FileAccess.WRITE)
+		fa.store_buffer(String(files[f]).to_utf8_buffer())
+		fa.close()
+	return d
+
+
+func _sorted(names: PackedStringArray) -> Array:
+	var a := Array(names)
+	a.sort()
+	return a
+
+
+func _text(path: String) -> String:
+	return FileAccess.get_file_as_string(path) if FileAccess.file_exists(path) else "<none>"
+
+
+func _update_files() -> void:
+	var root := OS.get_temp_dir().replace("\\", "/").path_join("slampipe-update-test-%d" % OS.get_process_id())
+	UpdateInstall.remove_tree(root)
+	DirAccess.make_dir_recursive_absolute(root)
+	var zip := ProjectSettings.globalize_path("res://tests/update_fixture.zip")
+	var tgz := ProjectSettings.globalize_path("res://tests/update_fixture.tar.gz")
+	ok(UpdateInstall.safe_rel("./Slampipe/x.txt") == "Slampipe/x.txt" and UpdateInstall.safe_rel("a\\b") == "a/b"
+			and UpdateInstall.safe_rel("../x") == "" and UpdateInstall.safe_rel("a/../../x") == ""
+			and UpdateInstall.safe_rel("/etc/passwd") == "" and UpdateInstall.safe_rel("C:/x") == "",
+			"updater: archive paths made safe (nothing absolute, nothing climbing out with ..)")
+
+	# Windows: the zip into a game folder of the old build's files, plus one of the player's.
+	var game := _fake_folder(root, "win", {"Slampipe.exe": "MZ old exe", "steady_locale.dll": "MZ old dll",
+			"README.txt": "old readme", "my notes.txt": "mine"})
+	var exe := game.path_join("Slampipe.exe")
+	var stage := UpdateInstall.stage_dir(exe)
+	ok(UpdateInstall.prepare(exe, 1000) == "" and DirAccess.dir_exists_absolute(stage),
+			"updater: the staging folder goes next to the game (%s)" % stage.get_file())
+	var u := UpdateInstall.unpack_zip(zip, stage.path_join("new"))
+	var names: Array = u.get("files", []).map(func(f): return f.path)
+	ok(u.ok and names == ["Slampipe/README.txt", "Slampipe/Slampipe.exe", "Slampipe/steady_locale.dll"],
+			"updater: the release zip unpacks (%s)" % [names])
+	var p := UpdateInstall.plan("windows", stage.path_join("new"), exe)
+	var tos: Array = p.get("moves", []).map(func(mv): return String(mv[1]).get_file())
+	ok(p.ok and tos == ["Slampipe.exe", "README.txt", "steady_locale.dll"] and String(p.moves[0][1]) == exe,
+			"updater: the plan puts the program on this game's own file first, the rest beside it (%s)" % [tos])
+	var s := UpdateInstall.swap(p.moves, true, stage)
+	ok(s.ok and _text(exe) == "MZ fixture exe\n" and _text(game.path_join("README.txt")) == "fixture readme (windows)\n"
+			and _text(exe + ".old") == "MZ old exe" and _text(game.path_join("steady_locale.dll.old")) == "MZ old dll"
+			and _text(game.path_join("my notes.txt")) == "mine" and s.olds.size() == 3
+			and _text(stage.path_join("old.txt")).split("\n", false).size() == 3,
+			"updater (Windows): the new files in place, the old ones renamed .old and listed for the next start")
+	UpdateInstall.clear_stage(stage)
+	ok(UpdateInstall.cleanup(exe) and not FileAccess.file_exists(exe + ".old")
+			and not FileAccess.file_exists(game.path_join("README.txt.old")) and not DirAccess.dir_exists_absolute(stage)
+			and _sorted(DirAccess.get_files_at(game)) == ["README.txt", "Slampipe.exe", "my notes.txt", "steady_locale.dll"],
+			"updater (Windows): the next start deletes the .old files and the staging folder, nothing else (%s)" % [
+			Array(DirAccess.get_files_at(game))])
+	# A step that can't be done (an old copy that can't be deleted: here a folder in its way): every step is undone.
+	game = _fake_folder(root, "win2", {"Slampipe.exe": "MZ old exe", "steady_locale.dll": "MZ old dll",
+			"README.txt": "old readme", "steady_locale.dll.old/blocker.txt": "x"})
+	exe = game.path_join("Slampipe.exe")
+	stage = UpdateInstall.stage_dir(exe)
+	UpdateInstall.prepare(exe, 1000)
+	UpdateInstall.unpack_zip(zip, stage.path_join("new"))
+	s = UpdateInstall.swap(UpdateInstall.plan("windows", stage.path_join("new"), exe).moves, true, stage)
+	UpdateInstall.clear_stage(stage)
+	ok(not s.ok and String(s.why).contains("steady_locale.dll") and _text(exe) == "MZ old exe"
+			and _text(game.path_join("README.txt")) == "old readme" and _text(game.path_join("steady_locale.dll")) == "MZ old dll"
+			and not FileAccess.file_exists(exe + ".old") and not FileAccess.file_exists(game.path_join("README.txt.old"))
+			and not DirAccess.dir_exists_absolute(stage),
+			"updater (Windows): a step that fails undoes the rest: the game is exactly as it was ('%s')" % s.get("why", ""))
+
+	# The Steam Deck: the .tar.gz (pax headers, a long name in a subfolder) onto a fake Slampipe folder.
+	var deck := _fake_folder(root, "deck", {"Slampipe.x86_64": "\u007fELF old", "README.txt": "old readme",
+			"my notes.txt": "mine"})
+	var bin := deck.path_join("Slampipe.x86_64")
+	stage = UpdateInstall.stage_dir(bin)
+	UpdateInstall.prepare(bin, 1000)
+	u = UpdateInstall.unpack_tar_gz(tgz, stage.path_join("new"))
+	var modes := {}
+	for f in u.get("files", []):
+		modes[String(f.path).get_file().left(12)] = f.mode
+	ok(u.ok and u.files.size() == 3 and modes.get("Slampipe.x86") == 493 and modes.get("README.txt") == 420
+			and modes.get("a_file_with_") == 420 and String(u.files[2].path).length() > 100,
+			"updater: the Deck's .tar.gz unpacks with its modes and a long (pax) name (%s)" % [modes])
+	p = UpdateInstall.plan("linux", stage.path_join("new"), bin)
+	s = UpdateInstall.swap(p.moves, false, stage)
+	UpdateInstall.clear_stage(stage)
+	var left := _sorted(DirAccess.get_files_at(deck))
+	ok(p.ok and s.ok and _text(bin) == "\u007fELF fixture binary\n" and _text(deck.path_join("README.txt")) == "fixture readme (deck)\n"
+			and left == ["README.txt", "Slampipe.x86_64", "my notes.txt"] and DirAccess.get_files_at(deck.path_join("extras")).size() == 1
+			and not DirAccess.dir_exists_absolute(stage),
+			"updater (Deck): the program and README.txt replaced in place under the same names, nothing left over (%s)" % [left])
+	# What isn't a build for this system, or isn't an archive at all.
+	ok(not UpdateInstall.plan("windows", stage.path_join("nothing"), exe).ok
+			and String(UpdateInstall.plan("linux", _fake_folder(root, "fakewin", {"Slampipe/Slampipe.x86_64": "MZ not elf"}), bin).why).contains("isn't a Linux program"),
+			"updater: an archive without this system's program, or with the wrong kind, is refused")
+	var junk := _fake_folder(root, "junk", {"junk.zip": "this is not a zip file at all, not even close",
+			"cut.tar.gz": ""})
+	var cut := FileAccess.get_file_as_bytes(tgz)
+	var cf := FileAccess.open(junk.path_join("cut.tar.gz"), FileAccess.WRITE)
+	cf.store_buffer(cut.slice(0, cut.size() / 2))
+	cf.close()
+	var r1 := UpdateInstall.unpack_zip(junk.path_join("junk.zip"), junk.path_join("out1"))
+	var r2 := UpdateInstall.unpack_tar_gz(junk.path_join("junk.zip"), junk.path_join("out2"))
+	var r3 := UpdateInstall.unpack_tar_gz(junk.path_join("cut.tar.gz"), junk.path_join("out3"))
+	var r4 := UpdateInstall.unpack_tar_gz(ProjectSettings.globalize_path("res://tests/update_fixture_evil.tar.gz"), junk.path_join("out4"))
+	ok(not r1.ok and not r2.ok and not r3.ok and not r4.ok and String(r4.why).contains("bad name")
+			and not FileAccess.file_exists(root.path_join("evil.txt")) and not FileAccess.file_exists(junk.path_join("evil.txt")),
+			"updater: a zip or .tar.gz that isn't one, one cut short, and one climbing out with .. are refused (%s / %s / %s / %s)" % [
+			r1.get("why"), r2.get("why"), r3.get("why"), r4.get("why")])
+	ok(UpdateInstall.prepare(root.path_join("junk/junk.zip/inside/Slampipe.exe"), 1000).contains("isn't allowed to write")
+			and UpdateInstall.no_write_words("C:/Program Files/Slampipe").contains("can't change its own files in Program Files"),
+			"updater: a folder Slampipe can't write in says so (and names Program Files)")
+	UpdateInstall.remove_tree(root)

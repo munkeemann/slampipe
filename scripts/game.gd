@@ -39,6 +39,8 @@ extends Node3D
 ##                           --start-when=N   (host) start the match once N spots are taken from other PCs
 ##                           --net-test, --net-goal-at=S, --net-rematch-at=S, --net-build=X, --leave-after=S|goal,
 ##                                       --net-pick=ROLE (tools/net_check.py)
+##                           --update-check, --update-now, --update-url=URL, --update-platform=, --update-target=,
+##                                       --update-curl, --updated   the updater (scripts/updater.gd; tools/update_check.py)
 ## Online (scripts/net/net.gd): the host runs everything as above; a joined PC's devices are "net<peer>:<dev>" in its
 ## joined list and their robots get their intents from the network (Net.host_intents). A client mirrors the host's
 ## match (Net.client_advance) instead of stepping its own, and sends its people's intents (Net.send_intents).
@@ -99,11 +101,25 @@ var _paused_note := 0.0         # a client: when "PAUSED BY THE HOST" last went 
 var _host_ball := {}            # a client: the host's shot power, pass speed and pace for its match (net_start)
 var _host_rules := {}           # a client: the host's contact rules for its match (net_start; Match.RULES)
 var _host_restart := {}         # a client: the host's restart after a score for its match (net_start; Match.RESTART_RULES)
+var updater: Updater            # the in-game updater (scripts/updater.gd): the front menu's corner and the update screen
 
 
 func _ready() -> void:
 	Steady.begin()
 	Settings.begin()
+	var args := OS.get_cmdline_user_args()
+	updater = Updater.new()
+	updater.name = "Updater"
+	add_child(updater)
+	updater.begin(args)   # (tidies up after an update first)
+	if updater.headless_mode != "":
+		# --update-check / --update-now (tools/update_check.py): no arena, no menus, just the updater.
+		set_process(false)
+		set_physics_process(false)
+		set_process_input(false)
+		set_process_unhandled_input(false)
+		updater.run_headless()
+		return
 	_menu_keys()
 	arena_view = ArenaView.new()
 	add_child(arena_view)
@@ -136,7 +152,9 @@ func _ready() -> void:
 	add_child(net)
 	apply_settings()
 	Settings.apply_display()
-	var args := OS.get_cmdline_user_args()
+	updater.changed.connect(menus.update_changed)
+	menus.update_changed()
+	updater.check_soon()   # (2 s in, on threads, quiet if it fails; never in a dev run or headless)
 	for a in args:
 		if a.begins_with("--skill="):
 			var want := float(a.substr(8))
@@ -351,7 +369,8 @@ func join_game(addr: String, port: int) -> String:
 	return err
 
 
-## Net: joining failed (no answer, or the host refused): the join screen says why.
+## Net: joining failed (no answer, or the host refused): the join screen says why. Turned away for another build
+## ("Update your game"), its UPDATE button has the focus.
 func net_failed(why: String) -> void:
 	if mode == Mode.MENU:
 		menus.show_screen("join")
@@ -359,6 +378,17 @@ func net_failed(why: String) -> void:
 		enter_menu("join")
 	net.status = why
 	net.status_bad = true
+	menus.focus_join_update()
+
+
+# --- updating (scripts/updater.gd) ---
+
+## The front menu's corner button and the join screen's UPDATE: the update screen, and a fresh check unless an update
+## is already waiting (or on its way).
+func open_update(from: String) -> void:
+	menus.open_update(from)
+	if updater.state in ["idle", "none", "older", "unknown", "error"]:
+		updater.check()
 
 
 ## Net: the connection to the host is gone (it left, or the line dropped): back to the front menu, saying so.
