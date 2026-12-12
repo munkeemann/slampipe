@@ -8,6 +8,8 @@ extends SceneTree
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
 ##   [--shot-power=120 --pass-speed=130]  the match's shot power and pass speed in % (the Settings; default
 ##   Match.SHOT_POWER / PASS_SPEED_X; 100 is the robots' own arms)
+##   [--speed-scale=145 --accel-ramp=1.75 --accel-curve=on --mound-fix=100]  the Developer settings (Match.speed_scale
+##   in %, accel_ramp in s, accel_curve on/off, mound_fix in %; defaults Match.SPEED_SCALE / ACCEL_RAMP, on, 100)
 ##   [--kickoff=0|1 --kick-time=5 --kick-onside=10]  the restart after a score: 1 (default) the kickoff (Match: "the
 ##   kickoff"), 0 the old restart with the ball in hand; the kicker's time and the onside distance
 ## Ends with a pace block: points a match, seconds from one score to the next, seconds a possession, and how often the
@@ -31,6 +33,10 @@ func _init() -> void:
 	var skill := float(opts.skill)
 	var shot_power := float(opts.get("shot-power", Match.SHOT_POWER * 100.0)) / 100.0
 	var pass_speed := float(opts.get("pass-speed", Match.PASS_SPEED_X * 100.0)) / 100.0
+	var speed_scale := float(opts.get("speed-scale", Match.SPEED_SCALE * 100.0)) / 100.0
+	var accel_ramp := float(opts.get("accel-ramp", Match.ACCEL_RAMP))
+	var accel_curve: bool = opts.get("accel-curve", "on") != "off"
+	var mound_fix := float(opts.get("mound-fix", 100.0)) / 100.0
 	var skill2 := float(opts.get("skill2", opts.skill))
 	var teams = _team_roles(opts)
 	if teams == null:
@@ -54,6 +60,10 @@ func _init() -> void:
 		var m := Match.new(seed_value) if teams.is_empty() else Match.new(seed_value, teams)
 		m.shot_power = shot_power
 		m.pass_speed = pass_speed
+		m.speed_scale = speed_scale
+		m.accel_ramp = accel_ramp
+		m.accel_curve = accel_curve
+		m.mound_fix = mound_fix
 		m.kick_rule = opts.get("kickoff", "1") != "0"
 		m.kick_time = float(opts.get("kick-time", Match.KICK_TIME))
 		m.kick_onside = float(opts.get("kick-onside", Match.KICK_ONSIDE))
@@ -137,8 +147,9 @@ func _init() -> void:
 			out.store_line(JSON.stringify(tally.record(seed_value, [skill, skill2], m)))
 	if out != null:
 		out.close()
-	print("--- %d games, %.1f s real time, shot power %d%%, pass speed %d%%" % [games, (Time.get_ticks_msec() - t0) / 1000.0,
-			roundi(shot_power * 100.0), roundi(pass_speed * 100.0)])
+	print("--- %d games, %.1f s real time, shot power %d%%, pass speed %d%%, speed %d%%, ramp %s, mounds %d%%" % [games,
+			(Time.get_ticks_msec() - t0) / 1000.0, roundi(shot_power * 100.0), roundi(pass_speed * 100.0),
+			roundi(speed_scale * 100.0), ("%.2f s" % accel_ramp) if accel_curve else "off", roundi(mound_fix * 100.0)])
 	print("wins: orange %d, teal %d, unfinished %d; points %d - %d" % [wins[0], wins[1], wins[2], points[0], points[1]])
 	var keys := total.keys()
 	keys.sort()

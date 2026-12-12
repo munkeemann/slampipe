@@ -32,8 +32,20 @@ const SPEC := {
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
-	# The Developer page (Menus.DEV_ROWS): try-outs to play with, each person's own (online too: they go with their
-	# intents). Off and the defaults are the game as it plays without them.
+	# The Developer page (Menus.DEV_ROWS): numbers and try-outs to play with. The directional try-outs below are each
+	# person's own (online too: they go with their intents); off and the defaults are the game as it plays without them.
+	# The pace (Match.SPEED_SCALE), the Developer page's SPEED rows: how fast the robots run (1 is the game before 12 Dec),
+	# how long the medium takes to get to 90% of its sprint, the ramp on or off (off: the old even push), and how much the
+	# mounds and the air keep the old pace. Game rules, not a person's own: a match takes them as it starts
+	# (Game.ball_power); online, the host's.
+	"speed_scale": {"section": "developer", "def": Match.SPEED_SCALE, "lo": 0.8, "hi": 2.0, "step": 0.05,
+			"help": "How fast every robot runs; 100% is the game before 12 Dec. Online, the host's counts."},
+	"accel_ramp": {"section": "developer", "def": Match.ACCEL_RAMP, "lo": 0.5, "hi": 3.0, "step": 0.25,
+			"help": "Seconds a Vector takes to reach 90% of its sprint from standing; the others in their ratios."},
+	"accel_curve": {"section": "developer", "def": true,
+			"help": "On: a quick first step that eases off near top speed. Off: the old even push. Online, the host's."},
+	"mound_fix": {"section": "developer", "def": 1.0, "lo": 0.0, "hi": 1.0, "step": 0.1,
+			"help": "How much the mounds and jumps keep their old feel at the new speed. 100%: launches as before."},
 	"dir_pass": {"section": "developer", "def": false,
 			"help": "Throw with the crosshair off the hoop: the pass goes the way the left stick points as you let go."},
 	"hoop_wedge": {"section": "developer", "def": Match.HOOP_WEDGE, "lo": 10.0, "hi": 45.0, "step": 1.0, "fmt": "±%d°",
@@ -226,8 +238,10 @@ static func text_for(key: String, v: Variant) -> String:
 			return ["Easy", "Normal", "Hard"][v]
 		"music_vol", "sfx_vol":
 			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
-		"shot_power", "pass_speed":
+		"shot_power", "pass_speed", "speed_scale", "mound_fix":
 			return "%d%%" % roundi(v * 100.0)
+		"accel_ramp":
+			return "%.2f s" % v
 		"net_port":
 			return str(int(v))
 	return "On" if v else "Off"

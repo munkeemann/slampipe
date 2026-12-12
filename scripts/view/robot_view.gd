@@ -1583,6 +1583,11 @@ func _update_pieces(a: Athlete, p: Vector3, dt: float) -> void:
 				q = (Quaternion(pc.spin / sa, sa * Athlete.GETUP_TIME * (k - 0.5 * k * k)) * q).normalized()
 			pc.rot = q.slerp(slot.basis.get_rotation_quaternion(), e)
 			pc.pos = pc.from_pos.lerp(slot.origin, e) + Vector3.UP * (pc.arc * sin(PI * k))
+			# A straight line home from a piece lying on a mound's slope can dip under the slope: keep it on top.
+			var ph := Basis(pc.rot)
+			var hs := pc.half * _size
+			var sy := absf(ph.x.y) * hs.x + absf(ph.y.y) * hs.y + absf(ph.z.y) * hs.z
+			pc.pos.y = maxf(pc.pos.y, Arena.ground_y(pc.pos.x, pc.pos.z) + sy)
 			pc.node.global_transform = Transform3D(Basis(pc.rot).scaled(_scale3), pc.pos)
 		return
 	var steps := maxi(1, ceili(dt / SUBSTEP))

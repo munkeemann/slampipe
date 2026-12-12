@@ -23,15 +23,18 @@ const TIPOFF_HOLD := 3.0 * TIPOFF_BEAT
 const DROP_Y := 24.0            # m: the ball hangs (and drops from) this high, 2 m under the ceiling
 const DROP_OFF := 1.2           # m: and up to this far off the centre spot, somewhere new each match
 const TIPOFF_ANGLE := 60.0      # degrees: the side spots on the ring, round from straight behind the centre
-# How far out each class stands (m): the heavy gets going slowest, the light fastest, so sprinting straight in they
-# all get under the ball within about a tenth of a second of each other, a moment before it comes down.
-const TIPOFF_RING := {"crusher": 8.0, "dasher": 10.8, "hopper": 13.4}
+# How far out each class stands: as far as it sprints from a standstill in TIPOFF_RUN s at the match's pace
+# (Athlete.sprint_dist; at the default pace the heavy 7.8 m, the medium 11.3, the light 15.1), so sprinting straight in
+# they all get under the ball together, a moment before it comes down (it falls to hand height in about 1.5 s).
+const TIPOFF_RUN := 1.3
 const LINEUP := ["crusher", "dasher", "hopper"]   # a team's robots by slot when nobody picks: one of each
 const GOAL_TIME := 2.6
 const POINTS_THROW := 2
 const POINTS_DUNK := 3
 const PASS_SPEED := 19.0
-const HARD_HIT := 12.0         # impact (see hit_impact) a tackle needs to blow someone apart; less is a bump
+# An impact (see hit_impact) is a speed, so it goes with the pace (Athlete.set_pace): x Athlete.pace of these.
+const HARD_HIT_1 := 12.0       # the impact a tackle needs to blow someone apart (at pace 1); less is a bump
+static var HARD_HIT := HARD_HIT_1 * Athlete.PACE
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
@@ -87,7 +90,8 @@ const SWIPE_REACH := 1.2       # a swipe takes the ball if it's this close to th
 const SWIPE_BODY := 0.3        # a swipe that gets this close to the carrier (on top of both radii) without the ball whiffs
 const STRIP_SPEED := 6.0       # a stripped ball flies off along the shoulder's lunge this fast (and up STRIP_UP)
 const STRIP_UP := 3.5
-const BUMP_IMPACT := 8.0       # a shoulder's bump shoves at least this hard
+const BUMP_IMPACT_1 := 8.0     # a shoulder's bump shoves at least this hard (at pace 1)
+static var BUMP_IMPACT := BUMP_IMPACT_1 * Athlete.PACE
 const BUMP_STAGGER := 0.6
 const TRUCK_REACH := 0.3       # the truck runs into defenders this close in front of him (on top of both radii)
 # The ball hand: a carrier cutting toward one side wants the ball in that hand, judged by which way it runs up or down
@@ -135,6 +139,17 @@ const INHERIT := 0.6            # share of the thrower's velocity the ball leave
 # full-power shot reaches about 40 m (27 at 1); passes fly 30% quicker.
 const SHOT_POWER := 1.2
 const PASS_SPEED_X := 1.3
+# The pace (Athlete.set_pace): the Developer settings, the same for everyone in a match like the ball's two (Game sets
+# them as a match starts; online the host's, Net's START). Every new Match starts at the defaults.
+#   speed_scale: x every speed along the ground (1 is the game before 12 Dec; 1.45 is the user's "about 40% faster").
+#     Passes still outrun every carrier: the slowest pass flies 19 x PASS_SPEED_X = 24.7 m/s, the fastest carrier (the
+#     light boosting with the ball) runs 19.1 m/s, 17.5 sprinting; so the throws and the arms stay as they were.
+#   accel_ramp: s the medium takes to get to 90% of its sprint from a standstill (Athlete.RAMP_TIME); the others in
+#     their ratios.
+#   accel_curve: the ramp on; off, the old even push (top speed in half a second), x the speed scale.
+#   mound_fix: 0..1, how much the mounds and the air keep the old pace (Athlete.MOUND_BLEND, air_div).
+const SPEED_SCALE := Athlete.PACE
+const ACCEL_RAMP := Athlete.RAMP_TIME
 # Directional passing and tackles: each person's own try-out modes (Intent.dir_pass / dir_tackle, from Settings'
 # Developer page; bots never use them, and off is the game as it always played).
 # The hoop wedge decides a press of throw with the ball: the crosshair's heading (flat) within it stays a shot, exactly
@@ -183,6 +198,22 @@ var shot_error_scale := 1.0    # tests set 0 for perfect throws
 var possession := [0.0, 0.0]
 var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
 var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
+var speed_scale := SPEED_SCALE:  # the pace (see SPEED_SCALE): setting any of these four sets Athlete's
+	set(v):
+		speed_scale = v
+		_pace()
+var accel_ramp := ACCEL_RAMP:
+	set(v):
+		accel_ramp = v
+		_pace()
+var accel_curve := true:
+	set(v):
+		accel_curve = v
+		_pace()
+var mound_fix := 1.0:
+	set(v):
+		mound_fix = v
+		_pace()
 var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
 var kick_rule := KICK_RULE     # the kickoff after a score (see "the kickoff"); off: kickoff()'s old restart
 var kick_time := KICK_TIME
@@ -203,6 +234,7 @@ static func team_name(team: int) -> String:
 ## [orange's, teal's] (the join screen's picks, fill_lineup; tools/selfplay.gd's --orange / --teal).
 func _init(seed_value: int = 1, roles: Array = LINEUP) -> void:
 	rng.seed = seed_value
+	_pace()
 	var per_team := not roles.is_empty() and roles[0] is Array
 	for team in 2:
 		var list: Array = roles[team] if per_team else roles
@@ -214,6 +246,16 @@ func _init(seed_value: int = 1, roles: Array = LINEUP) -> void:
 			a.label = "%s %d" % [team_name(team).substr(0, 1), i + 1]
 			athletes.append(a)
 	kickoff()
+
+
+## The match's pace into Athlete (and the impacts that go with it). At the tip-off, before the drop, everyone moves to
+## their ring for the new pace.
+func _pace() -> void:
+	Athlete.set_pace(speed_scale, accel_ramp, accel_curve, mound_fix)
+	HARD_HIT = HARD_HIT_1 * Athlete.pace
+	BUMP_IMPACT = BUMP_IMPACT_1 * Athlete.pace
+	if phase == Phase.KICKOFF and ball.tipoff and not athletes.is_empty():
+		_tipoff_places(ball.pos)
 
 
 ## A team's line-up for the join screen's picks: picks[slot] is the robot a person plays there, "" where a bot plays.
@@ -306,7 +348,7 @@ func kickoff() -> void:
 ## on its own left and right. The other team's ring is this one turned half round the centre spot (not mirrored, so
 ## its left and right, and the ball's hands, match), and each class faces its opposite number across the circle.
 static func tipoff_spot(team: int, slot: int, role: String) -> Vector3:
-	var r: float = TIPOFF_RING.get(role, 11.0)
+	var r := Athlete.sprint_dist(role if Athlete.ROLES.has(role) else "dasher", TIPOFF_RUN)
 	var ang := deg_to_rad(TIPOFF_ANGLE) * (0.0 if slot % 3 == 0 else (-1.0 if slot % 3 == 1 else 1.0))
 	var s := attack_side(team)
 	return Vector3(s * r * sin(ang), 0.0, -s * r * cos(ang))
@@ -315,14 +357,9 @@ static func tipoff_spot(team: int, slot: int, role: String) -> Vector3:
 ## The opening: everyone on the ring facing the ball, the ball hanging up high over (nearly) the centre spot, and the
 ## countdown starts. Emits "kickoff" with tipoff: true and the first "tipoff_count" (3).
 func _tipoff() -> void:
-	var count := [0, 0]
 	var off := Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * DROP_OFF
 	var hang := Vector3(off.x, DROP_Y, off.y)
-	for a in athletes:
-		var sp := tipoff_spot(a.team, count[a.team], a.role)
-		count[a.team] += 1
-		var face := Vector3(hang.x - sp.x, 0, hang.z - sp.z)
-		a.spawn(sp.x, sp.z, face.normalized() if face.length() > 0.1 else Vector3(0, 0, attack_side(a.team)))
+	_tipoff_places(hang)
 	ball.holder = null
 	ball.pos = hang
 	ball.prev_pos = ball.pos
@@ -340,6 +377,16 @@ func _tipoff() -> void:
 	phase_t = TIPOFF_HOLD
 	_event({"type": "kickoff", "team": -1, "tipoff": true, "drop_at": hang, "hold": TIPOFF_HOLD})
 	_event({"type": "tipoff_count", "n": 3})
+
+
+## Everyone on their tip-off ring (tipoff_spot), facing the ball hanging at `hang`.
+func _tipoff_places(hang: Vector3) -> void:
+	var count := [0, 0]
+	for a in athletes:
+		var sp := tipoff_spot(a.team, count[a.team], a.role)
+		count[a.team] += 1
+		var face := Vector3(hang.x - sp.x, 0, hang.z - sp.z)
+		a.spawn(sp.x, sp.z, face.normalized() if face.length() > 0.1 else Vector3(0, 0, attack_side(a.team)))
 
 
 ## Where the tip-off ball will come down (on the floor under it), or where it hangs before the drop.
@@ -853,7 +900,6 @@ func _lead_pass(a: Athlete, r: Athlete, extra: Dictionary = {}) -> void:
 		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
 	else:
 		var c := r.center()
-		var rv := Vector3(r.vel.x, 0, r.vel.z)
 		target = c
 		for i in 4:   # lead the receiver: where they'll be when the ball arrives (the arm may make it a lob)
 			var d0 := target - from
@@ -862,7 +908,7 @@ func _lead_pass(a: Athlete, r: Athlete, extra: Dictionary = {}) -> void:
 			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
 					a.arm * pace, w)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
-			target = c + rv * est
+			target = c + r.run_ahead(est)   # (still speeding up the ramp, maybe)
 		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
 	var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * pace), 0.25 / pace, 1.6)

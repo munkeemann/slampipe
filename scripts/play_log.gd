@@ -14,6 +14,7 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
+##            speed_scale / accel_ramp / accel_curve / mound_fix (the match's pace: Match.speed_scale),
 ##            kickoff / kick_time / kick_onside (the match's kickoff rules: Match.kick_rule, kick_time, kick_onside),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
@@ -181,6 +182,7 @@ func match_start(g: Node) -> void:
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
+			"speed_scale": m.speed_scale, "accel_ramp": m.accel_ramp, "accel_curve": m.accel_curve, "mound_fix": m.mound_fix,
 			"kickoff": m.kick_rule, "kick_time": m.kick_time, "kick_onside": m.kick_onside,
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})

@@ -337,10 +337,15 @@ func _tackle_from_behind() -> void:
 
 
 ## The same set-ups recorded at a8aad83 (before the class melee moves) as tests/heavy_tackle_ref.json: every hit (who,
-## impact, hard, aoe, tick) and, 6 ticks after the first, everyone's state, position and velocity.
-func heavy_ref() -> Dictionary:
+## impact, hard, aoe, tick) and, 6 ticks after the first, everyone's state, position and velocity. At `pace` (1 with
+## the ramp off: the game as it was then) or the match's default pace.
+func heavy_ref(pace: float = Match.SPEED_SCALE, curve: bool = true) -> Dictionary:
 	var out := {}
-	var m := fresh()
+	var paced := func(mt: Match) -> Match:
+		mt.speed_scale = pace
+		mt.accel_curve = curve
+		return mt
+	var m: Match = paced.call(fresh())
 	var c := m.athletes[4]
 	var h := m.athletes[0]
 	c.spawn(0.0, 6.0, Vector3(0, 0, -1))
@@ -351,7 +356,7 @@ func heavy_ref() -> Dictionary:
 		h.intent.move = Vector3(0, 0, 1)
 		h.intent.sprint = true
 		h.intent.tackle = c.pos.z - h.pos.z < 2.6 and c.state == Athlete.State.RUN)
-	m = fresh()
+	m = paced.call(fresh())
 	c = m.athletes[4]
 	h = m.athletes[0]
 	c.spawn(0.0, 2.0, Vector3(0, 0, 1))
@@ -366,7 +371,7 @@ func heavy_ref() -> Dictionary:
 	for spec in [["side_sprint", Vector3(0, 0, 1), Athlete.SPRINT_SPEED * 0.82], ["side_run", Vector3(0, 0, 1), Athlete.RUN_SPEED * 0.82],
 			["side_stand", Vector3(0, 0, 1), 0.0], ["shallow", Vector3(0.94, 0, 0.34).normalized(), Athlete.SPRINT_SPEED * 0.82],
 			["head_on_angle", Vector3(-0.5, 0, 0.87).normalized(), Athlete.RUN_SPEED * 0.82]]:
-		m = fresh()
+		m = paced.call(fresh())
 		c = m.athletes[4]
 		h = m.athletes[0]
 		var approach: Vector3 = spec[1]
@@ -380,7 +385,7 @@ func heavy_ref() -> Dictionary:
 			c.intent.move = Vector3(1, 0, 0)
 			h.intent.move = approach
 			h.intent.tackle = i == 0)
-	m = fresh()
+	m = paced.call(fresh())
 	h = m.athletes[0]
 	var near := [m.athletes[4], m.athletes[5], m.athletes[3]]
 	h.spawn(0.0, -3.0, Vector3(0, 0, 1))
@@ -392,7 +397,7 @@ func heavy_ref() -> Dictionary:
 		h.intent.move = Vector3(0, 0, 1)
 		h.intent.sprint = true
 		h.intent.tackle = i == 0)
-	m = fresh()
+	m = paced.call(fresh())
 	h = m.athletes[0]
 	c = m.athletes[4]
 	h.spawn(0.0, -2.2, Vector3(0, 0, 1))
@@ -426,21 +431,33 @@ func _probe(m: Match, ticks: int, each: Callable) -> Dictionary:
 	return {"hits": hits, "after": snap}
 
 
-## The heavy's tackle (his melee without the ball) is exactly what it was before the class moves.
+## The heavy's tackle (his melee without the ball) is exactly what it was before the class moves, at pace 1 with the
+## ramp off (the game as it was then); and at the match's pace, faster, every set-up still ends the same way: the same
+## hits on the same robots, blown apart or bumped as before (an impact is a speed, and HARD_HIT goes with the pace).
 func _heavy_unchanged() -> void:
 	var ref = JSON.parse_string(FileAccess.get_file_as_string("res://tests/heavy_tackle_ref.json"))
-	var now = JSON.parse_string(JSON.stringify(heavy_ref()))
+	var now = JSON.parse_string(JSON.stringify(heavy_ref(1.0, false)))
+	var paced = JSON.parse_string(JSON.stringify(heavy_ref()))
 	ok(ref is Dictionary and ref.size() == 9, "the heavy's reference tackles load (tests/heavy_tackle_ref.json)")
 	if not ref is Dictionary:
 		return
 	for k in ref:
 		var same: bool = JSON.stringify(ref[k]) == JSON.stringify(now.get(k, {}))
 		var hits := []
+		var ends := []
 		for h in ref[k].hits:
 			hits.append("%s %.1f" % ["apart" if h.hard else "bump", h.impact])
-		ok(same, "the heavy's tackle is unchanged: %s (%s)" % [k, ", ".join(hits) if not hits.is_empty() else "no hit"])
+			ends.append([h.by, h.on, h.hard, h.aoe])
+		ok(same, "the heavy's tackle is unchanged at pace 1: %s (%s)" % [k, ", ".join(hits) if not hits.is_empty() else "no hit"])
 		if not same:
 			print("    was ", JSON.stringify(ref[k]), "\n    now ", JSON.stringify(now.get(k, {})))
+		var ends_now := []
+		var hits_now := []
+		for h in (paced.get(k, {}) as Dictionary).get("hits", []):
+			ends_now.append([h.by, h.on, h.hard, h.aoe])
+			hits_now.append("%s %.1f" % ["apart" if h.hard else "bump", h.impact])
+		ok(JSON.stringify(ends) == JSON.stringify(ends_now), "and at pace %.2f it ends the same way: %s (%s)" % [
+				Match.SPEED_SCALE, k, ", ".join(hits_now) if not hits_now.is_empty() else "no hit"])
 
 
 ## Orange attacks +z, so its right is -x; teal's is +x.
@@ -758,7 +775,8 @@ func _truck() -> void:
 	var turned := rad_to_deg(Vector3(0, 0, 1).angle_to(Vector3(box.f.x, 0, box.f.z)))
 	ok(not find(evs, "truck").is_empty() and absf(box.t - Athlete.TRUCK_TIME) < 2.5 * DT and dist > 4.5 and dist < 5.8,
 			"the truck charges %.1f m in %.2f s" % [dist, box.t])
-	ok(turned <= 60.0 * Athlete.TRUCK_TIME + 3.0 and turned > 20.0, "it turns slowly: %.0f degrees with the stick hard over" % turned)
+	ok(turned <= rad_to_deg(Athlete.TRUCK_TURN * Athlete.TRUCK_TIME) + 3.0 and turned > 20.0,
+			"it turns slowly: %.0f degrees with the stick hard over" % turned)
 	ok(h.has_ball, "the heavy keeps the ball")
 	# A medium and a light standing in his way: bumped aside, the light knocked down; he keeps the ball and goes on.
 	for spec in [[4, false, "medium"], [5, true, "light"]]:
@@ -2009,26 +2027,29 @@ func _momentum() -> void:
 		var m := fresh()
 		var a := m.athletes[1]
 		a.set_role(role)
-		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		a.spawn(0.0, -Arena.HALF_LEN + 1.0, Vector3(0, 0, 1))   # (room to get going and stop before the far mound)
 		var t := 0.0
-		while a.vel.length() < a.top_speed() * 0.9 and t < 3.0:
+		while a.vel.length() < a.top_speed() * 0.9 and t < 4.0:
 			a.intent.move = Vector3(0, 0, 1)
 			a.intent.sprint = true
 			m.step(DT)
 			t += DT
 		start[role] = t
-		for i in 60:
+		for i in 90:
+			a.stamina = 1.0   # on to its whole top speed (fresh legs)
 			m.step(DT)
 		var z0 := a.pos.z
 		a.intent.move = Vector3.ZERO
 		for i in 180:
 			m.step(DT)
 		stop[role] = a.pos.z - z0
-		# Sprint, then cut hard left: how far does it carry on the old way before the turn bites?
-		a.spawn(0.0, 0.0, Vector3(0, 0, 1))
-		for i in 90:
+		# Sprint (up to its top speed, fresh legs), then cut hard left: how far does it carry on the old way before the
+		# turn bites?
+		a.spawn(0.0, -Arena.HALF_LEN + 1.0, Vector3(0, 0, 1))
+		for i in 200:
 			a.intent.move = Vector3(0, 0, 1)
 			a.intent.sprint = true
+			a.stamina = 1.0
 			m.step(DT)
 		var z1 := a.pos.z
 		for i in 120:
@@ -2037,7 +2058,11 @@ func _momentum() -> void:
 		drift[role] = a.pos.z - z1
 	ok(start.crusher > start.dasher and start.dasher > start.hopper,
 			"heavy takes longest to get to speed (%.2f / %.2f / %.2f s)" % [start.crusher, start.dasher, start.hopper])
-	ok(start.crusher > 0.55 and start.hopper < 0.5, "the heavy needs over half a second; the light under")
+	# The ramp (Athlete.RAMP_TIME): the medium gets to 90% of its sprint in about that long, the heavy and the light in
+	# the ratios they always had (0.72 : 0.55 : 0.47 s to the top before the ramp).
+	ok(absf(start.dasher - Athlete.ramp_time) < 0.1 and absf(start.crusher / start.dasher - 0.72 / 0.55) < 0.12
+			and absf(start.hopper / start.dasher - 0.47 / 0.55) < 0.1,
+			"the medium gets to 90%% of its sprint in about %.2f s, the others in the old ratios" % Athlete.ramp_time)
 	ok(stop.crusher > stop.hopper, "the heavy slides further to a stop (%.1f / %.1f / %.1f m)"
 			% [stop.crusher, stop.dasher, stop.hopper])
 	ok(drift.crusher > drift.dasher and drift.dasher > drift.hopper,
@@ -2382,8 +2407,11 @@ func _bot_positions() -> void:
 ## caught past halfway); and help defence (a lane defender steps up to a driver who has beaten his man).
 func _bot_plays() -> void:
 	var at := Arena.hole_center(1)
-	# Pick and roll: orange's guard 17 m out, teal's medium on it; orange's heavy comes out, flattens him, and rolls.
+	# Pick and roll: orange's guard 17 m out, teal's medium on it; orange's heavy comes out, hits him, and rolls. (From
+	# 8 m with the acceleration ramp the heavy isn't up to speed yet: a bump, not a flattening; it needs about 9 m of
+	# run-up for that, Athlete.RAMP_TIME.)
 	var flattened := 0
+	var hit := 0
 	var rolled := 0
 	var done := 0
 	for k in 4:
@@ -2399,6 +2427,7 @@ func _bot_plays() -> void:
 		bots[0].playbook = false
 		bots[0]._start("pnr", cen.id, {"max_t": 5.0, "phase": "pick", "target": man.id})
 		var down := false
+		var struck := false
 		var hd0 := 0.0
 		var rolling := false
 		for i in int(4.0 / DT):
@@ -2409,12 +2438,15 @@ func _bot_plays() -> void:
 					hd0 = Bot._hole_d(cen.pos, 1)
 				rolling = true
 			m.step(DT)
-			m.take_events()
+			for e in m.take_events():
+				struck = struck or (e.type == "hit" and e.by == cen.id and e.on == man.id)
 			down = down or man.is_down()
 		flattened += 1 if down else 0
+		hit += 1 if struck or down else 0
 		rolled += 1 if rolling and Bot._hole_d(cen.pos, 1) < hd0 - 2.0 else 0
 		done += Bot.book(m).stats[0].pnr.done
-	ok(flattened >= 3 and done >= 3, "pick and roll: the heavy runs at the handler's man and flattens him (%d of 4; counted done %d)" % [flattened, done])
+	ok(hit >= 3 and done >= 3, "pick and roll: the heavy runs at the handler's man and hits him (%d of 4, flattened %d; counted done %d)" % [
+			hit, flattened, done])
 	ok(rolled >= 3, "pick and roll: then the screener rolls to the rim (%d of 4)" % rolled)
 
 	# Alley-oop: orange's medium cuts from the weak side; the guard lobs to where it'll be; it catches it up there and
@@ -2594,7 +2626,7 @@ func _lineups() -> void:
 	var mm := Match.new(5, lines)
 	var ring := true
 	for x in mm.athletes:
-		var want: float = Match.TIPOFF_RING[x.role]
+		var want := Athlete.sprint_dist(x.role, Match.TIPOFF_RUN)
 		ring = ring and absf(Vector2(x.pos.x, x.pos.z).length() - want) < 0.05
 	var pos := Bot.team_positions(mm, 1)
 	ok(mm.lineups() == lines and mm.athletes[0].arm == Athlete.ROLES.hopper.arm and mm.athletes[4].role == "crusher"

@@ -92,7 +92,7 @@ var fixed_alpha := -1.0         # tools stepping by hand: draw at this interpola
 var net: Net                    # online play (scripts/net/net.gd): off unless hosting or joined
 var _start_when := -1           # --start-when=N: the host starts once N spots are taken from other PCs
 var _paused_note := 0.0         # a client: when "PAUSED BY THE HOST" last went up
-var _host_ball := {}            # a client: the host's shot power and pass speed (and kickoff rules) for its match (net_start)
+var _host_ball := {}            # a client: the host's shot power, pass speed, pace and kickoff rules for its match (net_start)
 
 
 func _ready() -> void:
@@ -152,6 +152,10 @@ func _ready() -> void:
 			Settings.put("kick_time", float(a.substr(12)))
 		elif a.begins_with("--kick-onside="):
 			Settings.put("kick_onside", float(a.substr(14)))
+		elif a.begins_with("--speed-scale="):
+			Settings.put("speed_scale", float(a.substr(14)) / 100.0)   # the pace, for this run: not saved
+		elif a.begins_with("--accel-ramp="):
+			Settings.put("accel_ramp", float(a.substr(13)))
 	var port := int(Settings.val("net_port"))
 	var join_to := ""
 	for a in args:
@@ -344,30 +348,40 @@ func net_lobby(d: Dictionary) -> void:
 		_refresh_lobby()
 
 
-## Net (a client): the host started a match: {seed, roster, lineups, skill, shot_power, pass_speed, ...}. Net writes
-## its keyframe in after.
+## Net (a client): the host started a match: {seed, roster, lineups, skill, shot_power, pass_speed, the pace (speed_scale,
+## accel_ramp, accel_curve, mound_fix), ...}. Net writes its keyframe in after.
 func net_start(d: Dictionary) -> void:
 	joined = (d.get("roster", []) as Array).duplicate(true)
 	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
 	_host_ball = {"shot_power": float(d.get("shot_power", Match.SHOT_POWER)),
 			"pass_speed": float(d.get("pass_speed", Match.PASS_SPEED_X)),
 			"kickoff": bool(d.get("kickoff", Match.KICK_RULE)), "kick_time": float(d.get("kick_time", Match.KICK_TIME)),
-			"kick_onside": float(d.get("kick_onside", Match.KICK_ONSIDE))}
+			"kick_onside": float(d.get("kick_onside", Match.KICK_ONSIDE)),
+			"speed_scale": float(d.get("speed_scale", Match.SPEED_SCALE)),
+			"accel_ramp": float(d.get("accel_ramp", Match.ACCEL_RAMP)),
+			"accel_curve": bool(d.get("accel_curve", true)), "mound_fix": float(d.get("mound_fix", 1.0))}
 	_start_match(false, int(d.get("seed", 1)), _valid_lineups(d.get("lineups", [])))
 
 
-## The ball's two settings into the match on (Match.shot_power, pass_speed): Shot power and Pass speed, or on a PC
-## that joined an online match, the host's (net_start), so its mirror and its own bots throw as the host's match does.
-## The kickoff's rules the same way (Match.kick_rule, kick_time, kick_onside: the Developer page's kickoff rows).
+## The ball's two settings into the match on (Match.shot_power, pass_speed): Shot power and Pass speed, and the pace
+## (Match.speed_scale, accel_ramp, accel_curve, mound_fix: the Developer settings); or on a PC that joined an online
+## match, the host's (net_start), so its mirror and its own bots play as the host's match does.
+## The kickoff's rules the same way (Match.kick_rule, kick_time, kick_onside: the Developer page's KICKOFF tab).
 func ball_power() -> void:
 	if m == null:
 		return
 	var from: Dictionary = _host_ball if net.is_client() else \
 			{"shot_power": Settings.val("shot_power"), "pass_speed": Settings.val("pass_speed"),
 			"kickoff": Settings.val("kickoff"), "kick_time": Settings.val("kick_time"),
-			"kick_onside": Settings.val("kick_onside")}
+			"kick_onside": Settings.val("kick_onside"),
+			"speed_scale": Settings.val("speed_scale"), "accel_ramp": Settings.val("accel_ramp"),
+			"accel_curve": Settings.val("accel_curve"), "mound_fix": Settings.val("mound_fix")}
 	m.shot_power = float(from.get("shot_power", Match.SHOT_POWER))
 	m.pass_speed = float(from.get("pass_speed", Match.PASS_SPEED_X))
+	m.speed_scale = float(from.get("speed_scale", Match.SPEED_SCALE))
+	m.accel_ramp = float(from.get("accel_ramp", Match.ACCEL_RAMP))
+	m.accel_curve = bool(from.get("accel_curve", true))
+	m.mound_fix = float(from.get("mound_fix", 1.0))
 	m.kick_rule = bool(from.get("kickoff", Match.KICK_RULE))
 	m.kick_time = float(from.get("kick_time", Match.KICK_TIME))
 	m.kick_onside = float(from.get("kick_onside", Match.KICK_ONSIDE))

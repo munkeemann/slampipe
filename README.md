@@ -92,7 +92,8 @@ there and the beam pushes it off down the ramp. Your boots lose their grip from 
 push, brake or turn at all, so walking up slowly you stall short of the top and slide back. The only way up is to
 run at it: fast enough and you launch off the lip, beside the beam, and have a moment in the air to dunk, block or
 catch an alley-oop before you come down the ramp again. Timing is everything: a light flying in flat out gets about
-0.8 s in dunk range, a medium 0.6 s, a heavy carrying the ball only a third of a second.
+0.8 s in dunk range, a medium 0.6 s, a heavy carrying the ball only a third of a second. (The mounds and the air play
+the same at any Speed: see the Developer settings below.)
 
 ## Controls
 
@@ -262,15 +263,18 @@ on the right (down walks them in the order below). Saved as you change them to
 
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
-**DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs: rows of switches and sliders, each with a
-line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. The defaults are
-the game as it plays now (the try-outs off, the kickoff on). The d-pad (or W / S) moves, left / right (A / D) changes
-a slider, A (Enter) flips a switch, B (Esc) goes back to Settings. Saved like the rest. They're each PC's own and each person plays by their own
-online too (a client's go to the host with its input). A new row is one entry in `Settings.SPEC` (section
-`developer`, with `lo`/`hi`/`step`, `fmt` and `help`) and one in `Menus.DEV_ROWS`.
+**DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs and numbers to play with: a tab per group
+(SPEED, PASSING, TACKLES, KICKOFF) with rows of switches and sliders, a line under the rows saying what the row in focus does
+and its range, and RESET TO DEFAULTS for the whole page. The defaults are the game as it plays now (the try-outs off, the kickoff on). LB / RB (Q /
+E, or a click on a tab) change the tab, the d-pad (or W / S) moves, left / right (A / D) changes a slider, A (Enter)
+flips a switch, B (Esc) goes back to Settings. Saved like the rest. The SPEED and KICKOFF rows are game rules: online the
+host's count for everyone (START). The PASSING and TACKLES ones are each person's own, online too (a client's go to the host
+with its input). A new row is one entry in `Settings.SPEC` (section `developer`, with `lo`/`hi`/`step`, `fmt` and
+`help`) and one in `Menus.DEV_ROWS`, whose first field is its tab.
 
 | Developer | Values |
 |-----------|--------|
+| Robot speed, Time to top speed, Acceleration ramp, Mound feel kept | The pace, below (`speed_scale`, `accel_ramp`, `accel_curve`, `mound_fix`) |
 | Directional passing | Off / On (Controls above) |
 | Hoop wedge (stays a shot) | ±10° to ±45° (±20°): how close to the line to the hole the crosshair must be as you press for the throw to stay a shot (close in it widens to the hole's width plus 10°) (`Match.HOOP_WEDGE`) |
 | Teammate cone | ±10° to ±60° in 5° steps (±30°): how far off the stick's way a teammate can be and still get the pass (`Match.PASS_CONE`) |
@@ -294,6 +298,26 @@ one run, and `tools/selfplay.gd` takes the same two flags. Neither goes below th
 heavy can't pass out of the paint or shoot from outside it, and bot games stall (selfplay at 70% / 70%: the heavies
 held the ball 2 minutes a game, 2.7 points a game, and 14 of 40 games were still level at selfplay's 400 s limit).
 
+**The pace** (the Developer page's SPEED tab): how fast the robots move, held
+like Shot power and Pass speed (the match's `Match.speed_scale`, `accel_ramp`, `accel_curve`, `mound_fix`; the
+host's go to everyone online in START; `--speed-scale=145` (%) / `--accel-ramp=1.75` (s) set them for one run, and
+`tools/selfplay.gd` takes those and `--accel-curve=off`, `--mound-fix=100`):
+
+| Key | Range (default) | What it does |
+|-----|-----------------|--------------|
+| `speed_scale` | 80% to 200% in 5% steps (145%) | Every ground speed (run, sprint, carry, the moves' lunges and bursts, boost) x this; moves that cover a set distance (dash 4.5 m, truck 5 m, the lunges) take that much less time. 100% is the game before 12 Dec 2026. At 145% the medium crosses the 66 m floor from a standstill in 4.7 s (NBA guards: about 3.9 s for a 28.65 m court, top speed about 2 s in), the heavy 5.8, the light 3.85 |
+| `accel_ramp` | 0.5 to 3 s in 0.25 s steps (1.75 s) | How long the medium takes from a standstill to 90% of its sprint; the push falls off as it nears its top speed (it was a flat push, top speed in half a second). The heavy takes 1.3x as long (2.3 s), the light 0.85x (1.5 s): the old ratios. Braking and grip go with the Speed, so a stop or a cut takes as long as before |
+| `accel_curve` | on / off (on) | Off: the old flat push, x the Speed (top speed in about half a second) |
+| `mound_fix` | 0% to 100% in 10% steps (100%) | How much the mounds and the air keep the old game: on a mound's ramp the pushes, the slide back and gravity's pull go with the Speed squared (the same path up, quicker), and leaving the ground (off the lip, a jump, off the deck) a robot keeps 1 / Speed of its speed, so it stalls, launches and flies as before. 0%: no help, faster robots fly higher off the lip |
+
+Hits go with the Speed too (`Match.HARD_HIT`: a tackle has to land at the same share of top speed to blow someone
+apart). Throws don't: passes and shots fly as before (the slowest pass, the heavy's at 130%, 23 m/s, still outruns the
+fastest carrier, the light boosting with the ball at 19 m/s), and a throw on the run carries 0.6 of the thrower's
+faster run, so a run-up reaches further than before. Sprint stamina lasts the same seconds (so it carries a robot
+further). `tools/pace_check.gd` measures all of it per robot (top speeds, time to 90%, crossing the floor, stops,
+cuts, where a walk up a mound stalls and how high a run launches, jumps, the moves, the tip-off ring):
+`Godot_console --headless --path . --script res://tools/pace_check.gd -- --x [--scale=1.45 --ramp=1.75 --curve=on --mound=1]`.
+
 ## Sound
 
 One looping track under the menus and matches (`assets/audio/music/arena.ogg`): a futuristic hip-hop instrumental,
@@ -316,7 +340,7 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | the ball hitting something | `ball_floor`, `ball_ramp`, `ball_glass` or `rim` (the metal clank), louder the harder it hits |
 | catch / pickup, the ball handed back | `catch` / `pickup` |
 | a steal (STOLEN!) or an interception (PICKED OFF!) | `steal` |
-| a really sharp cut (75 degrees or more from 8 m/s) or a stop from a full sprint | `skrrt` (at most one per robot every 1.6 s, one from anyone every 0.4 s, only within about 26 m) |
+| a really sharp cut (75 degrees or more from 8 m/s x the Speed: 11.6 m/s at the default 145%) or a stop from a full sprint | `skrrt` (at most one per robot every 1.6 s, one from anyone every 0.4 s, only within about 26 m) |
 | DASH / SPIN / TRUCK | `dash` (whoosh) / `spin` (whirl) / `truck` (heavy stomps and rumble) |
 | BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (two metal fists hitting the floor) |
 | the Sentinel's TACKLE going off | `shockwave` |
@@ -473,8 +497,8 @@ big one in stacks: about 4.6 a game against three lights, 1.4 scored.
 `tools/selfplay.gd` ends with a by-position block: per robot per game, its average distance from its own hole while
 defending and from theirs while attacking (over the whole possession, in set play with the ball within 30 m, and
 settled, with the possession at least 5 s old), its share of that time in the paint, and passes, shots, dunks,
-points, moves, steals, strips, hits, blocks and swats. A heavy needs about 9-10 s to cross the court and possessions
-last about 4 s, so the centre spends much of a game running between its two jobs.
+points, moves, steals, strips, hits, blocks and swats. A heavy needs about 7 s to cross the court at a run (under 6
+sprinting) and possessions last a few seconds, so the centre spends much of a game running between its two jobs.
 
 Last comes a pace block: points a match, seconds from one score to the next (and how much of that the clock ran),
 seconds a possession, and how often the team restarting after a score still has the ball 5 s after it first got it
@@ -491,9 +515,9 @@ looser, further from the body; the Relay palms it out at the hip like a basketba
 
 | Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
 |---------|--------|----------------|-----------|-------|---------------------|---------|
-| Sentinel (`crusher`) | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Vector (`dasher`) | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 40 m standing, the light from 29 m, the heavy from 24 m (at the default Shot power, 120%; 27 / 19 / 16 m at 100%; a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
-| Relay (`hopper`) | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the others' pace, on top of the Pass speed setting); shoots in from about 29 m (19 at 100%); easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 away from your ball hand (ball in the right hand: you spin to your left) that puts the ball in the other hand at once; a sharp cut: you plant, your run swings that way toward the stick (up to 135 degrees; 60 if the stick points the other way) and you burst out about 12% faster than you came in | BOOST (7 s): 1.6 s of rocket speed |
+| Sentinel (`crusher`) | heavy  | slowest (13.7 m/s); 2.3 s to 90% of it, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.4 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
+| Vector (`dasher`) | medium | 16.7 m/s; 1.75 s to 90% of it | Jumps highest, and the strongest arm: shoots in from about 40 m standing, the light from 29 m, the heavy from 24 m (at the default Shot power, 120%; 27 / 19 / 16 m at 100%; a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.17 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
+| Relay (`hopper`) | light  | fastest (20.5 m/s); 1.5 s to 90% of it, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the others' pace, on top of the Pass speed setting); shoots in from about 29 m (19 at 100%); easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 away from your ball hand (ball in the right hand: you spin to your left) that puts the ball in the other hand at once; a sharp cut: you plant, your run swings that way toward the stick (up to 135 degrees; 60 if the stick points the other way) and you burst out about 12% faster than you came in | BOOST (7 s): 1.6 s of rocket speed |
 
 **The paint.** Round each hole, out to 10 m from its centre (the mound and a step round its foot; drawn on the floor as a tinted band inside a solid ring, with a fainter band out to a dashed ring at 12 m, the farthest a Vector can take off and jet in to dunk), the heavy is the
 centre: in either paint no hit knocks him down (he leans into it and keeps the ball and his wind-up), nobody strips or
@@ -578,8 +602,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
 ## Rules worth knowing
 
 - The match opens with a tip-off. Everyone stands on a ring round centre court, each team in its own half (the
-  heavy 8 m out, the medium 10.8 m, the light 13.4 m: sprinting straight in, they all get there within about a tenth
-  of a second of each other). The ball hangs 24 m up, at most 1.2 m off the centre spot, and a gold ring on the floor
+  heavy 8 m out, the medium 11.5 m, the light 15.4 m: each as far as it sprints from a standstill in 1.3 s, so they
+  all get there within a few hundredths of a second of each other, at any Speed). The ball hangs 24 m up, at most 1.2 m off the centre spot, and a gold ring on the floor
   marks where it will land. "TIP-OFF", a 3-2-1 countdown (0.7 s a beat, robots held still), then it drops straight
   down and everyone is let go together. It takes about 1.5 s to fall to catching height, and a robot that sprints
   straight in gets there about a quarter of a second ahead of it. Then it's about who is under it and who jumps on
@@ -612,7 +636,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   their own.
 
 - How hard a tackle (the heavy's, or a trucking heavy running into you) lands comes from the tackler's speed and angle. The lunge adds a kick on top of your run-up, so
-  a tackle from a sprint hits far harder than one from a standstill. Only the speed along the line into the target
+  a tackle from a sprint hits far harder than one from a standstill (and with the acceleration ramp a sprint takes a
+  run-up: a heavy needs about 9 m of it to flatten a medium out on the court). Only the speed along the line into the target
   counts: square into the side or head on is full force, a shallow angle or a chase from behind is little.
   Weight helps (Sentinels hit harder, Relays go down easier) and anyone in the air is easier to flatten.
   - Hard enough: the target blows apart and the ball comes loose.
@@ -630,8 +655,8 @@ lines record each setting and every throw's result, and `tools/session_report.py
   carrier the ball is on, and be aimed at the ball (within 35 degrees; with Directional tackles on, the lunge only has
   to reach it: within the contact arc, 90 degrees either side to start). The shoulder is a body blow, so it also jars it
   loose from straight behind or beside the ball (only a ball held clearly on the far side, more than about 110 degrees
-  round, is safe from it), and its lunge is longer and faster than the heavy's tackle (0.42 s, up to 17 m/s: from 3.5 m
-  behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
+  round, is safe from it), and its lunge is longer and faster than the heavy's tackle (0.28 s, up to 24.7 m/s: from
+  3.5 m behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
   and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
@@ -778,6 +803,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
 ```
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
 Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130] [--kickoff=0]
+                                                                     ([--speed-scale=145 --accel-ramp=1.75 --accel-curve=on --mound-fix=100])
+Godot_console --headless --path . --script res://tools/pace_check.gd -- --x [--scale=1.45 --ramp=1.75]   (each robot's pace)
 Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check

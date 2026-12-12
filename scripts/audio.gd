@@ -118,7 +118,8 @@ const DUCK_OUT := 14.0         # and back up
 
 # skids: a truly sharp cut at speed. Over the last SKID_WIN ticks the run swung by at least SKID_ANGLE while going at
 # least SKID_FAST before and still moving after; or a stop from a full sprint. At most one per robot every SKID_GAP
-# seconds, one from anyone every SKID_ALL seconds, and only within SKID_NEAR dB of a listener (about 26 m).
+# seconds, one from anyone every SKID_ALL seconds, and only within SKID_NEAR dB of a listener (about 26 m). Speeds here
+# (SKID_FAST, STEP_SPRINT) are at pace 1: x Athlete.pace, the match's speed scale, like the robots' own.
 const SKID_WIN := 12
 const SKID_ANGLE := 1.3        # 75 degrees
 const SKID_FAST := 8.0
@@ -680,12 +681,13 @@ func _robot(a: Athlete, dt: float) -> void:
 			var top := 0.0
 			for v in hist:
 				top = maxf(top, (v as Vector3).length())
-			var cut := old.length() >= SKID_FAST and flat.length() > 2.5 and old.angle_to(flat) >= SKID_ANGLE
-			var stop := old.length() >= SKID_FAST + 2.0 and flat.length() < 1.5
+			var fast := SKID_FAST * Athlete.pace
+			var cut := old.length() >= fast and flat.length() > 2.5 * Athlete.pace and old.angle_to(flat) >= SKID_ANGLE
+			var stop := old.length() >= fast + 2.0 * Athlete.pace and flat.length() < 1.5
 			if (cut or stop) and distance_db(a.pos) > SKID_NEAR:
 				_skid_t[i] = _sim_t
 				_skid_all = _sim_t
-				var f := clampf((top - SKID_FAST) / 5.0, 0.0, 1.0)
+				var f := clampf((top - fast) / (5.0 * Athlete.pace), 0.0, 1.0)
 				play_at("skrrt", a.pos, lerpf(-5.0, 0.0, f), _pitch(a))
 				hist.clear()
 	else:
@@ -713,7 +715,7 @@ func _robot(a: Athlete, dt: float) -> void:
 	_was_state[i] = a.state
 	# footsteps: only a person's own robot, only while it sprints, one per stride, quiet
 	if _own.has(i) and a.grounded and (a.state == Athlete.State.RUN or a.state == Athlete.State.TRUCK) \
-			and a.intent.sprint and flat.length() > STEP_SPRINT:
+			and a.intent.sprint and flat.length() > STEP_SPRINT * Athlete.pace:
 		_stride[i] = float(_stride[i]) + (float(CADENCE.get(a.role, 1.7)) + 0.05 * flat.length()) * dt
 		if float(_stride[i]) >= 1.0:
 			_stride[i] = 0.0

@@ -1763,30 +1763,46 @@ func _check_developer() -> void:
 	_report("developer: Settings' DEVELOPER (beside DEFAULTS: %s -> %s) opens the page on its first row (%s, %s)" % [
 			f_reset, f_dev, opened.screen, opened.focus], f_reset == "settings_reset" and f_dev == "settings_dev"
 			and opened.screen == "developer" and opened.focus == "set_" + Menus.DEV_ROWS[0][1])
+	# Each tab: the d-pad walks its rows and on to the buttons, back up to its top; RB goes on to the next tab (its
+	# first row in focus) and round to the first.
 	var walk := []
 	var abouts := {}
-	for i in Menus.DEV_ROWS.size():
-		await _pad(JOY_BUTTON_DPAD_DOWN)
-		walk.append(menus.state().focus)
-		abouts[menus.state().focus] = menus._dev_about.text
-	var want := []
-	for i in range(1, Menus.DEV_ROWS.size()):
-		want.append("set_" + Menus.DEV_ROWS[i][1])
-	want.append("dev_reset")
-	for i in Menus.DEV_ROWS.size():
-		await _pad(JOY_BUTTON_DPAD_UP)
-	var top: String = menus.state().focus
+	var walk_ok := true
+	var tabs_seen := []
+	for t in menus._dev_rows.size():
+		var rows: Array = menus._dev_rows[t]
+		tabs_seen.append("%d:%s" % [menus.state().dev_tab, menus.state().focus])
+		walk_ok = walk_ok and menus.state().dev_tab == t and menus.state().focus == rows[0].get_meta("id")
+		var want := []
+		var got := []
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_DOWN)
+			got.append(menus.state().focus)
+			abouts[menus.state().focus] = menus._dev_about.text
+			want.append(rows[i + 1].get_meta("id") if i + 1 < rows.size() else "dev_reset")
+		for i in rows.size():
+			await _pad(JOY_BUTTON_DPAD_UP)
+		walk_ok = walk_ok and got == want and menus.state().focus == rows[0].get_meta("id")
+		walk.append(", ".join(got))
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+	var home: String = menus.state().focus
 	var about_ok := String(abouts.get("set_hoop_wedge", "")).contains(Settings.SPEC.hoop_wedge.help) \
 			and String(abouts.get("set_hoop_wedge", "")).contains("±20° to start")
-	_report("developer: the d-pad walks the rows in order and on to the buttons (%s), back up to the top (%s); the line under them follows (%s)" % [
-			", ".join(walk), top, abouts.get("set_hoop_wedge", "")], walk == want and top == "set_dir_pass" and about_ok)
+	_report("developer: a tab per group (%s); the d-pad walks each tab's rows and on to the buttons (%s), RB goes round the tabs (back to %s); the line under them follows (%s)" % [
+			", ".join(tabs_seen), " / ".join(walk), home, abouts.get("set_hoop_wedge", "")],
+			walk_ok and menus._dev_rows.size() >= 3 and home == "set_" + Menus.DEV_ROWS[0][1] and about_ok)
 	menus._setting_step(1, "fov")
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # robot speed: 145% -> 150%
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # acceleration ramp: off
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # PASSING
 	await _pad(JOY_BUTTON_A)                 # directional passing: on
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_RIGHT)        # hoop wedge: 20 -> 21
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_LEFT)         # teammate cone: 30 -> 25
-	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # TACKLES
 	await _pad(JOY_BUTTON_A)                 # directional tackles: on
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_LEFT)         # contact arc: 90 -> 85
@@ -1796,24 +1812,20 @@ func _check_developer() -> void:
 		rows.append("%s %s" % [r[1], (menus._setting_rows[r[1]] as UiOption).value_text()])
 	_report("developer: A flips a switch, left / right step a number, and they reach the devices (%s; kb1: pass %s tackle %s wedge %.0f cone %.0f arc %.0f)" % [
 			", ".join(rows), kb.dir_pass, kb.dir_tackle, kb.wedge, kb.pass_cone, kb.contact_arc],
-			Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
+			is_equal_approx(float(Settings.val("speed_scale")), 1.5) and Settings.val("accel_curve") == false
+			and Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
 			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
 			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
 			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
-	var arc_at := 0
-	for i in Menus.DEV_ROWS.size():
-		if Menus.DEV_ROWS[i][1] == "contact_arc":
-			arc_at = i
-	for i in Menus.DEV_ROWS.size() - arc_at:   # past the rows after it (the kickoff's) to the buttons
-		await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_DOWN)          # contact arc is the TACKLES tab's last row: on to the buttons
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true
 	for k in Settings.keys_in("developer"):
 		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
-	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f)" % [
-			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge], f_btn == "dev_reset" and reset_ok
-			and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
+	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; speed %s)" % [
+			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge, Settings.text_of("speed_scale")], f_btn == "dev_reset"
+			and reset_ok and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
 			and Settings.saves == 0)
 	var b1: bool = menus.back()
 	var s1: String = menus.state().screen
