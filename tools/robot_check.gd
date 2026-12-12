@@ -3,12 +3,15 @@ extends SceneTree
 ## of them down twice (by the side glass and on a ramp) and checks that the pieces scatter, stay inside the arena and
 ## above the ground, and all come back to their slots; then poses every state once, and plays the heavy's tackle
 ## shockwave on the flat and on a ramp. Then the ball hand: carriers of every class in a real match run to the left and
-## the right of the court, and the ball the BallView draws must be in the hand the sim says, posed onto it, the other
-## arm free. Prints PASS/FAIL lines.
+## the right of the court, and the ball the BallView draws must be in the hand the sim says, posed onto it (a model's
+## palm on its surface, facing its centre), the other arm free. Last, where the heavy's tuck is drawn (CarryDraw): its
+## shift fades in, swings through a cross-over and is gone when a wound-up throw leaves the hand. Prints PASS/FAIL lines.
 ##   Godot_console.exe --headless --path . --script res://tools/robot_check.gd -- --check
 ##   ... -- --glb=C:/somewhere/robots.glb   also writes a lineup (3 orange, 3 teal, one mid-explosion) to render
 
 const DT := 1.0 / 60.0
+const PALM_OFF := 0.015    # m: a carrier's palm middle this near the drawn ball's surface ...
+const PALM_FACE := 8.0     # ... facing its centre within this many degrees
 
 
 class ErrorLog extends Logger:
@@ -47,6 +50,7 @@ func _main() -> void:
 	_check_states()
 	_check_shockwave()
 	_check_ball_hand()
+	_check_carry_draw()
 	if glb != "":
 		_export(glb)
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
@@ -489,6 +493,8 @@ func _check_ball_hand() -> void:
 		var seen := {}
 		var max_hold := 0.0
 		var min_free := INF
+		var max_palm := 0.0     # the holding palm's middle off the ball's surface (+ out, - in), worst
+		var max_face := 0.0     # and how far off square to the ball's centre it faces, degrees
 		# Orange attacks +z: its left is +x, its right -x.
 		for leg: Array in [[Vector3(0.8, 0, 0.6), -1.0], [Vector3(-0.8, 0, 0.6), 1.0]]:
 			for i in int(1.8 / DT):
@@ -512,14 +518,28 @@ func _check_ball_hand() -> void:
 				seen[side] = true
 				var good := v.holding_side() == side and signf(-local.x) == side and absf(local.x) > 0.25 * a.size \
 						and hold < Ball.RADIUS + 0.3 * a.size and free > hold + 0.35
+				var pm := v.palm(side)
+				if not pm.is_empty() and v._grip[1 if side > 0.0 else 0] > 0.99:
+					# A model's palm lies on the ball: its middle on the surface, facing the centre (once the hand
+					# has all of it: not while a cross-over's grip still blends across).
+					var off: float = (pm.at as Vector3).distance_to(drawn) - Ball.RADIUS
+					var face := rad_to_deg((pm.n as Vector3).angle_to(drawn - pm.at))
+					max_palm = off if absf(off) > absf(max_palm) else max_palm
+					max_face = maxf(max_face, face)
+					good = good and absf(off) < PALM_OFF and face < PALM_FACE
 				if good:
 					ok_frames += 1
 				elif worst == "":
 					worst = "t %.2f: sim side %d, view holds %d, ball local x %.2f, hold tip %.2f m, free tip %.2f m" % [
 							m.time, side, v.holding_side(), local.x, hold, free]
+					if not pm.is_empty():
+						worst += ", palm %+.3f m off the surface, %.0f deg off square" % [
+								(pm.at as Vector3).distance_to(drawn) - Ball.RADIUS,
+								rad_to_deg((pm.n as Vector3).angle_to(drawn - pm.at))]
 		_report("%s carrier: the drawn ball sits in the hand the sim says, that hand on it (worst %.2f m), the other free "
-				% [a.role, max_hold] + "(nearest %.2f m), both hands seen (%d/%d frames)" % [min_free, ok_frames, frames],
-				ok_frames == frames and frames > 100 and seen.size() == 2, worst)
+				% [a.role, max_hold] + "(nearest %.2f m), both hands seen (%d/%d frames)" % [min_free, ok_frames, frames]
+				+ ("" if v.palm(1.0).is_empty() else ", the palm on its surface (worst %+.3f m, %.0f deg off square)"
+				% [max_palm, max_face]), ok_frames == frames and frames > 100 and seen.size() == 2, worst)
 		# Winding up a throw: the ball goes to the throwing position, both arms come round it (no one-hand grip).
 		for i in 20:
 			a.intent.move = Vector3.ZERO
@@ -533,6 +553,111 @@ func _check_ball_hand() -> void:
 		for rv in views:
 			rv.queue_free()
 		bv.queue_free()
+
+
+# --- where the carried ball is drawn (CarryDraw) ---
+
+## A carry drawn off the sim's spot (CarryDraw.SHIFT: the heavy's tuck, in against its side so its arm wraps it), in a
+## real match: the shift fades in after the robot gets the ball, swings through nothing in a cross-over (no jump), and
+## is gone by the time a wound-up throw leaves the hand: there the drawn ball and the sim's are together (RELEASE_GAP).
+## Also prints how far the drawn ball jumps when a throw goes with no wind-up, with the shift and without.
+const RELEASE_GAP := 0.01
+
+
+func _check_carry_draw() -> void:
+	var m := Match.new(3)
+	m.phase = Match.Phase.PLAY
+	for o in m.athletes:
+		o.spawn(-15.0 + o.id * 1.5, -Arena.HALF_LEN, Vector3(0, 0, 1))
+	var a: Athlete = null
+	for o in m.athletes:
+		if a == null and CarryDraw.SHIFT.has(o.carry):
+			a = o
+	if a == null:
+		return
+	var views: Array[RobotView] = []
+	for o in m.athletes:
+		var rv := RobotView.new()
+		root.add_child(rv)
+		rv.setup(o.role, o.team, "")
+		views.append(rv)
+	var bv := BallView.new()
+	root.add_child(bv)
+	var step := func(move: Vector3, shoot: bool) -> void:
+		a.intent.move = move
+		a.intent.shoot = shoot
+		m.step(DT)
+		m.take_events()
+		for j in views.size():
+			views[j].sync(m.athletes[j], 1.0, DT)
+		bv.sync(m.ball, 1.0, DT)
+	a.spawn(0.0, -16.0, Vector3(0, 0, 1))
+	a.prev_pos = a.pos
+	for i in 10:
+		step.call(Vector3.ZERO, false)
+	m.give_ball(a)
+	var full := (CarryDraw.SHIFT[a.carry] as Vector3).length() * a.size
+	var first := -1.0
+	var reached := -1.0
+	var steady := true
+	var last := 0.0
+	for i in int(0.6 / DT):
+		step.call(Vector3(0, 0, 1), false)
+		var o := CarryDraw.offset(a).length()
+		if i == 0:
+			first = o
+		steady = steady and o >= last - 1e-4
+		last = o
+		if reached < 0.0 and o > full - 1e-3:
+			reached = (i + 1) * DT
+	_report("%s: the drawn %s's shift (%.2f m) fades in after it gets the ball (%.3f m the first frame, " % [a.role,
+			a.carry, full, first] + "all of it after %.2f s)" % reached, first < full * 0.25 and steady and reached > 0.0
+			and reached <= CarryDraw.FADE_IN + 3.0 * DT, "first %.3f, steady %s, full at %.2f s" % [first, steady, reached])
+	# A cross-over: across to the other hand and back, the shift swinging with the ball.
+	var least := INF
+	var jump := 0.0
+	var prev := CarryDraw.offset(a)
+	var swaps := 0
+	for leg: Vector3 in [Vector3(0.8, 0, 0.6), Vector3(-0.8, 0, 0.6)]:
+		for i in int(1.4 / DT):
+			var was := a.swap_t
+			step.call(leg.normalized(), false)
+			var off := CarryDraw.offset(a)
+			if a.swap_t > 0.0:
+				least = minf(least, off.length())
+				if was <= 0.0:
+					swaps += 1
+			jump = maxf(jump, off.distance_to(prev))
+			prev = off
+	_report("%s: through a cross-over the shift swings across with the ball (down to %.3f m in the middle, at most "
+			% [a.role, least] + "%.3f m a frame, under a third of it; %d cross-overs)" % [jump, swaps],
+			swaps >= 2 and least < 0.03 and jump < full / 3.0, "least %.3f, jump %.3f, swaps %d" % [least, jump, swaps])
+	# A wound-up throw: by the release the drawn ball is where the sim's is.
+	for i in int(0.5 / DT):
+		step.call(Vector3(0, 0, 1), false)
+	var gap := INF
+	for i in 20:
+		step.call(Vector3.ZERO, true)
+		gap = bv.global_position.distance_to(m.ball.pos)
+	step.call(Vector3.ZERO, false)
+	var after := bv.global_position.distance_to(m.ball.pos)
+	_report("%s: a wound-up throw leaves the hand where the sim throws it from (drawn ball %.4f m from the sim's the "
+			% [a.role, gap] + "frame before, %.4f m the frame after)" % after,
+			m.ball.holder == null and gap < RELEASE_GAP and after < RELEASE_GAP,
+			"holder %s, gap %.4f, after %.4f" % [m.ball.holder, gap, after])
+	# No wind-up (a bot's tap): the sim's ball jumps to the throwing position itself; how far the drawn one jumps.
+	m.give_ball(a)
+	for i in int(0.6 / DT):
+		step.call(Vector3(0, 0, 1), false)
+	step.call(Vector3.ZERO, true)
+	var held := bv.global_position
+	var shift := CarryDraw.offset(a)
+	step.call(Vector3.ZERO, false)
+	print("INFO  %s: a throw with no wind-up: the drawn ball jumps %.2f m to where the sim throws from " % [a.role,
+			held.distance_to(bv.global_position)] + "(%.2f m without the shift)" % (held - shift).distance_to(bv.global_position))
+	for rv in views:
+		rv.queue_free()
+	bv.queue_free()
 
 
 # --- lineup for a render ---

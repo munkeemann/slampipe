@@ -2,8 +2,8 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick]
-##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|hold|blowup|block|sack|kickoff|kick]
+##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2] [--name=<file name, no extension>]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
 ## tipoff: --after seconds after the opening drop (the ball coming down, everyone running in under it); --cam=close
@@ -23,6 +23,8 @@ extends SceneTree
 ## run: --who's team running across the camera in a row, seen side on and centred on --who, --after s after they set
 ## off (their gait).
 ## carry: --who alone running across the camera with the ball, close and side on from the ball's side, --after s in.
+## hold: --who alone with the ball in its --hand=right|left hand, --move=stand|run|sprint up the court, --after s in; with
+## --cam=close a --view=side|front|back|top camera on the ball's side (back: low over the shoulder), or --cam=player.
 ## blowup: --who alone, blown apart by a hard hit; --after s later (in bits up to Athlete.DOWN_TIME, flying back
 ## together for GETUP_TIME after that, then whole again).
 ## block: a lead block (Match.lead_blocks) on a drive: orange's light carries up the court behind orange's heavy, who
@@ -40,7 +42,7 @@ extends SceneTree
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup", "block", "sack"]
+		"hold", "blowup", "block", "sack"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -64,6 +66,7 @@ func _stage(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam, w
 
 ## A melee shot, staged. Returns {focus, cam_pos, cam_look, note}.
 var _after_s := 0.25   # --after, for the staged shots that use it (windmill)
+var _flags := {}       # every flag, for the staged shots that have their own
 
 
 func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallView, pc: PlayerCam, who: int) -> Dictionary:
@@ -229,6 +232,43 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					me.carry_now(), "right" if me.ball_side > 0.0 else "left", _after_s,
 					Vector2(me.vel.x, me.vel.z).length(),
 					views[who].hand_tip(views[who].holding_side()).distance_to(ballv.global_position)]}
+		"hold":
+			# --who alone with the ball in its --hand=right|left hand, --move=stand|run|sprint up the court (+z) for --after
+			# s. --cam=close: --view=side (from the ball's side, default), front (three-quarter from in front on the ball's
+			# side), back (low over the shoulder on the ball's side) or top; --cam=player: its own camera.
+			var me := m.athletes[who]
+			var side := -1.0 if _flags.get("hand", "right") == "left" else 1.0
+			var move: String = _flags.get("move", "stand")
+			me.spawn(0.0, -24.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			me.ball_side = side
+			if pc != null:
+				pc.reset_behind(me)
+			_stage(m, views, ballv, pc, who, maxi(1, int(_after_s / DT)), func(_i):
+				me.ball_side = side
+				me.intent.move = Vector3.ZERO if move == "stand" else Vector3(0, 0, 1)
+				me.intent.sprint = move == "sprint", none)
+			var at := me.pos
+			var f := me.facing
+			var r := me.right() * side   # toward the ball's side
+			var view: String = _flags.get("view", "side")
+			var k := me.size
+			var cp := at + (r * 4.2 + f * 0.3 + Vector3.UP * 1.3) * k
+			var cl := at + (r * 0.35 + f * 0.2 + Vector3.UP * 1.0) * k
+			match view:
+				"front":
+					cp = at + (f * 3.2 + r * 2.6 + Vector3.UP * 1.7) * k
+				"back":
+					cp = at + (-f * 2.6 + r * 1.6 + Vector3.UP * 2.0) * k
+				"top":
+					cp = at + (r * 1.8 + f * 0.4 + Vector3.UP * 4.2) * k
+			var v := views[who]
+			var hs := v.holding_side()
+			out = {"focus": at, "cam_pos": cp, "cam_look": cl, "fov": 42.0,
+					"note": "%s holding (%s) in the %s hand, %s %.2f s at %.1f m/s; drawn in the %s hand, its middle %.2f m from the ball centre" % [
+					me.role, me.carry_now(), "right" if me.ball_side > 0.0 else "left", move, _after_s,
+					Vector2(me.vel.x, me.vel.z).length(), "right" if hs > 0.0 else ("left" if hs < 0.0 else "NO"),
+					v.hand_tip(hs if hs != 0.0 else side).distance_to(ballv.global_position)]}
 		"blowup":
 			# --who alone in the middle, blown apart by a big hit (flung toward +x) at the start; --after s later its
 			# parts are in the air (Athlete.DOWN_TIME), flying home (GETUP_TIME after that) or back together.
@@ -407,6 +447,7 @@ func _init() -> void:
 		elif not a.begins_with("--"):
 			out = a
 	DirAccess.make_dir_recursive_absolute(out)
+	_flags = flags
 	var world := Node3D.new()
 	world.name = "World"
 	root.add_child(world)
@@ -551,6 +592,7 @@ func _init() -> void:
 	elif flags.cam == "close" and not staged.is_empty():
 		cam_pos = staged.cam_pos
 		cam_look = staged.cam_look
+		fov = staged.get("fov", fov)
 	elif flags.cam == "close" and (shot == "kickoff" or shot == "kick"):
 		# High up the side glass behind the kicking team, looking over them down the receivers' half.
 		var ks := signf(focus.z)
@@ -649,6 +691,8 @@ func _init() -> void:
 	var name := "%s_%s" % [shot, flags.cam]
 	if rp != null:
 		name = "replay_%s" % flags.get("name", "t%+.1f" % float(flags.get("tau", "-2.2")))
+	elif flags.has("name"):
+		name = flags.name
 	var path := out.path_join(name + ".glb")
 	if err == OK:
 		err = doc.write_to_filesystem(state, path)
