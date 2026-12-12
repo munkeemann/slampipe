@@ -64,7 +64,7 @@ const PAINT_CONTEST := 1.3      # a heavy in his paint contests a shot this much
 const CONTEST := 0.5            # a defender as tall as the shooter widens a shot 1 + this; x (his height / the shooter's)^3,
                                 # so a medium shoots over a light (x1.3) and a light shooting over a medium is x1.8
 const HOLDS_ON := 1.3           # a carrier this much stronger than a shoulder (the heavy v the medium) holds on to the ball
-const HOLDS_SIDE := -0.2        # unless it's held toward the shoulder (ball_exposed's behind: -this; others: SHOULDER_BEHIND)
+const HOLDS_SIDE := -0.1        # unless it's held toward the shoulder (ball_exposed's behind: -this; others: SHOULDER_BEHIND)
 # A light's swipe at a bigger carrier needs the ball held at least Athlete.tuck toward it (dot): the medium's 0.45, too big
 # for the guards; the slow heavy's only 0.15 (fast hands pick his pocket).
 const SPREAD_ARM := 20.0        # a bot's shot spreads with distance x (SPREAD_ARM / its arm)^2: a stronger arm is surer far out
