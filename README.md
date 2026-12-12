@@ -592,18 +592,28 @@ far the ball sinks into each part in each carry, and `scene_shot.gd --shot=lineu
 side with N holding the ball.
 
 What you see while they play is the skin: Meshy also rigged each model (a 24-bone humanoid skeleton, the same mesh and
-UVs) and animated it walking and running. Put each robot's `<name>_run.glb` and `<name>_walk.glb` from Meshy in one
-folder and run
+UVs) and animated it walking and running. Meshy gave all three the same jog, so the Vector's and the Sentinel's runs are
+reshaped in Blender first: the Vector sprints (forward lean, high knee drive, toe-first landings, a hard arm pump with
+the elbows at a right angle) and the Sentinel lumbers (the body drops onto each heavy footfall, legs a little apart,
+the shoulders swing round and roll against the legs, the arms swing wide and loose). Put each robot's
+`<name>_run.glb` and `<name>_walk.glb` from Meshy in one folder and run
 
 ```
+blender -b --factory-startup --python tools/edit_runs.py -- <that folder>
 blender -b --factory-startup --python tools/build_rigs.py -- <that folder> [--only=relay]
 ```
 
-It writes `assets/robots/<role>_skin.glb` (the skinned mesh and skeleton, scaled and placed like the cut model, no
+The first writes `vector_run_sprint.glb` and `sentinel_run_lumber.glb` next to Meshy's files (the knobs are its
+`STYLES`); the second plays those as their robots' runs (`--run=vector:vector_run` puts Meshy's jog back).
+
+`build_rigs.py` writes `assets/robots/<role>_skin.glb` (the skinned mesh and skeleton, scaled and placed like the cut model, no
 animation, no images: the game puts the team's texture on it) and `assets/robots/gait.json` (the skeleton's joints at
 rest and at 32 steps round each clip). `scripts/view/robot_gait.gd` turns those steps into the robot's pose channels
-(chest turn, arm pitch, yaw and roll, elbow, hip, knee, ankle, how high the hips ride), so Meshy's walk and run go
-through the same pose code as the tackles, throws and dunks, and the hand still goes onto the ball. The robot's pivots
+(chest turn, arm pitch, yaw and roll, elbow, hip, knee, ankle, how high the hips ride; for the reshaped runs also the
+chest's roll and how far the thighs swing out), so Meshy's walk and run go
+through the same pose code as the tackles, throws and dunks, and the hand still goes onto the ball (carrying it,
+a robot runs a little guarded: less of the shoulder swing toward the ball, of the drop and of the knee drive on that
+side, so none of them pushes the body into it). The robot's pivots
 sit on the skeleton's joints and its bones follow them each frame. The Relay doesn't use the run: it bounds on both
 feet like a kangaroo, longer bounds the faster it goes. When a robot blows apart the skin hides and the cut parts fly
 off; they come back together and the skin takes over again. With a thick forearm (the Sentinel's) the carrying hand

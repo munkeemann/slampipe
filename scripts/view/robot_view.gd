@@ -65,10 +65,18 @@ const SKIN_DRIVE := {"Spine02": 0, "LeftArm": 1, "RightArm": 2, "LeftForeArm": 3
 		"RightUpLeg": 6, "LeftLeg": 7, "RightLeg": 8, "LeftFoot": 9, "RightFoot": 10}
 const GAIT_STRETCH := 1.25      # the clips' strides are a person's: the robots go a bit further each one
 const HOP_RATE := 2.6           # the Relay's bounds a second at speed (they get longer, not quicker)
+## Carrying the ball (_gait_pose), how much a running robot keeps of: the turn and roll that bring the shoulder on the
+## ball's side in toward it (the other way is kept whole), its chest's pitch, its drop onto each footfall; and how far
+## forward the thigh on the ball's side swings before it eases off.
+const CARRY_SWING := 0.0
+const CARRY_CROUCH := 0.5
+const CARRY_DROP := 0.25
+const CARRY_KNEE := 0.6
 
-# Pose channels (radians, except BOB in metres at size 1).
+# Pose channels (radians, except BOB in metres at size 1). TILT: the chest's roll at the waist (+: the left shoulder
+# up); SPLAY_*: a thigh swung out to its side (+: away from the other leg).
 enum { ARM_L_P, ARM_L_Y, ARM_L_R, ARM_R_P, ARM_R_Y, ARM_R_R, ELB_L, ELB_R, LEG_L, LEG_R, KNEE_L, KNEE_R,
-		LEAN, TWIST, ROLL, BOB, CROUCH, FOOT_L, FOOT_R, N_POSE }
+		LEAN, TWIST, ROLL, BOB, CROUCH, FOOT_L, FOOT_R, TILT, SPLAY_L, SPLAY_R, N_POSE }
 
 
 ## A part of the robot that flies off when it blows apart. Its node is a leaf-ish MeshInstance3D (it may carry small
@@ -1032,7 +1040,7 @@ func _animate(a: Athlete, p: Vector3, dt: float) -> void:
 	if hop:
 		_hop_pose(a, cycle / _size)
 	elif gait:
-		_gait_pose(wr, sprint)
+		_gait_pose(wr, sprint, a)
 	else:
 		_sine_gait(s, c, leg_amp, arm_amp, bob_amp, sprint)
 	if not a.grounded:
@@ -1259,7 +1267,7 @@ func _sine_gait(s: float, c: float, leg_amp: float, arm_amp: float, bob_amp: flo
 
 
 ## Meshy's walk blended into its run (wr: the run's share) at the stride's phase, eased in from standing (_amp).
-func _gait_pose(wr: float, sprint: float) -> void:
+func _gait_pose(wr: float, sprint: float, a: Athlete) -> void:
 	_gait_tmp.fill(0.0)
 	RobotGait.blend_into(_gait_tmp, _gait.walk, _phase / TAU, 1.0 - wr)
 	RobotGait.blend_into(_gait_tmp, _gait.run, _phase / TAU, wr)
@@ -1268,6 +1276,23 @@ func _gait_pose(wr: float, sprint: float) -> void:
 	_want[ELB_L] = lerpf(-0.3, _want[ELB_L], _amp)
 	_want[ELB_R] = lerpf(-0.3, _want[ELB_R], _amp)
 	_want[LEAN] = 0.15 * sprint
+	if a.has_ball and wr > 0.0:
+		# Carrying, it runs a little guarded (the walk is left as it is): the shoulder on the ball's side doesn't swing
+		# or roll in toward it (the other shoulder still swings round), the chest is more upright, the body drops less
+		# onto each footfall and the knee on the ball's side doesn't drive up as high. Each of those would bring that
+		# shoulder or thigh into the ball (the hand on it can't follow the body down).
+		var side := 1.0 if _hold_side(a) > 0.0 else -1.0   # the right hand: + turn and roll bring its shoulder in
+		if _want[TWIST] * side > 0.0:
+			_want[TWIST] *= lerpf(1.0, CARRY_SWING, wr)
+		if _want[TILT] * side > 0.0:
+			_want[TILT] *= lerpf(1.0, CARRY_SWING, wr)
+		_want[CROUCH] *= lerpf(1.0, CARRY_CROUCH, wr)
+		if _want[BOB] < 0.0:
+			_want[BOB] *= lerpf(1.0, CARRY_DROP, wr)
+		var leg := LEG_R if side > 0.0 else LEG_L
+		var top := -CARRY_KNEE * _amp
+		if _want[leg] < top:
+			_want[leg] = lerpf(_want[leg], top + (_want[leg] - top) * 0.3, wr)
 
 
 ## The Relay's bound, both feet together: planted (the first STANCE of the cycle) the legs sweep back under it and the
@@ -1317,11 +1342,11 @@ func _hop_pose(a: Athlete, cycle: float) -> void:
 func _apply_pose() -> void:
 	_body.position = Vector3(0, _pose[BOB] * _size, 0)
 	_body.rotation = Vector3(_pose[LEAN], _spin, _pose[ROLL])
-	_chest.rotation = Vector3(_pose[CROUCH], _pose[TWIST], 0)
+	_chest.rotation = Vector3(_pose[CROUCH], _pose[TWIST], _pose[TILT])
 	_arm_l.rotation = Vector3(_pose[ARM_L_P], _pose[ARM_L_Y], _pose[ARM_L_R] + _rest_roll)
 	_arm_r.rotation = Vector3(_pose[ARM_R_P], _pose[ARM_R_Y], _pose[ARM_R_R] - _rest_roll)
-	_leg_l.rotation = Vector3(_pose[LEG_L], 0, 0)
-	_leg_r.rotation = Vector3(_pose[LEG_R], 0, 0)
+	_leg_l.rotation = Vector3(_pose[LEG_L], 0, _pose[SPLAY_L])
+	_leg_r.rotation = Vector3(_pose[LEG_R], 0, -_pose[SPLAY_R])
 	if _elb_l != null:
 		_elb_l.rotation = Vector3(_pose[ELB_L], 0, 0)
 		_elb_r.rotation = Vector3(_pose[ELB_R], 0, 0)

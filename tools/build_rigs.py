@@ -1,7 +1,11 @@
 """Builds the robots' skinned models and their gait from Meshy's rigging: run in Blender, headless.
 
     blender -b --factory-startup --python tools/build_rigs.py -- <dir with <name>_run.glb and <name>_walk.glb>
-        [--only=relay]
+        [--only=relay] [--run=vector:vector_run] ...
+
+Each robot's run is the file RUN names: the medium's and the heavy's are tools/edit_runs.py's reshaping of Meshy's run
+(a sprint and a lumber), the light's is Meshy's own (it bounds in the game instead: RobotView._hop_pose). --run=name:file
+plays another one for that robot (file: in the same dir, no .glb), e.g. --run=vector:vector_run for Meshy's jog.
 
 Meshy rigs each robot (a 24-bone humanoid skeleton) and animates it walking and running. For each robot (sentinel =
 the heavy, `crusher`; vector = the medium, `dasher`; relay = the light, `hopper`) this
@@ -27,6 +31,7 @@ OUT = os.path.join(ROOT, "assets", "robots")
 MODEL_H = 1.9
 SAMPLES = 32
 ROLE = {"sentinel": "crusher", "vector": "dasher", "relay": "hopper"}
+RUN = {"sentinel": "sentinel_run_lumber", "vector": "vector_run_sprint", "relay": "relay_run"}
 JOINTS = ["Hips", "Spine02", "Spine", "neck", "LeftShoulder", "LeftArm", "LeftForeArm", "LeftHand", "RightShoulder",
 		"RightArm", "RightForeArm", "RightHand", "LeftUpLeg", "LeftLeg", "LeftFoot", "LeftToeBase", "RightUpLeg",
 		"RightLeg", "RightFoot", "RightToeBase"]
@@ -137,7 +142,7 @@ def clip(src, arm, norm, hands):
 	return {"seconds": (f1 - f0) / fps, "frames": frames}
 
 
-def build(name, src_dir):
+def build(name, src_dir, run):
 	role = ROLE[name]
 	arm, body = load(os.path.join(src_dir, name + "_run.glb"))
 	act = arm.animation_data.action if arm.animation_data else None
@@ -155,7 +160,10 @@ def build(name, src_dir):
 			data["hand_radius"][0], data["hand_radius"][1]))
 	if act is not None:
 		bpy.data.actions.remove(act)
-	data["run"] = clip(os.path.join(src_dir, name + "_run.glb"), arm, norm, hands)
+	data["run"] = clip(os.path.join(src_dir, run + ".glb"), arm, norm, hands)
+	# An edit_runs.py run is made for every channel RobotGait reads (the chest's roll and the thighs' swing out too);
+	# Meshy's own clips play without those two, as they always have.
+	data["run"]["full"] = run != name + "_run"
 	data["walk"] = clip(os.path.join(src_dir, name + "_walk.glb"), arm, norm, hands)
 	# The skin: the armature node carries the normalising, nothing is animated and no image is written.
 	for a in list(bpy.data.actions):
@@ -181,6 +189,11 @@ def main():
 	argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 	src_dir = next((a for a in argv if not a.startswith("--")), None)
 	only = next((a.split("=", 1)[1] for a in argv if a.startswith("--only=")), None)
+	runs = dict(RUN)
+	for a in argv:
+		if a.startswith("--run="):
+			name, f = a.split("=", 1)[1].split(":", 1)
+			runs[name] = f
 	path = os.path.join(OUT, "gait.json")
 	gait = {}
 	if os.path.exists(path):
@@ -189,7 +202,7 @@ def main():
 	for name in ROLE:
 		if only and name != only:
 			continue
-		role, data = build(name, src_dir)
+		role, data = build(name, src_dir, runs[name])
 		gait[role] = data
 	with open(path, "w") as f:
 		json.dump(gait, f, separators=(",", ":"))
