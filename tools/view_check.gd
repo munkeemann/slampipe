@@ -1827,7 +1827,7 @@ func _check_developer() -> void:
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_RIGHT)        # sack stagger: 1.5x -> 1.6x
 	var c_rows: Array = menus._dev_rows[c_tab]
-	var c_ok := c_first == "set_sacks" and Settings.val("sacks") == false \
+	var c_ok: bool = c_first == "set_sacks" and Settings.val("sacks") == false \
 			and is_equal_approx(float(Settings.val("sack_stagger")), Match.SACK_STAGGER + 0.1)
 	if game.m != null:
 		c_ok = c_ok and not game.m.sacks and is_equal_approx(game.m.sack_stagger, Match.SACK_STAGGER + 0.1)

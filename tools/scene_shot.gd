@@ -253,14 +253,15 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 			var car := m.athletes[2]
 			var bk := m.athletes[0]
 			var df := m.athletes[who if who >= 3 else 4]
-			car.spawn(-1.2, -17.0, Vector3(0, 0, 1))
+			# (A long run-up: the heavy needs about 2 s of it to come in at a pancake's speed, Match.PANCAKE_SPEED x pace.)
+			car.spawn(-0.4, -25.0, Vector3(0, 0, 1))
 			m.give_ball(car)
-			bk.spawn(0.6, -12.5, Vector3(0, 0, 1))
-			df.spawn(0.9, -2.0, Vector3(0, 0, -1))
+			bk.spawn(0.0, -20.5, Vector3(0, 0, 1))
+			df.spawn(0.2, 2.0, Vector3(0, 0, -1))
 			var box := {"at": -1, "pressed": false, "pancake": false}
 			_stage(m, views, ballv, pc, bk.id, 240, func(i):
-				car.intent.move = Vector3(0, 0, 1)
-				car.intent.sprint = false   # (the light would run past its blocker)
+				car.intent.move = Vector3(0, 0, 1) if i > 70 else Vector3.ZERO   # (the light gets going quicker: it waits,
+				car.intent.sprint = false                                         # so its blocker stays out in front)
 				bk.intent.move = Vector3(0, 0, 1)
 				bk.intent.sprint = true
 				df.intent.move = Vector3(car.pos.x - df.pos.x, 0, car.pos.z - df.pos.z).normalized()
