@@ -221,7 +221,7 @@ func frame(dt: float) -> void:
 func panel_text() -> String:
 	var t := tally
 	return "%s  %s (%s)  reach %d m standing\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
-			game.tags.get(me.id, "P1"), me.role.to_upper(), CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
+			game.tags.get(me.id, "P1"), UiText.robot(me.role).name, CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
 			t.throws_in, t.throws,
 			("  (%d%%)" % roundi(100.0 * t.throws_in / t.throws)) if t.throws > 0 else "", t.dunks_in, t.dunks,
 			FOE_NAMES[foes], spot_name(), "" if trail_on else "      Guides: off"]
@@ -263,7 +263,7 @@ func set_class(role: String) -> void:
 	me.ability_cd = 0.0
 	me.ability_t = 0.0
 	game.replace_robot_view(me.id)
-	game.hud.toast("%s  %s" % [role.to_upper(), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
+	game.hud.toast("%s  %s" % [UiText.robot(role).name, CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
 	_log({"do": "class", "role": role})
 	hand_back("class")
 
@@ -427,7 +427,7 @@ func _judge(forced: String = "", by: int = -1) -> void:
 	var detail := ""
 	if w == "BLOCKED":
 		var o := m.athletes[by]
-		detail = "taken by %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+		detail = "taken by %s %s" % ["your" if o.team == me.team else "the", UiText.robot(o.role).name]
 		res["by"] = by
 	elif not f.shot:
 		w = "PASS"
@@ -488,7 +488,7 @@ func _dunk_result(w: String, detail: String) -> void:
 func _pass_detail(f: Dictionary) -> String:
 	if int(f.to) >= 0:
 		var o := m.athletes[f.to]
-		return "aimed at %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+		return "aimed at %s %s" % ["your" if o.team == me.team else "the", UiText.robot(o.role).name]
 	if not f.real:
 		var fp := f.point as Vector3
 		var what := "the deck" if Arena.on_deck(fp.x, fp.z) else ("the ramp" if Arena.on_mound(fp.x, fp.z) else "the floor")

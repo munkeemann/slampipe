@@ -66,7 +66,7 @@ func setup(p_cam: Camera3D, a: Athlete, tag: String, p_split: bool) -> void:
 	split = p_split
 	_tag_name = tag
 	_role = a.role
-	_tag.text = "%s  %s" % [tag, a.role.to_upper()]
+	_tag.text = "%s  %s" % [tag, UiText.robot(a.role).name]
 	_tag.add_theme_color_override("font_color", Hud.team_color(team))
 	_tag.visible = split
 	_resize_tag()

@@ -14,6 +14,8 @@ var _shadow: Decal
 var _mark: MeshInstance3D
 var _line: MeshInstance3D
 var _light: OmniLight3D
+var _seam_mat: StandardMaterial3D
+var _team := -2                  # whose colour the seams glow in now (-1: nobody's yet, gold)
 var _mark_t := 0.0
 var _trail: Array[MeshInstance3D] = []
 var _trail_pos: Array[Vector3] = []
@@ -41,6 +43,7 @@ func _ready() -> void:
 	seam_mat.emission_enabled = true
 	seam_mat.emission = Color(1.0, 0.8, 0.3)
 	seam_mat.emission_energy_multiplier = 4.0
+	_seam_mat = seam_mat
 	for rot in [Vector3.ZERO, Vector3(90, 0, 0), Vector3(0, 0, 90)]:
 		var seam := MeshInstance3D.new()
 		var tm := TorusMesh.new()
@@ -162,6 +165,19 @@ func sync(b: Ball, alpha: float, dt: float) -> void:
 	# The tip-off: the ring where it comes down (breathing slowly while it hangs, tightening as it falls) and the line
 	# up to it; the ball glows brighter while it's up there.
 	var tip := b.tipoff and b.holder == null
+	# The seams glow in the colour of the team that has it, or had it last (who last let go of it); gold before anyone
+	# has (the tip-off).
+	var team := b.holder.team if b.holder != null else (b.thrower.team if b.thrower != null else -1)
+	if tip:
+		team = -1
+	if team != _team:
+		_team = team
+		# (a team's colour glows less than the gold, so it stays that colour rather than washing out to white)
+		var col := Color(1.0, 0.8, 0.3) if team < 0 else ArenaView.team_color(team)
+		_seam_mat.albedo_color = col
+		_seam_mat.emission = col
+		_seam_mat.emission_energy_multiplier = 4.0 if team < 0 else 2.4
+		_light.light_color = col.lightened(0.25)
 	_mark.visible = tip
 	_line.visible = tip and h > 2.5
 	_light.light_energy = 3.0 if tip else 1.2
