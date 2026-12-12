@@ -25,6 +25,8 @@ extends Node3D
 ##                           --skill=0.6 bot skill 0..1
 ##                           --shot-power=150, --pass-speed=150   the Shot power / Pass speed settings, in %, for
 ##                                       this run (not saved)
+##                           --jump-balls=off, --def-calls=off   the Developer page's Jump balls / Defensive calls
+##                                       for this run (not saved)
 ##                           --quit-after=SECONDS   (smoke tests)
 ##                           --log-dir=PATH  record every match to PATH/<start time>/log.jsonl (see play_log.gd)
 ##                           --host      host an online match: straight to the join screen, open to other PCs
@@ -144,6 +146,10 @@ func _ready() -> void:
 			Settings.put("shot_power", float(a.substr(13)) / 100.0)   # for this run: not saved
 		elif a.begins_with("--pass-speed="):
 			Settings.put("pass_speed", float(a.substr(13)) / 100.0)
+		elif a.begins_with("--jump-balls="):
+			Settings.put("jump_balls", a.substr(13) != "off")   # for this run: not saved
+		elif a.begins_with("--def-calls="):
+			Settings.put("def_calls", a.substr(12) != "off")
 	var port := int(Settings.val("net_port"))
 	var join_to := ""
 	for a in args:
@@ -210,6 +216,7 @@ func apply_settings() -> void:
 		c.wedge = float(Settings.val("hoop_wedge"))
 		c.pass_cone = float(Settings.val("pass_cone"))
 		c.contact_arc = float(Settings.val("contact_arc"))
+		c.def_calls = bool(Settings.val("def_calls"))
 	PlayerCam.fov_scale = float(Settings.val("fov")) / PlayerCam.HFOV
 	split.refit()
 	hud.set_hints(bool(Settings.val("hints")))
@@ -343,6 +350,7 @@ func net_start(d: Dictionary) -> void:
 	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
 	_host_ball = {"shot_power": float(d.get("shot_power", Match.SHOT_POWER)),
 			"pass_speed": float(d.get("pass_speed", Match.PASS_SPEED_X))}
+	_host_ball.merge(d.get("jump", {}), true)   # (the host's jump-ball rule: jump_rules)
 	_start_match(false, int(d.get("seed", 1)), _valid_lineups(d.get("lineups", [])))
 
 
@@ -355,6 +363,17 @@ func ball_power() -> void:
 			{"shot_power": Settings.val("shot_power"), "pass_speed": Settings.val("pass_speed")}
 	m.shot_power = float(from.get("shot_power", Match.SHOT_POWER))
 	m.pass_speed = float(from.get("pass_speed", Match.PASS_SPEED_X))
+	var jr: Dictionary = _host_ball if net.is_client() else jump_rules()
+	m.jump_balls = bool(jr.get("jump_balls", true))
+	m.jb_margin = float(jr.get("jb_margin", Match.JB_MARGIN))
+	m.jb_window = float(jr.get("jb_window", Match.JB_WINDOW))
+
+
+## The jump-ball rule from the settings (Match.jump_balls, jb_margin, jb_window): a rule of the match like Shot power,
+## so online the host's (Net's START carries it).
+static func jump_rules() -> Dictionary:
+	return {"jump_balls": bool(Settings.val("jump_balls")), "jb_margin": float(Settings.val("jb_margin")),
+			"jb_window": float(Settings.val("jb_window"))}
 
 
 func refresh_lobby() -> void:
@@ -1133,10 +1152,13 @@ func _who(id: int) -> String:
 
 
 ## A set play called (1-4 / the d-pad): its word under the crosshair of everyone on the caller's team here (the
-## caller's tag in front on a teammate's).
-func _show_call(e: Dictionary) -> void:
+## caller's tag in front on a teammate's). A defence (the "def_call" event: the same keys without the ball) reads
+## "DEF" and its word (UiText.DEF_WORDS), so it's clear it's for when they have the ball.
+func _show_call(e: Dictionary, defence: bool = false) -> void:
 	var who: Athlete = m.athletes[e.who]
 	var word: String = UiText.CALL_WORDS.get(String(e.call), String(e.call).to_upper())
+	if defence:
+		word = "DEF " + String(UiText.DEF_WORDS.get(String(e.call), String(e.call).to_upper()))
 	for id in split.hairs:
 		if m.athletes[id].team != who.team:
 			continue
@@ -1174,6 +1196,11 @@ func _on_event(e: Dictionary) -> void:
 				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
 		"play_call":
 			_show_call(e)
+		"def_call":
+			_show_call(e, true)
+		"jump_ball":
+			hud.toast("JUMP BALL!" if not e.tipped else "JUMP BALL - TIPPED!",
+					Hud.team_color(e.team) if not e.tipped else Color(1.0, 0.85, 0.35), 1.1)
 		"strip":
 			hud.toast("STUFFED!" if e.get("stuffed", false) else "STRIPPED!", Hud.team_color(m.athletes[e.by].team))
 		"steal":

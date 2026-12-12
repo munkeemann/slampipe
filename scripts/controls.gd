@@ -25,6 +25,10 @@ extends RefCounted
 ##   call_spread  3                    d-pad right        SPREAD: bots spread out to catch (drive and kick)
 ##   call_long    4                    d-pad down         GO LONG: a bot runs deep / you run, the carrier throws long
 ## (Keypad 1-4 too.) The d-pad never moves the robot: the left stick does.
+## Without the ball (their team has it, or it's loose) the same keys call a defence for the bot teammates
+## (Intent.def_calls, Settings' Developer page, on to start; Match.DEF_CALLS, Bot "defensive calls"):
+##   1 / d-pad up BLITZ (both rush the carrier), 2 / left MAN (each marks one), 3 / right ZONE (they hold the passing
+##   lanes), 4 / down SPY (one shadows their slasher, the other guards the paint).
 ## On the join screen WASD / the left stick / the d-pad pick team (left/right) and spot (up/down).
 ## Sandbox keys (scripts/sandbox.gd reads them; they mean nothing elsewhere):
 ##   sb_reset  R                       Back               the ball back to you
@@ -66,6 +70,7 @@ var dir_tackle := false
 var wedge := Match.HOOP_WEDGE
 var pass_cone := Match.PASS_CONE
 var contact_arc := Match.CONTACT_ARC
+var def_calls := true          # the call keys without the ball call a defence (Intent.def_calls)
 var _was := {}               # button name -> held last tick, for presses
 var _mouse := Vector2.ZERO     # mouse motion since the last look()
 
@@ -248,6 +253,7 @@ func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) 
 	it.wedge = wedge
 	it.pass_cone = pass_cone
 	it.contact_arc = contact_arc
+	it.def_calls = def_calls
 	it.call = ""
 	if not sandbox:
 		for k in CALL_KEYS:

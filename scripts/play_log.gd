@@ -14,6 +14,8 @@ extends Node
 ##            snap_every, and every constant of Arena, Match and Athlete (arena, match, athlete; Athlete.ROLES too)
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
+##            jump_balls / jb_margin / jb_window (the match's jump-ball rule: Match.jump_balls), def_calls (this PC's
+##            Defensive calls setting: Controls.def_calls),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -46,6 +48,13 @@ extends Node
 ##            call replaced it), nobody (no bot teammates to run it), landed, cutter_down, short, pressed, no_help,
 ##            stopped), secs}; "call_scored" {who, team, call, points}: a goal within Bot.SCORE_WINDOW of it doing
 ##            its job. A pass that was a called play's carries play: true.
+##            Defences a person called (the same keys without the ball; Match.DEF_CALLS, bot.gd "defensive calls"):
+##            "def_call" {who, team, call (blitz / man / zone / spy), key (lob / screen / spread / long: the key's
+##            play), ball (who had it, -1 loose)}; "def_end" {who, team, call, why (ball: the team got it / restart: a
+##            score or a restart / called: another call), secs}.
+##            Jump balls (Match.jump_balls): "jump_ball" {who (the winner, -1 tipped), team, tipped, by (the passer),
+##            to (who it was meant for, -1 none), won (att: the passer's side / def / "" tipped), pos, scores [{who,
+##            team, score, air, timing (0..1), size}], best first}, right after the winner's catch / intercept.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
 ##            / dash / truck), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
@@ -169,6 +178,7 @@ func match_start(g: Node) -> void:
 	var mode := "sandbox" if g.get("sandbox") != null else "match"
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
+			"jump_balls": m.jump_balls, "jb_margin": m.jb_margin, "jb_window": m.jb_window, "def_calls": bool(Settings.val("def_calls")),
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()

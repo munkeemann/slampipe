@@ -42,7 +42,8 @@ and bots for the other three all works.
   then the home-network one) and the port. Read one out to whoever joins. People from other PCs show up on the cards
   as "Online: Gamepad 1" and the like, and pick their team, spot and robot themselves (their presses go to the host,
   which decides; the host's line-ups go out with the match, so every PC plays the same robots). The host picks the bot
-  skill and starts (its Shot power and Pass speed settings are the match's for everyone too), and at the final score
+  skill and starts (its Shot power and Pass speed settings, and the Developer page's Jump balls, are the match's for
+  everyone too), and at the final score
   it's the host's Rematch or Change teams. The host pausing pauses everyone. Stop
   hosting (Back on the join screen, or leaving from the pause menu or the final score) sends everyone else back to
   their front menu with a note saying so.
@@ -146,14 +147,15 @@ Two try-outs change that, each off to start and each person's own, online too (S
 | jump               | Space                         | A                               |
 | sprint             | Shift                         | RT or L3                        |
 | call a play: LOB / SCREEN / SPREAD / GO LONG (on offence) | 1 / 2 / 3 / 4 | d-pad up / left / right / down |
+| call a defence: BLITZ / MAN / ZONE / SPY (without the ball) | 1 / 2 / 3 / 4 | d-pad up / left / right / down |
 | pause              | Esc                           | Start                           |
 
 A dunk locks in early: press throw in the air while your flight (as it goes, jet included once fired) carries you
 near the hole and the robot winds a windmill overhead as it flies and slams it by itself when it gets there
 (`Match.dunk_path`); pressed when the flight won't get there, it's a jump shot's wind-up as before.
 
-The d-pad never moves your robot: in a match it calls set plays (see Calling plays under Robots), and in practice it's
-the sandbox keys. The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The
+The d-pad never moves your robot: in a match it calls set plays with the ball and defences without it (see Calling
+plays and Calling a defence under Robots), and in practice it's the sandbox keys. The keyboard + mouse is one player (a second keyboard player would have nothing to aim with). The
 crosshair is plain on purpose: it never says whether a throw is lined up or who it will reach. The mouse is captured
 while you play a match with it; Esc pauses and frees it, and after switching windows a click in the game takes it back.
 
@@ -161,7 +163,7 @@ Screens: one person full screen, two top / bottom, three or four 2x2, five or si
 broadcast camera). Bots-only matches and the join screen use the broadcast camera.
 
 F1 shows the controls card (keycaps for keyboard and gamepad, grouped: move, ball, melee, ability, and the game keys
-with the plays under them) at any time; it also shows by itself for a few seconds at the first kickoff. F11 or
+with the plays under them, and the defences the same keys call without the ball) at any time; it also shows by itself for a few seconds at the first kickoff. F11 or
 Alt+Enter switches full screen at any time.
 
 ## Menus
@@ -262,11 +264,13 @@ on the right (down walks them in the order below). Saved as you change them to
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
 **DEVELOPER**, beside DEFAULTS under the columns, opens a page of try-outs: rows of switches and sliders, each with a
-line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. Off and the defaults
-are the game as it plays now. The d-pad (or W / S) moves, left / right (A / D) changes a slider, A (Enter) flips a
-switch, B (Esc) goes back to Settings. Saved like the rest. They're each PC's own and each person plays by their own
-online too (a client's go to the host with its input). A new row is one entry in `Settings.SPEC` (section
-`developer`, with `lo`/`hi`/`step`, `fmt` and `help`) and one in `Menus.DEV_ROWS`.
+line under the rows saying what it does and its range, and RESET TO DEFAULTS for just this page. Off is the game as
+it was before each (Defensive calls and Jump balls start on, the directional try-outs off). The d-pad (or W / S)
+moves, left / right (A / D) changes a slider, A (Enter) flips a switch, B (Esc) goes back to Settings. Saved like the
+rest. They're each PC's own and each person plays by their own online too (a client's go to the host with its
+input), except Jump balls and its two numbers: a rule of the match, the host's for everyone, like Shot power. A new
+row is one entry in `Settings.SPEC` (section `developer`, with `lo`/`hi`/`step`, `fmt` and `help`) and one in
+`Menus.DEV_ROWS`. `--def-calls=off` / `--jump-balls=off` set the two switches for one run.
 
 | Developer | Values |
 |-----------|--------|
@@ -275,12 +279,17 @@ online too (a client's go to the host with its input). A new row is one entry in
 | Teammate cone | ±10° to ±60° in 5° steps (±30°): how far off the stick's way a teammate can be and still get the pass (`Match.PASS_CONE`) |
 | Directional tackles | Off / On (Controls above) |
 | Contact arc | ±30° to ±90° in 5° steps (±90°): with Directional tackles, how far off the lunge's way the ball can be and the shoulder or swipe still gets it (`Match.CONTACT_ARC`; off it's 35°, `Match.MELEE_CONE`) |
+| Defensive calls | On / Off (On): without the ball, 1-4 / the d-pad call a defence for your bot teammates (Calling a defence, under Robots). Off, those presses do nothing on defence, as before (`Controls.def_calls`, `Intent.def_calls`) |
+| Jump balls | On / Off (On): a pass coming down among both teams, someone jumping, is a contest (Rules worth knowing). Off, the nearest hand catches it, as before. The host's online (`Match.jump_balls`) |
+| Jump ball tip margin | 0 to 25 points (8): bids this close (a perfect jump scores 80) tip the ball loose instead of anyone catching it (`Match.JB_MARGIN`) |
+| Jump ball timing | 0.10 to 0.50 s in 0.05 s steps (0.25 s): how far either side of the top of the jump still scores for timing (`Match.JB_WINDOW`) |
 
 Shot power and Pass speed are the match's (`Match.shot_power`, `pass_speed`, defaults `Match.SHOT_POWER` and
 `PASS_SPEED_X`): a match takes them from the settings as it starts (`Game.ball_power`), so tools and tests set them on
 the match. One changed from the pause menu reaches the match on at once (practice too: its arc and reach line move).
 Online the host's rule: they go out with the match's START, a joining PC's match uses them whatever its own settings
-say, and a change on the host counts from its next match. `--shot-power=150` / `--pass-speed=150` (%) set them for
+say, and a change on the host counts from its next match. The jump-ball rule (`Match.jump_balls`, `jb_margin`,
+`jb_window`: `Game.jump_rules`) travels the same way. `--shot-power=150` / `--pass-speed=150` (%) set them for
 one run, and `tools/selfplay.gd` takes the same two flags. Neither goes below the robots as built: under 100% the
 heavy can't pass out of the paint or shoot from outside it, and bot games stall (selfplay at 70% / 70%: the heavies
 held the ball 2 minutes a game, 2.7 points a game, and 14 of 40 games were still level at selfplay's 400 s limit).
@@ -322,6 +331,8 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | calling for the ball | `call` |
 | an alley-oop: a pass caught in the air and dunked before landing | `oop` on top of the `dunk` |
 | a set play called (1-4 / the d-pad: LOB, SCREEN, SPREAD, GO LONG; see Calling plays) | `call_lob`, `call_screen`, `call_spread`, `call_long`: a team chirp, heard only on a PC where someone on the caller's team plays, at full volume (like the word on their crosshairs); online it comes from the host's event, once |
+| a defence called (the same keys without the ball: BLITZ, MAN, ZONE, SPY) | the same key's chirp (`call_lob` for BLITZ and so on), the caller's team only |
+| a jump ball (JUMP BALL!) | `bump`, a little quieter, where it was contested (with the `catch`, or alone when it's tipped) |
 | menus | `ui_move` (focus, a setting stepped), `ui_accept`, `ui_back` |
 
 Robots and the ball are quieter the further they are from the nearest robot that has a camera (each person's own,
@@ -451,6 +462,32 @@ it goes and when it lands; how hard you held it doesn't matter. A shot is still 
 go to the host with its other presses. In practice 1-4 and the d-pad stay sandbox keys. Fake people (`--humans=N`,
 bots with cameras) never call. The play log records every call, whether the bots ran it, whether it did its job and
 whether it scored (see Play logs). Each call has its own chirp for the caller's team (Sound).
+
+**Calling a defence.** Without the ball (the other team has it, or it's loose and not your own pass in the air) the
+same keys call a defence for your bot teammates (Settings > Developer: Defensive calls, on to start). The word shows
+under the crosshairs of your team on this PC with DEF in front (DEF BLITZ; a teammate's with their tag), with the
+key's chirp. It holds until your team gets the ball, a score or a restart, or another call; the bots play it while
+the other team has the ball (`scripts/sim/bot.gd`, "defensive calls"; `Match.DEF_CALLS`, `Match.defence`).
+
+| Call | Key | Pad | Your bot teammates |
+|------|-----|-----|--------------------|
+| BLITZ | 1 | d-pad up | Both go at the carrier wherever it is: no containing in front, and the Sentinel leaves his paint too. |
+| MAN | 2 | d-pad left | Each marks one of theirs, matched at the call by position (centre on centre, wing on wing; two bots swap men when that's 12 m nearer in all), 1.4 m off him, goal-side and ball-side; on him when he gets the ball. |
+| ZONE | 3 | d-pad right | Two hold the lanes from the carrier to its two receivers (55% of the way out), and when it's thrown they go for the first point of the pass they can reach before it does and jump for it. |
+| SPY | 4 | d-pad down | The quickest that isn't the Sentinel shadows their slasher (their Vector nearest your hole, else their wing), 2.2 m goal-side, and goes up when he does; the biggest of the rest guards the paint. |
+
+MAN and ZONE expect you on the ball. When nobody of yours is within 4 m of the carrier, the nearest of your bots (not
+the Sentinel) picks him up, or steps up to him when he drives past everyone. The Sentinel drops back into the paint
+once the ball is within 18 m of your hole, unless his own man has it.
+
+Bots on a team with no person keep the usual defence. `tools/selfplay.gd --defcall=blitz|man|zone|spy
+--defteam=teal` has a stand-in person on that side (its guard, still played by its bot) call that defence every time
+the side loses the ball, and `--autodef=...` has all of a side's bots play it with nobody calling it. Measured that
+way (40 games, skill 0.6, teal's guard calling it): teal gave up 0.70 points per orange possession with no call, 0.68
+with BLITZ (orange's turnovers 3.4 to 5.3 a game), 0.69 with SPY, 0.81 with ZONE (teal's interceptions 0.8 to 1.25 a
+game) and 0.84 with MAN, its guard still playing the bots' usual defence rather than the ball. All three of teal's
+bots playing BLITZ with nobody calling it didn't beat the usual defence over 60 more games (0.72 against 0.62), so a
+team with no person keeps it.
 
 `tools/selfplay.gd` also prints a playbook block: per game, how often each play was called, done (the pick knocked
 its man off, the oop was caught in the air, the kick-out was caught, the bomb was caught past halfway) and scored (a
@@ -592,6 +629,16 @@ lines record each setting and every throw's result, and `tools/session_report.py
   behind a carrier sprinting flat out it still gets there). Anything else is a bump (the shoulder: shoved
   and staggered, ball kept) or a whiff (the swipe: nothing happens to the carrier, the light is off balance). A dunker
   is the same: from the ball's side the dunk is stuffed. Losing the ball that way, you can't melee for 0.8 s.
+- Jump balls (Settings > Developer, on to start; online the host's): a pass on its way down that robots of both teams
+  can reach as the first of them gets a hand to it (within reach plus 0.45 m), with any of them off the ground, is a
+  contest, not the nearest hand's catch (all of them standing, it's the nearest hand's as before). Each scores: 35 for being in the air, up to 45 for meeting it at the top of the jump (none 0.25 s either
+  side of the top), and size, 50 x its height over the Vector's (the Sentinel +10, the Relay -7.5). The best catches
+  it ("JUMP BALL!"). Within 8 points of the best of the other team, it's tipped: up and away, a loose ball nobody in
+  the contest can grab for 0.3 s. Shots, a person's throw at the hole and the tip-off are as before, and so is a
+  catch nobody contests. Bots go up for a contested pass, timing the top of their jump to it like at the tip-off
+  (off by up to 0.16 s at the lowest skill). The play log has every contest with each robot's score. Bots pass to
+  whoever is open, so in bot games they're rare (16 in 380 games: 9 won by the passer's side, 4 by the other, 3
+  tipped); they come from people's lobs into a crowd.
 - A throw on its way down into the hole can't be touched (goaltending). A dunk can be stopped by hitting the dunker
   (the heavy's tackle), by getting at the ball (the shoulder or swipe, from its side), or by a swat (the paint, Size).
 - People's throws follow their crosshair (above; with Directional passing on, one pressed off the hoop goes the left
@@ -707,7 +754,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   plus a game of another build; checks the client gets in and plays two robots on the host, a robot picked on the
   client's join screen is the one it plays in the host's match (and the client builds the host's line-ups), its input
   moves them, its try-out modes (Settings > Developer) reach the host, its set play call reaches the host's bots
-  (and its chirp plays on the client once a call), its picture matches the host's to the centimetre, the host's Shot power and Pass speed are its match's (not its own), goals
+  (and its chirp plays on the client once a call), so does its defensive call, its picture matches the host's to the
+  centimetre, the host's Shot power and Pass speed and its jump-ball rule are its match's (not its own), goals
   reach it with their sounds and replay, leaving hands its robots to bots, the other build is turned away, and what
   the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
@@ -719,7 +767,8 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   two columns walked in order; Shot power and Pass speed reaching the match and practice's reach line and arc; the
   ticks a goal's replay holds the match are left to replay_check), the Developer page with a gamepad, and its two
   try-outs through real key presses (W + A and Q pass to the teammate 45 degrees left; D and E swipe the ball off a
-  carrier beside you). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  carrier beside you), and a defensive call through the real 1 key (BLITZ without the ball, LOB with it, nothing with
+  Defensive calls off). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
@@ -751,20 +800,23 @@ Godot_console --headless --path . -- --join=127.0.0.1 --humans=1 --quit-after=50
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=dunk --cam=player --who=1
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=replay --kind=dunk --tau=-0.2
+Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=jumpball --cam=close
+Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=40 --defcall=zone --defteam=teal   (or --defcall=none, --autodef=zone, --jump-balls=off)
 blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_close.glb <out_dir>/hit_close.json out.png
 ```
 
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's Vector), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--shot-power=PCT`, `--pass-speed=PCT` (the two settings for this run, e.g.
-`--shot-power=150`), `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
+`--shot-power=150`), `--jump-balls=off`, `--def-calls=off` (the two Developer switches for this run),
+`--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
 every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts, then
-calls SPREAD (up to 3 times) while its team has the ball; a test host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
+calls SPREAD (up to 3 times) while its team has the ball, and BLITZ once while the other team has it; a test host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
 goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
 `--leave-after=goal` (a client leaves then, or 12 s after the first goal; a `--net-test` client that hasn't made its
-test call yet stays up to 15 s more for it), `--net-pick=ROLE` (a client's first
+test calls yet stays up to 15 s more for them), `--net-pick=ROLE` (a client's first
 `--humans` bot picks that robot, `crusher` / `dasher` / `hopper`, through the host before the others join). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
@@ -772,6 +824,9 @@ counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast 
 box, colour and line of text where Godot puts it), not screenshots: no 3D, and a stand-in font.
 
 `--humans=N` also works in a window (`play.bat --humans=4`) to see the split screen without four gamepads.
+`docs/renders/jump_ball.png` is a jump ball a moment before the first hand gets to it (`--shot=jumpball --cam=close`):
+a long lob coming down at centre court, orange's Vector and teal's both at the top of their jumps under it, teal's
+Relay jumping late in front (orange's, on time, then wins it 78 to 66).
 `docs/renders/player_view.png` is athlete 1's own view mid-dunk (`--shot=dunk --cam=player`), `player_view_attack.png`
 the same camera carrying the ball at the ramp (`--shot=attack --cam=player --after=0`).
 `arena_wide.png` and `player_view_wide.png` show the 64 x 44 m arena at kickoff (`--shot=play --after=1.5
@@ -806,7 +861,8 @@ Matches people play in a window are recorded, so they can be read afterwards: on
 which robot each player plays (the team line-ups, and whether a person picked theirs), every sim event (with everyone's position; throws say how much velocity they took from the thrower's motion, and
 fakes are events too), a snapshot of every robot and the ball every 0.25 s, each person's presses (throw press and
 release with power, whether it was falling, and what the crosshair was on, melee, ability, jump, sprint, the set
-plays they called), how each called play went (play_call, call_start, call_end with done and why, call_scored), pauses,
+plays they called), how each called play went (play_call, call_start, call_end with done and why, call_scored), the
+defences called (def_call, def_end) and every jump ball with each contestant's score (jump_ball), pauses,
 menu picks and settings changes,
 and the score at the end. `scripts/play_log.gd` describes the format. Headless runs never write there; add
 `--log-dir=PATH` to record any run (bots only too) to `PATH/<start time>/log.jsonl` instead.

@@ -29,10 +29,14 @@ extends SceneTree
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
 ## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
+## jumpball: a long lob from orange's guard coming down at centre court onto orange's Vector, teal's Vector and teal's
+## light (Match.jump_balls): each jumps to meet it at the top of its jump (orange's on time, teal's Vector a touch
+## early, the light late), and the picture is the moment before the first hand gets to it; --cam=close is low and off
+## to the side, looking up at the ball over the three of them. It says how the contest then goes.
 
 const DT := 1.0 / 60.0
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup"]
+		"blowup", "jumpball"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -241,8 +245,76 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 					"note": "%s %.2f s after the hit: %s, skin %s, %d of %d parts showing" % [me.role, _after_s,
 					Athlete.State.keys()[me.state], "showing" if v._skin != null and v._skin.is_visible_in_tree()
 					else "hidden", shown, v.piece_count()]}
+		"jumpball":
+			out = _jump_ball_pose(m, views, ballv, pc)
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
+
+
+## The jumpball shot (the header): staged to the moment before the contest; how it then goes is played out on a copy
+## of the match's state afterwards (Match.jump_score) and said in the note.
+func _jump_ball_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: PlayerCam) -> Dictionary:
+	m.jump_balls = true
+	var by := m.athletes[2]
+	by.spawn(0.6, -17.0, Vector3(0, 0, 1))
+	var jumpers := {1: [Vector3(-0.55, 0, 0.2), 0.0], 4: [Vector3(0.5, 0, -0.25), 0.07], 5: [Vector3(0.25, 0, 1.25), -0.12]}
+	for id in jumpers:
+		var p: Vector3 = jumpers[id][0]
+		m.athletes[id].spawn(p.x, p.z, Vector3(0, 0, -1) if m.athletes[id].team == 1 else Vector3(0, 0, 1))
+	var b := m.ball
+	b.holder = null
+	b.tipoff = false
+	b.kind = "pass"
+	b.thrower = by
+	b.pass_target = null
+	b.at_hole = false
+	b.flight = 0.0
+	b.pos = Vector3(0.6, 3.0, -16.0)
+	b.prev_pos = b.pos
+	var meet := Vector3(0.0, 4.9, 0.0)
+	var t := 1.5
+	b.vel = Vector3((meet.x - b.pos.x) / t, (meet.y - b.pos.y + 0.5 * Ball.GRAVITY * t * t) / t, (meet.z - b.pos.z) / t)
+	var due := func(r: Athlete) -> float:
+		var jv := Athlete.JUMP_V * r.jump_mult
+		var reach := r.pos.y + jv * jv / (2.0 * Athlete.GRAVITY) + r.height() + 0.3 + 0.8
+		var disc := b.vel.y * b.vel.y + 2.0 * Ball.GRAVITY * (b.pos.y - reach)
+		if disc < 0.0 or b.vel.y > 0.0 and b.pos.y < reach:
+			return INF
+		return maxf((b.vel.y + sqrt(disc)) / Ball.GRAVITY, 0.0) - jv / Athlete.GRAVITY
+	_stage(m, views, ballv, pc, 1, 200, func(_i):
+		for id in jumpers:
+			var r: Athlete = m.athletes[id]
+			r.intent.jump = r.grounded and r.air_time == 0.0 and due.call(r) <= float(jumpers[id][1]),
+		func(_i, _e):
+			var near := INF
+			for id in jumpers:
+				near = minf(near, m._dist_to_body(m.athletes[id], b.pos))
+			return b.vel.y < 0.0 and near < Match.GRAB_REACH + 0.35)
+	var lines := []
+	for id in jumpers:
+		var r: Athlete = m.athletes[id]
+		lines.append("%s %s %s, %.2f m up" % [Match.team_name(r.team).to_lower(), r.role,
+				"in the air" if not r.grounded else "on the ground", r.pos.y])
+	# Then: on a few more ticks (the views stay as posed: that's the picture), who gets it.
+	var bkeep := [b.pos, b.vel]
+	var res := "nobody yet"
+	for i in 30:
+		for id in jumpers:
+			m.athletes[id].intent.jump = false
+		m.step(DT)
+		var jb: Dictionary = {}
+		for e in m.take_events():
+			if e.type == "jump_ball":
+				jb = e
+		if not jb.is_empty():
+			var sc := []
+			for x in jb.scores:
+				sc.append("%s %.0f" % [m.athletes[x.who].label if m.athletes[x.who].label != "" else str(x.who), x.score])
+			res = "JUMP BALL %s (%s)" % ["tipped" if jb.tipped else "won by athlete %d" % jb.who, ", ".join(sc)]
+			break
+	var mid := Vector3(0.0, 0, 0.3)
+	return {"focus": mid, "cam_pos": mid + Vector3(7.2, 1.6, 3.2), "cam_look": mid + Vector3(0, 3.4, 0),
+			"note": "ball %.2f m up, coming down at %.1f m/s; %s. Next: %s" % [bkeep[0].y, -bkeep[1].y, "; ".join(lines), res]}
 
 
 ## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch

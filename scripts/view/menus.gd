@@ -19,7 +19,8 @@ extends CanvasLayer
 ## hosts and leave out what only the host decides (update_online); "notice" says why online play ended.
 ##
 ## Settings has a DEVELOPER page ("developer", DEV_ROWS): try-out switches and numbers to play with (directional
-## passing and tackles first), each a Settings key in its "developer" section, with RESET TO DEFAULTS for just those.
+## passing and tackles first, then defensive calls and jump balls), each a Settings key in its "developer" section,
+## with RESET TO DEFAULTS for just those.
 ##
 ## For tools: show_screen(name), press(id), state().
 
@@ -47,6 +48,10 @@ const DEV_ROWS := [
 	["PASSING", "pass_cone", "Teammate cone"],
 	["TACKLES", "dir_tackle", "Directional tackles"],
 	["TACKLES", "contact_arc", "Contact arc"],
+	["TEAM PLAY", "def_calls", "Defensive calls"],
+	["TEAM PLAY", "jump_balls", "Jump balls"],
+	["TEAM PLAY", "jb_margin", "Jump ball tip margin"],
+	["TEAM PLAY", "jb_window", "Jump ball timing"],
 ]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
@@ -811,7 +816,7 @@ func _build_developer() -> void:
 	var v := _screen("developer", 0.7)
 	var inner := UiTheme.vbox(6)
 	inner.add_child(_title("DEVELOPER"))
-	var note := _title("Try-outs. Off and the defaults are the game as it plays now. Each person's own, online too.",
+	var note := _title("Try-outs. Off is the game as it was. Each person's own, online too; jump balls are the host's.",
 			"Small")
 	inner.add_child(note)
 	var col := UiTheme.vbox(6)
@@ -829,7 +834,7 @@ func _build_developer() -> void:
 			col.add_child(head)
 		var key := String(row[1])
 		var o := UiOption.new(row[2], key, 720)
-		o.custom_minimum_size.y = 44
+		o.custom_minimum_size.y = 40
 		o.set_meta("id", "set_" + key)
 		o.stepped.connect(_setting_step.bind(key))
 		o.focus_entered.connect(_dev_focus.bind(key))
@@ -1216,6 +1221,8 @@ func _rules_page(p: Dictionary) -> VBoxContainer:
 			page.add_child(_rules_robots())
 		"plays":
 			page.add_child(_rules_plays())
+		"defences":
+			page.add_child(_rules_plays(RulesText.DEFENCES))
 	for line in p.get("lines", []):
 		page.add_child(_rules_line(String(line)))
 	return page
@@ -1283,10 +1290,11 @@ func _rules_robots() -> HBoxContainer:
 	return cols
 
 
-## CALLING PLAYS: a row per call: its d-pad and keyboard caps, its name, what happens.
-func _rules_plays() -> VBoxContainer:
+## CALLING PLAYS (and DEFENCE: rows RulesText.DEFENCES): a row per call: its d-pad and keyboard caps, its name, what
+## happens.
+func _rules_plays(rows: Array = RulesText.PLAYS) -> VBoxContainer:
 	var v := UiTheme.vbox(12)
-	for p in RulesText.PLAYS:
+	for p in rows:
 		var h := UiTheme.hbox(14)
 		var caps := UiTheme.hbox(8)
 		caps.custom_minimum_size.x = 140

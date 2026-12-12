@@ -77,6 +77,7 @@ func _main() -> void:
 	await _check_settings()
 	await _check_developer()
 	await _check_directional()
+	await _check_def_call()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -1790,16 +1791,27 @@ func _check_developer() -> void:
 	await _pad(JOY_BUTTON_A)                 # directional tackles: on
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	await _pad(JOY_BUTTON_DPAD_LEFT)         # contact arc: 90 -> 85
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # defensive calls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # jump balls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # jump ball tip margin: 8 -> 9
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_LEFT)         # jump ball timing: 0.25 -> 0.20 s
 	var kb: Controls = game.controls["kb1"]
 	var rows := []
 	for r in Menus.DEV_ROWS:
 		rows.append("%s %s" % [r[1], (menus._setting_rows[r[1]] as UiOption).value_text()])
-	_report("developer: A flips a switch, left / right step a number, and they reach the devices (%s; kb1: pass %s tackle %s wedge %.0f cone %.0f arc %.0f)" % [
-			", ".join(rows), kb.dir_pass, kb.dir_tackle, kb.wedge, kb.pass_cone, kb.contact_arc],
+	var jr: Dictionary = game.jump_rules()
+	_report("developer: A flips a switch, left / right step a number, and they reach the devices (%s; kb1: pass %s tackle %s wedge %.0f cone %.0f arc %.0f defence %s; the match rule: %s)" % [
+			", ".join(rows), kb.dir_pass, kb.dir_tackle, kb.wedge, kb.pass_cone, kb.contact_arc, kb.def_calls, jr],
 			Settings.val("dir_pass") == true and Settings.val("dir_tackle") == true and Settings.val("hoop_wedge") == 21.0
 			and Settings.val("pass_cone") == 25.0 and Settings.val("contact_arc") == 85.0 and kb.dir_pass and kb.dir_tackle
 			and kb.wedge == 21.0 and kb.pass_cone == 25.0 and kb.contact_arc == 85.0
-			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On")
+			and (menus._setting_rows["dir_pass"] as UiOption).value_text() == "On"
+			and Settings.val("def_calls") == false and not kb.def_calls and jr.jump_balls == false and jr.jb_margin == 9.0
+			and is_equal_approx(jr.jb_window, 0.2) and (menus._setting_rows["jump_balls"] as UiOption).value_text() == "Off")
 	await _pad(JOY_BUTTON_DPAD_DOWN)
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
@@ -1809,7 +1821,7 @@ func _check_developer() -> void:
 	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f)" % [
 			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge], f_btn == "dev_reset" and reset_ok
 			and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
-			and Settings.saves == 0)
+			and kb.def_calls and Settings.saves == 0)
 	var b1: bool = menus.back()
 	var s1: String = menus.state().screen
 	var b2: bool = menus.back()
@@ -1915,6 +1927,92 @@ func _check_directional() -> void:
 			dir, a.has_ball], a.has_ball and dir.dot(Vector3(-1, 0, 0)) > 0.95)
 	game.queue_free()
 	await process_frame
+	Settings.begin()
+
+
+## A defensive call through the real input layer: the keyboard player's team without the ball, 1 pressed: BLITZ for
+## its bot teammates (Match.defence, the bots rushing the carrier), "DEF BLITZ" under the caller's crosshair; then with
+## the ball the same key is the LOB play as ever. And with the Developer page's Defensive calls off, 1 on defence does
+## nothing.
+func _check_def_call() -> void:
+	for on in [true, false]:
+		root.size = Vector2i(1600, 900)
+		await process_frame
+		var game = GAME.new()
+		game._join("kb1")
+		root.add_child(game)
+		game.set_process(false)
+		game.set_physics_process(false)
+		game._start_match()
+		await process_frame
+		Settings.put("def_calls", on)
+		game.apply_settings()
+		var m: Match = game.m
+		var id: int = game.players[0].id
+		var a := m.athletes[id]
+		for i in int(Match.TIPOFF_HOLD / DT) + 10:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		var foe: Athlete = null
+		for o in m.athletes:
+			if o.team != a.team and foe == null:
+				foe = o
+		# Theirs stand still with the ball (no bot passing it on), ours play.
+		var keep := []
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				keep.append(b)
+			else:
+				(b as Bot).me.intent.clear()
+		game.bots.clear()
+		game.bots.append_array(keep)
+		var tm: int = Match.attack_side(a.team)
+		foe.spawn(0.0, 6.0 * tm, Vector3(0, 0, -tm))
+		a.spawn(4.0, -4.0 * tm, Vector3(0, 0, tm))
+		if m.ball.holder != null:
+			m.ball.holder.has_ball = false
+			m.ball.holder = null
+		m.give_ball(foe)
+		for i in 2:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		_key(KEY_1, true)
+		game.step_tick(DT)
+		_key(KEY_1, false)
+		game.step_frame(DT)
+		var word: String = (game.split.hairs[id] as CrossHair)._call.text
+		var mates := []
+		for i in 5:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				mates.append((b as Bot).doing)
+		var defence: String = m.defence[a.team]
+		if on:
+			_report("defensive call, real keys: without the ball 1 calls BLITZ (the team's defence %s, \"%s\" under the crosshair, its bots %s)" % [
+					defence, word, mates], defence == "blitz" and word == "DEF BLITZ" and mates.size() == 2
+					and mates.count("blitz") == 2 and m.stats.get("def_calls", 0.0) == 1.0)
+			# With the ball, the same key is the play.
+			if m.ball.holder != null:
+				m.ball.holder.has_ball = false
+				m.ball.holder = null
+			m.give_ball(a)
+			for i in 2:
+				game.step_tick(DT)
+				game.step_frame(DT)
+			_key(KEY_1, true)
+			game.step_tick(DT)
+			_key(KEY_1, false)
+			game.step_frame(DT)
+			var w2: String = (game.split.hairs[id] as CrossHair)._call.text
+			_report("defensive call, real keys: with the ball the same 1 is the LOB play, as ever (\"%s\", plays called %d)" % [
+					w2, a.play_calls], w2 == "LOB" and a.play_calls == 1 and m.defence[a.team] == "")
+		else:
+			_report("defensive call, real keys: Defensive calls off, 1 without the ball does nothing (defence \"%s\", word \"%s\")" % [
+					defence, word], defence == "" and word != "DEF BLITZ" and m.stats.get("def_calls", 0.0) == 0.0)
+		game.queue_free()
+		await process_frame
 	Settings.begin()
 
 

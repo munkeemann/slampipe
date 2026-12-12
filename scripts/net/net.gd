@@ -31,8 +31,9 @@ extends Node
 # robots people picked. 3: INTENT has a fifth press counter, a set play's call, and the last call's kind in flag bits
 # 3-5 (Match.CALLS index + 1). 4: INTENT carries each person's own try-out modes (Settings' Developer page): flag bits
 # 6-7 directional passing and tackles, and three bytes after the aim, their hoop wedge, pass cone and contact arc in
-# whole degrees (Intent.dir_pass ...).
-const PROTO := 4
+# whole degrees (Intent.dir_pass ...). 5: INTENT has one more byte after those, more modes (bit 0: Defensive calls,
+# Intent.def_calls), and START the host's jump-ball rule ("jump": Game.jump_rules).
+const PROTO := 5
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -672,7 +673,7 @@ func remote_player(a: Athlete, dev: String) -> void:
 			"seq": -1, "move": Vector3.ZERO, "sprint": false, "shoot": false, "away": false, "pass_dir": Vector3.ZERO,
 			"aim": Vector3.ZERO, "from": Vector3.ZERO, "cnt": PackedByteArray([0, 0, 0, 0, 0]),
 			"dir_pass": false, "dir_tackle": false, "wedge": Match.HOOP_WEDGE, "pass_cone": Match.PASS_CONE,
-			"contact_arc": Match.CONTACT_ARC,
+			"contact_arc": Match.CONTACT_ARC, "def_calls": false,
 			"pend": PackedInt32Array([0, 0, 0, 0, 0]), "call": "", "bot": null, "botted": false,
 			"gone": not _peers.has(peer)}
 
@@ -695,6 +696,8 @@ func match_started() -> void:
 	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, line-ups %s, %d people online: %s" % [_match_n,
 			game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()), _remote.size(),
 			", ".join(roster)])
+	_log("match %d rules: jump balls %s, margin %.0f, window %.2f" % [_match_n, "on" if game.m.jump_balls else "off",
+			game.m.jb_margin, game.m.jb_window])
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
 
@@ -703,7 +706,8 @@ func _start_msg(full_now: bool) -> Dictionary:
 	var key := _snap.encode(NetSnap.grab(game.m), _tick, true)
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
 			"skill": game.skill_i, "replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power,
-			"pass_speed": game.m.pass_speed, "tick": _tick, "key": key, "late": full_now}
+			"pass_speed": game.m.pass_speed, "tick": _tick, "key": key, "late": full_now,
+			"jump": {"jump_balls": game.m.jump_balls, "jb_margin": game.m.jb_margin, "jb_window": game.m.jb_window}}
 
 
 ## Host, before Match.step: every remote robot's intent for this tick (or its bot's, while its PC is quiet).
@@ -737,6 +741,7 @@ func host_intents(dt: float) -> void:
 			it.wedge = r.wedge
 			it.pass_cone = r.pass_cone
 			it.contact_arc = r.contact_arc
+			it.def_calls = r.def_calls
 			if test and r.dir_pass and not r.has("modes_seen"):
 				r.modes_seen = true
 				_log("test: athlete %d's try-out modes on the host: pass %s, tackle %s, wedge %d, cone %d, arc %d" % [
@@ -770,7 +775,8 @@ func host_step(evs: Array[Dictionary]) -> void:
 	if test and _tick % POS_EVERY == 0:
 		_log_pos(game.m, _tick)
 	for e in evs:
-		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end"]:
+		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end", "def_call",
+				"def_end"]:
 			_log("event %s at host tick %d: %s" % [e.type, _tick, str(e)])
 	if peer_count() == 0:
 		return
@@ -817,7 +823,7 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 	if n != _match_n % 256:
 		return
 	for i in count:
-		if b.get_available_bytes() < 31:
+		if b.get_available_bytes() < 32:
 			return
 		var id := b.get_u8()
 		var flags := b.get_u8()
@@ -827,6 +833,7 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 		var aim := Vector3(b.get_16() / 30000.0, b.get_16() / 30000.0, b.get_16() / 30000.0)
 		var from_v := NetSnap.get_v3(b)
 		var modes := [b.get_u8(), b.get_u8(), b.get_u8()]   # the hoop wedge, pass cone and contact arc, degrees
+		var more := b.get_u8()                               # bit 0: defensive calls
 		var r: Dictionary = _remote.get(id, {})
 		if r.is_empty() or r.peer != from or r.gone or seq <= int(r.seq):
 			continue
@@ -848,6 +855,7 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 		r.wedge = float(modes[0])
 		r.pass_cone = float(modes[1])
 		r.contact_arc = float(modes[2])
+		r.def_calls = more & 1 != 0
 		var last: PackedByteArray = r.cnt
 		var pend: PackedInt32Array = r.pend
 		for k in 5:
@@ -889,8 +897,10 @@ func _on_start(d: Dictionary) -> void:
 		mine.append(p.id)
 	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s" % [_match_n, _first,
 			str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups())])
+	_log("match %d rules: jump balls %s, margin %.0f, window %.2f (the host's)" % [_match_n,
+			"on" if game.m.jump_balls else "off", game.m.jb_margin, game.m.jb_window])
 	if test and not mine.is_empty():
-		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0}
+		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0, "defs": 0}
 	for pkt in early:
 		if (pkt as PackedByteArray)[1] == _match_n % 256:
 			_on_snap(pkt)
@@ -1067,6 +1077,7 @@ func send_intents(away: bool) -> void:
 		NetSnap.put_v3(b, it.aim_from)
 		for deg in [it.wedge, it.pass_cone, it.contact_arc]:
 			b.put_u8(clampi(roundi(deg), 0, 180))
+		b.put_u8(1 if it.def_calls else 0)
 	_send_raw(1, b.data_array, false)
 
 
@@ -1074,7 +1085,8 @@ func send_intents(away: bool) -> void:
 ## end (no bot would: they all go for the ball), so the host's log shows the client's input moving it; meanwhile it
 ## sends the try-out modes on with numbers no setting starts at, so the host's log shows them arrive. Then, from 1 s
 ## after that, it calls SPREAD while its team has the ball here (half a second apart, three times at most), so the
-## host's log shows a call from another PC counted ("event play_call") and its bots running it ("event call_start").
+## host's log shows a call from another PC counted ("event play_call") and its bots running it ("event call_start");
+## and once BLITZ (the same key as LOB, 1 / d-pad up) while the other team has it, a defence ("event def_call").
 func _test_input(id: int, it: Intent) -> void:
 	if _test_move.is_empty() or int(_test_move.id) != id:
 		return
@@ -1100,6 +1112,15 @@ func _test_input(id: int, it: Intent) -> void:
 		it.pass_cone = 37.0
 		it.contact_arc = 61.0
 		return
+	if int(_test_move.defs) > 0:
+		it.def_calls = true   # (from its defence on: the host reads the mode with the press, packet by packet)
+	if _rt >= int(_test_move.to) + 60 and int(_test_move.defs) < 1 and m.phase == Match.Phase.PLAY \
+			and m.ball.holder != null and m.ball.holder.team != m.athletes[id].team:
+		it.call = "lob"
+		it.def_calls = true
+		_test_move.defs = 1
+		_log("test: athlete %d calls BLITZ (defence) at host tick %d" % [id, _rt])
+		return
 	if _rt >= int(_test_move.get("next", int(_test_move.to) + 60)) and int(_test_move.calls) < 3 \
 			and m.phase == Match.Phase.PLAY and m.ball.holder != null and m.ball.holder.team == m.athletes[id].team:
 		it.call = "spread"
@@ -1108,10 +1129,12 @@ func _test_input(id: int, it: Intent) -> void:
 		_log("test: athlete %d calls SPREAD at host tick %d" % [id, _rt])
 
 
-## --net-test: a client that hasn't made its test call yet (its team hasn't had the ball in play since) stays up to
-## LEAVE_CALL_WAIT s past its leave time for it: after a goal against it, its team restarts with the ball.
+## --net-test: a client that hasn't made its test calls yet (its team hasn't had the ball in play since, or the other
+## team hasn't) stays up to LEAVE_CALL_WAIT s past its leave time for them: after a goal against it, its team restarts
+## with the ball.
 func _test_call_wait() -> bool:
-	return test and not _test_move.is_empty() and int(_test_move.get("calls", 0)) == 0 \
+	return test and not _test_move.is_empty() \
+			and (int(_test_move.get("calls", 0)) == 0 or int(_test_move.get("defs", 0)) == 0) \
 			and _t < _leave_at + LEAVE_CALL_WAIT
 
 

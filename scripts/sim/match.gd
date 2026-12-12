@@ -38,6 +38,30 @@ const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # counts: Athlete.play_call / play_calls and a "play_call" event; the bots' playbook (Bot.book) answers it. While the
 # play is live, the person on the ball has Intent.play_to: a throw of theirs that isn't a shot is the play's pass.
 const CALLS := ["lob", "screen", "spread", "long"]
+# A person's defence (the same keys without the ball: their team doesn't have it, or it's loose but not their own
+# pass in the air), when their own Defensive calls setting is on (Intent.def_calls; Settings' Developer page, on to
+# start; off, a press on defence does nothing, as it always did). The key's defence (DEF_CALLS) is their team's
+# (defence[team], defence_by, defence_t: set_defence) until their team gets the ball, a score or restart, or another
+# call; the caller's bot teammates play it (Bot, "defensive calls"). Events "def_call" and "def_end".
+const DEF_CALLS := {"lob": "blitz", "screen": "man", "spread": "zone", "long": "spy"}
+# Jump balls (Settings' Developer page, a game rule: on to start, online the host's; jump_balls off is the game as it
+# was): a pass on its way down that robots of both teams can reach as the first of them gets a hand to it (within
+# GRAB_REACH + JB_SLACK of their body, an anchored heavy's reach as for any pass), one of them off the ground, is a
+# contest, not the nearest robot's catch (all of them standing, it's the nearest hand's as ever). Each scores (jump_score) for being off the ground (JB_AIR), for meeting it at the top of the jump (JB_TIME,
+# down to nothing jb_window s from the top) and for size (JB_SIZE x its height over the medium's, as a share: the
+# heavy +10, the light -7.5). The best catches it; within jb_margin of the best of the other team it's tipped: up
+# and away (JB_POP, JB_POP_UP, JB_TURN off the way it was going), a loose ball none of them can grab for JB_HOLD s.
+# Shots (a person's at the hole too), the tip-off and goaltending are as ever; so is a catch nobody contests.
+const JB_SLACK := 0.45          # m past GRAB_REACH
+const JB_AIR := 35.0            # points
+const JB_TIME := 45.0
+const JB_SIZE := 50.0
+const JB_MARGIN := 8.0          # points (Settings: jb_margin)
+const JB_WINDOW := 0.25         # s from the top of the jump (Settings: jb_window)
+const JB_POP := 3.0             # m/s, flat
+const JB_POP_UP := 5.0
+const JB_TURN := 1.2            # rad either side
+const JB_HOLD := 0.3            # s
 const TACKLE_AOE_R := 2.6      # a heavy's tackle goes off as soon as anyone is this close, and hits everyone this close
 const AOE_SHARE := 0.65        # ...each at least this share of his speed, whichever way they stand
 const TACKLE_REACH := 0.5     # on top of both bodies' radii
@@ -166,6 +190,12 @@ var possession := [0.0, 0.0]
 var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
 var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
 var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
+var jump_balls := true         # the jump-ball rule (JB_SLACK above; Game sets these from Settings, online the host's)
+var jb_margin := JB_MARGIN
+var jb_window := JB_WINDOW
+var defence := ["", ""]        # each team's called defence (DEF_CALLS' values; "" none), who called it and when
+var defence_by := [-1, -1]
+var defence_t := [0.0, 0.0]
 
 
 static func attack_side(team: int) -> int:
@@ -386,6 +416,7 @@ func step(dt: float) -> void:
 	_contacts()
 	_swats()
 	_ball_step(dt)
+	_def_tick()
 
 
 func _end() -> void:
@@ -489,6 +520,8 @@ func _actions(dt: float) -> void:
 
 ## A set play called (Intent.call). It counts on offence, in play: the caller's team has the ball.
 func _call(a: Athlete, call: String) -> void:
+	if _def_call(a, call):
+		return
 	var h := ball.holder
 	if phase != Phase.PLAY or h == null or h.team != a.team or not (call in CALLS):
 		return
@@ -502,6 +535,55 @@ func _call(a: Athlete, call: String) -> void:
 func note(e: Dictionary) -> void:
 	if not mirror:
 		_event(e)
+
+
+# --- defensive calls (DEF_CALLS) ---
+
+## A person's call key without the ball, as a defence (their Defensive calls setting on, in play, their team without
+## the ball and not their own pass in the air). True when it counted that way ("def_call" {who, team, call, key, ball});
+## false leaves it to the play calls (which want the ball: on defence, nothing, as ever).
+func _def_call(a: Athlete, key: String) -> bool:
+	if not a.intent.def_calls or phase != Phase.PLAY or not DEF_CALLS.has(key):
+		return false
+	var h := ball.holder
+	if h != null and h.team == a.team:
+		return false
+	if h == null and ball.kind == "pass" and ball.thrower != null and ball.thrower.team == a.team:
+		return false
+	set_defence(a.team, DEF_CALLS[key], a.id)
+	_count("def_calls")
+	_event({"type": "def_call", "who": a.id, "team": a.team, "call": DEF_CALLS[key], "key": key,
+			"ball": h.id if h != null else -1})
+	return true
+
+
+## Team t defends with `call` (DEF_CALLS' values), called by athlete `by` (-1: nobody, a tool's), replacing any.
+func set_defence(t: int, call: String, by: int) -> void:
+	if defence[t] != "":
+		_end_defence(t, "called")
+	defence[t] = call
+	defence_by[t] = by
+	defence_t[t] = time
+
+
+## Team t's defence is over: "def_end" {who, team, call, why (ball: they got it / restart: a score or a restart /
+## called: another call), secs}.
+func _end_defence(t: int, why: String) -> void:
+	_event({"type": "def_end", "who": defence_by[t], "team": t, "call": defence[t], "why": why,
+			"secs": time - float(defence_t[t])})
+	defence[t] = ""
+	defence_by[t] = -1
+
+
+## After every step: a called defence ends once its team has the ball, or play stops (a score, a restart).
+func _def_tick() -> void:
+	for t in 2:
+		if defence[t] == "":
+			continue
+		if phase != Phase.PLAY:
+			_end_defence(t, "restart")
+		elif ball.holder != null and ball.holder.team == t:
+			_end_defence(t, "ball")
 
 
 ## What a person's aim (a.intent.aim / aim_from) points at right now, for their crosshair and for their throws.
@@ -1918,6 +2000,7 @@ func _try_grab() -> void:
 		return
 	var best: Athlete = null
 	var best_d := GRAB_REACH
+	var near := []   # [athlete, d] for everyone near enough to contest it (jump balls)
 	for a in athletes:
 		if not a.can_grab():
 			continue
@@ -1930,12 +2013,19 @@ func _try_grab() -> void:
 		if anchored(a) and (ball.kind == "shot" or ball.kind == "pass") and ball.thrower != null \
 				and ball.thrower.team != a.team:
 			d /= PAINT_REACH   # his long arms: an opponent's shot or pass in reach that much further
+		if d <= GRAB_REACH + JB_SLACK:
+			near.append([a, d])
 		# A dead heat (two robots reaching it on the same tick) is a coin toss, not whoever is listed first.
 		if d < best_d - 0.001 or (best != null and absf(d - best_d) <= 0.001 and rng.randf() < 0.5):
 			best_d = d
 			best = a
 	if best == null:
 		return
+	var jb := _jump_ball(near) if jump_balls else {}
+	if jb.has("tipped"):
+		return
+	if not jb.is_empty():
+		best = jb.winner
 	var how := "pickup"
 	if ball.kind == "pass" and ball.thrower != null:
 		how = "catch" if ball.thrower.team == best.team else ("block" if ball.at_hole else "intercept")
@@ -1950,12 +2040,86 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
+	if not jb.is_empty():
+		_event(jb.event)   # (after the catch: the HUD's JUMP BALL! over PICKED OFF!)
 	if ball.tipoff:
 		# The first hand on the tip-off: caught on its way down, before it ever hit the floor.
 		ball.tipoff = false
 		_count("tipoff_catches")
 		_event({"type": "tipoff_touch", "how": "catch", "who": best.id, "team": best.team, "air": not best.grounded,
 				"height": ball.pos.y, "pos": ball.pos})
+
+
+## Jump balls (JB_SLACK above): `near` is everyone who can reach the ball as the first of them gets a hand to it. Not a
+## contest ({}): it isn't a pass on its way down (or it's a person's throw at the hole), they're all one team's, or
+## they're all standing.
+## Else every one of them scores (jump_score), the event {type "jump_ball", who (the winner, -1 tipped), team,
+## tipped, by (the passer), to (who it was meant for, -1 none), won ("att": the passer's team, "def", "" tipped), pos,
+## scores [{who, team, score, air, timing, size}], best first} and stats jump_balls, jump_balls_att / _def /
+## jump_ball_tips. Tipped: the ball pops up and away and {tipped: true}; won: {winner, event} (the caller catches it).
+func _jump_ball(near: Array) -> Dictionary:
+	if ball.kind != "pass" or ball.at_hole or ball.tipoff or ball.vel.y >= 0.0 or ball.thrower == null:
+		return {}
+	var teams := {}
+	var up := false
+	for n in near:
+		teams[(n[0] as Athlete).team] = true
+		up = up or not (n[0] as Athlete).grounded
+	if teams.size() < 2 or not up:
+		return {}
+	var bids := []
+	for n in near:
+		var s := jump_score(n[0])
+		s["d"] = n[1]
+		bids.append(s)
+	bids.sort_custom(func(x, y):
+		if absf(x.score - y.score) > 0.0001:
+			return x.score > y.score
+		return x.d < y.d if absf(x.d - y.d) > 0.0001 else x.who < y.who)
+	var top: Dictionary = bids[0]
+	var rival := {}
+	for s in bids:
+		if s.team != top.team:
+			rival = s
+			break
+	var winner := athletes[top.who]
+	var tipped := float(top.score) - float(rival.score) < jb_margin
+	var att := ball.thrower.team
+	var scores := []
+	for s in bids:
+		scores.append({"who": s.who, "team": s.team, "score": snappedf(s.score, 0.01), "air": s.air,
+				"timing": snappedf(s.timing, 0.001), "size": snappedf(s.size, 0.001)})
+	var e := {"type": "jump_ball", "who": -1 if tipped else winner.id, "team": -1 if tipped else winner.team,
+			"tipped": tipped, "by": ball.thrower.id, "to": ball.pass_target.id if ball.pass_target != null else -1,
+			"won": "" if tipped else ("att" if winner.team == att else "def"), "pos": ball.pos, "scores": scores}
+	_count("jump_balls")
+	if not tipped:
+		_count("jump_balls_" + String(e.won))
+		return {"winner": winner, "event": e}
+	_count("jump_ball_tips")
+	var flat := Vector3(ball.vel.x, 0, ball.vel.z)
+	var way := flat.normalized() if flat.length() > 0.5 else Vector3(0, 0, attack_side(att))
+	way = way.rotated(Vector3.UP, rng.randf_range(-JB_TURN, JB_TURN))
+	ball.vel = way * JB_POP + Vector3.UP * JB_POP_UP
+	ball.kind = "fumble"
+	ball.pass_target = null
+	for n in near:
+		(n[0] as Athlete).grab_cd = maxf((n[0] as Athlete).grab_cd, JB_HOLD)
+	_event(e)
+	return {"tipped": true}
+
+
+## A robot's bid for a jump ball (JB_SLACK above): {who, team, score, air (off the ground), timing (1 at the top of
+## its jump, 0 from jb_window s either side of it: how long gravity takes to bring it to the top, or has since),
+## size (its height over the medium's, as a share)}.
+func jump_score(a: Athlete) -> Dictionary:
+	var air := not a.grounded
+	var timing := 0.0
+	if air:
+		timing = clampf(1.0 - absf(a.vel.y) / Athlete.GRAVITY / maxf(jb_window, 0.01), 0.0, 1.0)
+	var size := a.size - 1.0   # (height is 1.9 m x size: the medium's is 1)
+	return {"who": a.id, "team": a.team, "score": (JB_AIR if air else 0.0) + JB_TIME * timing + JB_SIZE * size,
+			"air": air, "timing": timing, "size": size}
 
 
 func _dist_to_body(a: Athlete, p: Vector3) -> float:

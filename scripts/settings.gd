@@ -33,7 +33,7 @@ const SPEC := {
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
 	# The Developer page (Menus.DEV_ROWS): try-outs to play with, each person's own (online too: they go with their
-	# intents). Off and the defaults are the game as it plays without them.
+	# intents; but jump balls, below). Off is the game as it played without them.
 	"dir_pass": {"section": "developer", "def": false,
 			"help": "Throw with the crosshair off the hoop: the pass goes the way the left stick points as you let go."},
 	"hoop_wedge": {"section": "developer", "def": Match.HOOP_WEDGE, "lo": 10.0, "hi": 45.0, "step": 1.0, "fmt": "±%d°",
@@ -44,6 +44,17 @@ const SPEC := {
 			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
 	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
 			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
+	# Team play, on to start. Defensive calls are each person's own like the rows above (Controls.def_calls,
+	# Intent.def_calls). Jump balls are a rule of the match (Match.jump_balls, jb_margin, jb_window): a match takes them
+	# as it starts (Game.ball_power), and online the host's go to everyone, like Shot power.
+	"def_calls": {"section": "developer", "def": true,
+			"help": "Without the ball the d-pad / 1-4 call a defence for your bots: Up Blitz, Left Man, Right Zone, Down Spy."},
+	"jump_balls": {"section": "developer", "def": true,
+			"help": "A pass coming down among both teams, someone jumping, is a contest: on time and taller wins. Host's online."},
+	"jb_margin": {"section": "developer", "def": Match.JB_MARGIN, "lo": 0.0, "hi": 25.0, "step": 1.0, "fmt": "%d pts",
+			"help": "Jump-ball scores this close (a perfect jump is 80) tip the ball up and away instead."},
+	"jb_window": {"section": "developer", "def": Match.JB_WINDOW, "lo": 0.1, "hi": 0.5, "step": 0.05, "fmt": "%.2f s",
+			"help": "How far either side of the top of your jump still counts toward timing a jump ball."},
 }
 
 static var values := {}
