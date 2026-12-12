@@ -55,6 +55,13 @@ const CONTROLS := [
 	]},
 ]
 const CONTROLS_FOOT := [["Pause", "Esc", "Start"], ["This card", "F1", ""], ["Full screen", "F11", ""]]   # its GAME column
+## ... and under it the set plays: [what, keyboard, gamepad, note (which number / d-pad way is which), the note on the
+## card over play (one line: it mustn't grow taller and reach the crosshair)].
+const CONTROLS_PLAYS := ["Plays", "1-4", "D-pad", "1 Up: Lob     2 Left: Screen\n3 Right: Spread   4 Down: Go long",
+		"Lob, Screen, Spread, Go long"]
+
+## A set play called on offence (Match.CALLS): the word on the caller's team's screens.
+const CALL_WORDS := {"lob": "LOB", "screen": "SCREEN", "spread": "SPREAD", "long": "GO LONG"}
 
 ## At most two, one line each (under the controls card).
 const TIPS := [
@@ -97,6 +104,7 @@ const HOW_TO := [
 	["Team", [
 		"Carrying slows you down: pass to move the ball fast.",
 		"Throw without the ball to call for it.",
+		"1-4 or the d-pad call a play: lob, screen, spread, go long.",
 	]],
 ]
 

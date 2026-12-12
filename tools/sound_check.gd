@@ -19,7 +19,10 @@ extends SceneTree
 ##     strip) and BLOCKED, a carrier holding on through a soft hit or a shoulder (not one without the ball), a
 ##     contested shot (louder the bigger the defender; none when open), an alley-oop (a catch in the air, then the
 ##     dunk; none from a catch on the ground); replays play them again from what the event noted, never from the
-##     match as it is by then; the four play-call chirps load and play (no event sends them yet);
+##     match as it is by then;
+##   - the play calls (1-4 / the d-pad): a "play_call" event plays its own chirp (call_lob, call_screen, call_spread,
+##     call_long) once where a person on the caller's team plays here, nothing for the other team's call, the same in
+##     a replay; and a call made in play through Game's own tick plays it exactly once;
 ##   - two --humans players (bots with cameras): the throw's charge hum starts and stops; footsteps only from their
 ##     own robots;
 ##   - the menus click (move, accept, back).
@@ -421,6 +424,7 @@ func _check_game() -> void:
 			int(au2.plays.get("step", 0)), ran, foreign], int(au2.plays.get("step", 0)) > 0 and foreign == 0)
 	g2.queue_free()
 	await process_frame
+	await _check_calls()
 	# --- an ordinary headless run (smoke runs, tests, the other tools): counts, starts nothing
 	AUDIO.headless_play = false
 	var g3 = GAME.new()
@@ -563,15 +567,68 @@ func _check_moments(au, m: Match) -> void:
 			",".join(g6.keys()), ",".join(r5.keys()), ",".join(r6.keys())],
 			_is(g5, ["swish", "dunk", "oop"]) and _is(g6, ["swish", "dunk"]) and _is(r5, ["swish", "dunk", "oop"])
 			and _is(r6, ["swish", "dunk"]))
-	# the play calls: loaded and playable, no event yet
-	var calls := []
-	var calls_ok := true
-	for n in AUDIO.HOOKS["@playcall"]:
-		var p0 := int(au.plays.get(n, 0))
-		au.play(n, 0.0, 1.0, false)
-		calls_ok = calls_ok and au.variants(n) == 1 and int(au.plays.get(n, 0)) == p0 + 1
-		calls.append("%s %.2f s" % [n, (au._first(n) as AudioStream).get_length() if au._first(n) != null else 0.0])
-	_report("the play-call chirps load and play: %s" % ", ".join(calls), calls_ok and calls.size() == 4)
+
+
+## The play calls (see the top): one person here (a bot with a camera) on orange; a call event from them, from a bot
+## teammate and from teal, live and in a replay; then a call made in play, through Game's tick.
+func _check_calls() -> void:
+	var g = GAME.new()
+	g.fake_humans = 1
+	root.add_child(g)
+	g.set_process(false)
+	g.set_physics_process(false)
+	await process_frame
+	var au = g.audio
+	var m: Match = g.m
+	var me: Athlete = m.athletes[int(g.players[0].id)]
+	var mate: Athlete = null
+	var foe: Athlete = null
+	for a in m.athletes:
+		if a.team == me.team and a != me and mate == null:
+			mate = a
+		if a.team != me.team and foe == null:
+			foe = a
+	var heard := []
+	var ok: bool = au.team_here(me.team) and not au.team_here(foe.team)
+	for c in Match.CALLS:
+		var got := _fired(au, {"type": "play_call", "who": me.id, "call": c, "ball": mate.id})
+		ok = ok and _is(got, ["call_" + c]) and int(got["call_" + c]) == 1
+		heard.append("%s: %s" % [c, ",".join(got.keys())])
+	var by_mate := _fired(au, {"type": "play_call", "who": mate.id, "call": "screen", "ball": me.id})
+	var theirs := _fired(au, {"type": "play_call", "who": foe.id, "call": "lob", "ball": foe.id})
+	var r_ours := _fired(au, {"type": "play_call", "who": me.id, "call": "long", "ball": mate.id}, true)
+	var r_theirs := _fired(au, {"type": "play_call", "who": foe.id, "call": "long", "ball": foe.id}, true)
+	_report("play calls: our person's %s; a teammate's: %s; the other team's: %s; replays ours %s, theirs %s" % [
+			", ".join(heard), ",".join(by_mate.keys()), ",".join(theirs.keys()) if not theirs.is_empty() else "nothing",
+			",".join(r_ours.keys()), ",".join(r_theirs.keys()) if not r_theirs.is_empty() else "nothing"],
+			ok and _is(by_mate, ["call_screen"]) and theirs.is_empty() and _is(r_ours, ["call_long"])
+			and r_theirs.is_empty())
+	# In play, orange on the ball: the person's call (as Match.step takes Intent.call) goes out as one event, and
+	# Game's tick hands it to the sound once.
+	for i in 60 * 10:
+		if m.phase == Match.Phase.PLAY:
+			break
+		g.step_tick(1.0 / 60.0)
+	m.give_ball(mate)
+	var before := int(au.plays.get("call_spread", 0))
+	var all_before := 0
+	for c in Match.CALLS:
+		all_before += int(au.plays.get("call_" + c, 0))
+	m._call(me, "spread")
+	var evs := 0
+	for e in m.events:
+		evs += int(e.type == "play_call")
+	for i in 30:
+		g.step_tick(1.0 / 60.0)
+	var all_after := 0
+	for c in Match.CALLS:
+		all_after += int(au.plays.get("call_" + c, 0))
+	var once := int(au.plays.get("call_spread", 0)) - before
+	_report("a call in play (phase %d): %d play_call event, call_spread played %d time(s), %d play-call chirps in all" % [
+			int(m.phase), evs, once, all_after - all_before], m.phase == Match.Phase.PLAY and evs == 1 and once == 1
+			and all_after - all_before == 1)
+	g.queue_free()
+	await process_frame
 
 
 ## Whether a person-view robot is holding a throw right now.

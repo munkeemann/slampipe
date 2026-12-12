@@ -244,6 +244,8 @@ func _busy_hud(game) -> void:
 		a.stamina = 0.45
 		if i % 2 == 0:
 			a.ability_cd = 4.2
+		# A set play just called: the caller's word, and a teammate's with the caller's tag.
+		(game.split.hairs[id] as CrossHair).show_call("LOB" if i == 0 else "P1  GO LONG", Hud.team_color(0), 5.0)
 		i += 1
 	_run(game, 0.05)
 	for id in game.split.hairs:
