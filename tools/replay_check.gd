@@ -145,6 +145,21 @@ func _view_state(game) -> Array:
 
 ## Runs until a replay starts (or `secs` of play). Returns {ok, goal_tick, start_tick, goal (the event)} and fills
 ## `track` with each live tick's athlete and ball positions and states (by Match.time).
+## A throw by robot 0 dropping into the hole it attacks.
+func _drop_in(m: Match) -> void:
+	var me: Athlete = m.athletes[0]
+	var h: Athlete = m.ball.holder
+	if h != null:
+		h.has_ball = false
+		m.ball.holder = null
+	var hole := Arena.hole_center(Match.attack_side(me.team))
+	m.ball.pos = hole + Vector3(0.2, 2.5, 0.0)
+	m.ball.prev_pos = m.ball.pos
+	m.ball.vel = Vector3(0, -6.0, 0)
+	m.ball.kind = "shot"
+	m.ball.thrower = me
+
+
 func _run_to_replay(game, secs: float, track: Dictionary) -> Dictionary:
 	var ticks := 0
 	var goal_tick := -1
@@ -153,6 +168,10 @@ func _run_to_replay(game, secs: float, track: Dictionary) -> Dictionary:
 		if game.m.phase == Match.Phase.OVER:   # the clock ran out first: on into a rematch (same people, fresh match)
 			game.rematch()
 			score0 = game.m.score.duplicate()
+		# Nobody's scored for a minute (person-view robots throw along their auto cameras, not where their bot means):
+		# drop the ball into a hole, as a throw by robot 0, so a goal and its replay come.
+		if ticks > 0 and ticks % int(60.0 / DT) == 0 and game.m.phase == Match.Phase.PLAY and game.m.score == score0:
+			_drop_in(game.m)
 		game.step_tick(DT)
 		ticks += 1
 		if game.in_replay():
