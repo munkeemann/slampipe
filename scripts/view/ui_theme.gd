@@ -113,6 +113,14 @@ static func make() -> Theme:
 		b.content_margin_left = 12
 		b.content_margin_right = 12
 		t.set_stylebox(st, "Chip", b)
+	# A text box (the join screen's address and port).
+	t.set_font_size("font_size", "LineEdit", F_BUTTON)
+	t.set_color("font_color", "LineEdit", TEXT)
+	t.set_color("font_placeholder_color", "LineEdit", Color(DIM, 0.55))
+	t.set_color("caret_color", "LineEdit", CYAN)
+	t.set_color("selection_color", "LineEdit", Color(CYAN, 0.35))
+	t.set_stylebox("normal", "LineEdit", box(Color(0.02, 0.035, 0.07, 0.96), Color(LINE, 0.45), 2, 6, 12))
+	t.set_stylebox("focus", "LineEdit", _glow())
 	# Bars
 	t.set_stylebox("background", "ProgressBar", box(Color(0, 0, 0, 0.5), Color(LINE, 0.25), 1, 3, 0))
 	t.set_stylebox("fill", "ProgressBar", box(CYAN, CYAN, 0, 3, 0))

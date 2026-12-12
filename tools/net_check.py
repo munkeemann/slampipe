@@ -1,0 +1,236 @@
+"""Online play, end to end on this PC: a host and a client, two headless games talking over 127.0.0.1, and a third
+game of a different build that must be turned away. Prints PASS or FAIL for each thing online play has to do and
+exits 1 when anything failed.
+
+    python tools/net_check.py [--godot=PATH] [--port=N] [--keep=DIR]     (or set GODOT to the Godot console exe)
+
+What runs (about a minute and a half):
+  host     --host --humans=2 --start-when=2 --net-test      two people on the host's couch (bots play them)
+  client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal
+                                                            two people on the client's couch; the first one's robot
+                                                            sprints to its own end for 1.5 s once play starts
+  stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
+The host starts once the client's two spots are taken; the client leaves 12 s after the first goal and the host stops
+6 s after that (--net-test). Both log "net: H ..." / "net: C ..." lines (positions every 10 host ticks, goals, who
+plays which robot), which this reads. --keep=DIR keeps the three logs there.
+
+Checks:
+  connects          the client gets in (welcome) and the host lets it in (ok)
+  robots            the client's two people play two robots on the host (athlete N <- net<id>:fake0 / fake1)
+  input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
+  mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
+  goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
+  leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
+  version           the other build is turned away with "update your game", and never gets a robot
+  bandwidth         what the host sends one client, on average, in kB/s (must stay under 100)
+"""
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+GODOT = os.environ.get("GODOT", os.path.expanduser(r"~\OneDrive\Documents\Godot\Godot_v4.7.1-stable_win64_console.exe"))
+TOL = 0.02          # m: the mirror's positions against the host's (snapshots round to 1 mm)
+SPRINT_MIN = 3.0    # m: how far the client's sprint must move its robot on the host
+LIMIT = 240         # s: the longest a game may run before it's stopped
+
+
+def arg(name, default):
+    for a in sys.argv[1:]:
+        if a.startswith("--%s=" % name):
+            return a.split("=", 1)[1]
+    return default
+
+
+def launch(godot, args, log_path):
+    """Starts a headless game with these user args, its output going to log_path."""
+    f = open(log_path, "w", encoding="utf-8", errors="replace")
+    p = subprocess.Popen([godot, "--headless", "--path", ROOT, "--"] + args, stdout=f, stderr=subprocess.STDOUT,
+                         cwd=ROOT)
+    p._log = f
+    return p
+
+
+def finish(p, limit):
+    """Waits for a game to quit by itself; stops it after limit seconds (it's one this script started)."""
+    try:
+        p.wait(timeout=limit)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.wait()
+    p._log.close()
+    return p.returncode
+
+
+def lines(path, tag):
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return [l.rstrip("\n") for l in f if l.startswith("net: %s " % tag) or l.startswith("smoke:")]
+
+
+POS = re.compile(r"net: [HC] pos t=(\d+) ph=(\d+) s=(\d+)-(\d+) a=(\S+) b=(\S+)")
+
+
+def positions(ls):
+    """host tick -> (phase, [athlete positions], ball position, score)."""
+    out = {}
+    for l in ls:
+        m = POS.match(l)
+        if m:
+            athletes = [tuple(map(float, x.split(","))) for x in m.group(5).split(";")]
+            out[int(m.group(1))] = (int(m.group(2)), athletes, tuple(map(float, m.group(6).split(","))),
+                                   (int(m.group(3)), int(m.group(4))))
+    return out
+
+
+def find(ls, pattern):
+    r = re.compile(pattern)
+    for l in ls:
+        m = r.search(l)
+        if m:
+            return m
+    return None
+
+
+def find_all(ls, pattern):
+    r = re.compile(pattern)
+    return [m for m in (r.search(l) for l in ls) if m]
+
+
+def main():
+    godot = arg("godot", GODOT)
+    port = int(arg("port", "7791"))
+    keep = arg("keep", "")
+    out = keep or tempfile.mkdtemp(prefix="net_check_")
+    os.makedirs(out, exist_ok=True)
+    host_log, client_log, stranger_log = (os.path.join(out, n) for n in ("host.log", "client.log", "stranger.log"))
+    t0 = time.time()
+    host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--port=%d" % port,
+                          "--quit-after=%d" % (LIMIT - 20)], host_log)
+    time.sleep(2.0)
+    client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
+                            "--quit-after=%d" % (LIMIT - 30)], client_log)
+    time.sleep(6.0)
+    stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
+                      stranger_log)
+    finish(stranger, 60)
+    finish(client, LIMIT)
+    finish(host, LIMIT)
+    secs = time.time() - t0
+    H, C, S = lines(host_log, "H"), lines(client_log, "C"), lines(stranger_log, "C")
+    hp, cp = positions(H), positions(C)
+    results = []
+
+    def check(name, ok, detail):
+        results.append(ok)
+        print("%s  %-10s %s" % ("PASS" if ok else "FAIL", name, detail))
+
+    # connects
+    welcome = find(C, r"welcome, id (\d+)")
+    my_id = welcome.group(1) if welcome else "?"
+    host_ok = find(H, r"peer %s ok" % my_id)
+    check("connects", welcome is not None and host_ok is not None,
+          "client got in as peer %s" % my_id if welcome else "no welcome on the client")
+
+    # robots
+    start = find(H, r"match 1 start.*")
+    mine = [int(m.group(1)) for m in find_all(H, r"athlete (\d+) <- net%s:fake\d" % my_id)]
+    cmine = find(C, r"match 1 start at tick \d+, my athletes \[([\d, ]*)\]")
+    cl = [int(x) for x in cmine.group(1).split(",")] if cmine and cmine.group(1).strip() else []
+    check("robots", len(mine) == 2 and sorted(mine) == sorted(cl),
+          "host: athletes %s play for the client; client: its athletes %s" % (mine, cl))
+
+    # input
+    test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")
+    if test:
+        aid, zdir, t_from, t_to = int(test.group(1)), int(test.group(2)), int(test.group(3)), int(test.group(4))
+        before = [k for k in sorted(hp) if k <= t_from]
+        after = [k for k in sorted(hp) if t_to <= k <= t_to + 30]
+        if before and after:
+            z0 = hp[before[-1]][1][aid][2]
+            z1 = hp[after[-1]][1][aid][2]
+            moved = (z1 - z0) * zdir
+            check("input", moved > SPRINT_MIN, "athlete %d went %.1f m toward its own end on the host (host ticks "
+                  "%d to %d, z %.2f -> %.2f)" % (aid, moved, before[-1], after[-1], z0, z1))
+        else:
+            check("input", False, "no host positions around ticks %d to %d" % (t_from, t_to))
+    else:
+        check("input", False, "the client never started its test sprint")
+
+    # mirror
+    common = sorted(set(hp) & set(cp))
+    worst, where, score_bad = 0.0, None, 0
+    for k in common:
+        for i in range(6):
+            d = max(abs(a - b) for a, b in zip(hp[k][1][i], cp[k][1][i]))
+            if d > worst:
+                worst, where = d, "athlete %d at host tick %d" % (i, k)
+        d = max(abs(a - b) for a, b in zip(hp[k][2], cp[k][2]))
+        if d > worst:
+            worst, where = d, "the ball at host tick %d" % k
+        if hp[k][3] != cp[k][3] or hp[k][0] != cp[k][0]:
+            score_bad += 1
+    check("mirror", len(common) >= 100 and worst <= TOL and score_bad == 0,
+          "%d host ticks compared, furthest apart %.3f m (%s), %d with another score or phase"
+          % (len(common), worst, where or "-", score_bad))
+
+    # goal
+    hg = [(int(m.group(1)), m.group(2)) for m in find_all(H, r"event goal at host tick (\d+): .*\"kind\": \"(\w+)\"")]
+    cg = [(int(m.group(1)), m.group(2)) for m in find_all(C, r"event goal at host tick (\d+): .*\"kind\": \"(\w+)\"")]
+    left = find(C, r"leaving \(--leave-after\)(.*)")
+    stats = left.group(1) if left else ""
+    sounds = dict((k, int(v)) for k, v in re.findall(r"(\w+) (\d+)(?:,|$)", stats.split("sounds", 1)[1])) \
+        if "sounds" in stats else {}
+    csmoke = find(C, r"smoke: .*replays (\d+)")
+    replays = int(csmoke.group(1)) if csmoke else 0
+    sent = [g for g in hg if g[0] <= (cg[-1][0] if cg else -1)]
+    goal_sound = sounds.get("goal", 0) + sounds.get("swish", 0) + sounds.get("dunk", 0)
+    check("goal", len(cg) >= 1 and cg == sent and goal_sound >= 1 and replays >= 1,
+          "host goals %s, client goals %s, client sounds %s, client replays %d"
+          % (hg, cg, ", ".join("%s %d" % (k, v) for k, v in sounds.items() if v), replays))
+
+    # leave
+    gone = find(H, r"peer %s left: athletes \[([\d, ]*)\] -> bot" % my_id)
+    botted = [int(m.group(1)) for m in find_all(H, r"athlete (\d+) -> bot \(left\)")]
+    moving = []
+    if gone:
+        at = max(hp) if hp else 0
+        after = sorted(k for k in hp if k >= at - 300)   # the host's last 5 s: the bots alone
+        for aid in botted:
+            path = [hp[k][1][aid] for k in after]
+            dist = sum(sum((a - b) ** 2 for a, b in zip(p, q)) ** 0.5 for p, q in zip(path, path[1:]))
+            moving.append("athlete %d %.1f m" % (aid, dist))
+        moved_all = all(float(x.split()[-2]) > 1.0 for x in moving)
+    else:
+        moved_all = False
+    check("leave", gone is not None and sorted(botted) == sorted(mine) and moved_all,
+          "host: client's athletes %s -> bot; in the host's last 5 s they moved %s" % (botted, ", ".join(moving) or "-"))
+
+    # version
+    refused = find(S, r"failed: (Update your game: .*)")
+    h_refused = find(H, r"refused peer (\d+): Update your game")
+    stranger_robot = h_refused and find(H, r"athlete \d+ <- net%s:" % h_refused.group(1))
+    check("version", refused is not None and h_refused is not None and not stranger_robot,
+          '"%s"' % refused.group(1) if refused else "the other build was not turned away")
+
+    # bandwidth
+    hsum = find(H, r"(\d+) snapshots of (\d+) bytes on average, (\d+) bytes in (\d+) packets sent")
+    if hsum and start:
+        n, avg, total, packets = (int(hsum.group(i)) for i in range(1, 5))
+        kbs = n * (avg + 6 + 40) / (n / 60.0) / 1000.0   # snapshot + its header + UDP/ENet's per packet
+        check("bandwidth", kbs < 100.0, "%d snapshots at 60 a second, %d bytes on average: about %.1f kB/s to each "
+              "client with UDP and ENet headers (%d bytes in %d packets in all)" % (n, avg, kbs, total, packets))
+    else:
+        check("bandwidth", False, "no host summary")
+
+    print("net_check: %d of %d passed in %.0f s%s" % (sum(results), len(results), secs,
+                                                     "" if keep else " (logs in %s)" % out))
+    print("ALL PASS" if all(results) else "SOME FAILED")
+    return 0 if all(results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

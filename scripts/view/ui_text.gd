@@ -108,6 +108,8 @@ const MENU_TEXT := {
 	"play": "Keyboard + mouse and every gamepad play one robot each. Bots fill the rest.",
 	"practice": "Alone, no clock. Pick a robot and learn to throw, dunk and hit.",
 	"watch": "Six bots play a match.",
+	"host": "Host an online match: friends join from their own PCs, bots fill the rest.",
+	"join": "Join a friend's online match: type the address they read out.",
 	"howto": "The rules in a minute.",
 	"controls": "Every button, for keyboard and gamepad.",
 	"settings": "Full screen, sensitivity, field of view, volume.",
