@@ -33,6 +33,9 @@ extends RefCounted
 ## be, it catches in the air and dunks), drive and kick (the light attacks the gap and passes to the man the help came
 ## off), and the go route (a teammate behind their defence streaks for the hole and gets a long lob). On defence the
 ## wing and guard help on a driver who has beaten his man (or with his man flattened: the switch).
+## People call plays too (1-4 / the d-pad: Match.CALLS): the book answers each call with one of these, run by the bot
+## teammates; it ends after CALL_LIVE s, when it has done its job, or when possession changes, and then the bots go
+## back to calling their own (see "people's calls" below).
 
 const PAINT_R := Match.PAINT_R  # m, flat from either hole's centre: the paint (Match.in_paint)
 const POST_R := 7.5           # a centre posts up this far from the hole it attacks (just up the foot of the ramp)
@@ -50,6 +53,11 @@ const ROLL_R := 6.0           # m from the hole: where the screener rolls to
 const BOMB_DONE_D := 36.0     # m from their hole: a bomb caught nearer than this is a completed go route
 const BOMB_TIME := 2.5        # s: a go route not thrown to by now is off
 const KICK_END := 7.5         # m from the hole: a drive that gets this far with no help is the driver's own (pull-up)
+const CALL_PLAY := {"lob": "oop", "screen": "pnr", "spread": "kick", "long": "bomb"}   # a person's call -> the play
+const CALL_LIVE := 5.0        # s: a called play is over after this long (longer while its pass is in the air)
+const CALL_PICK := 2.6        # s: a called screen's screener rolls by now (it may have further to go)
+const CUT_LOOK := 2.6         # s: how far ahead a cut is followed for its lob (cut_path)
+const LOB_LOOK := 0.05        # s: a called lob's point is worked out again this often (cut_path: a millisecond or two)
 
 var me: Athlete
 var m: Match
@@ -100,6 +108,7 @@ static func team_positions(mt: Match, team: int) -> Dictionary:
 
 
 func update(dt: float) -> void:
+	book(m).bots[me.id] = m.time   # a bot plays this robot here (a person's call is answered by these)
 	_book_tick()
 	pos_of = team_positions(m, me.team)
 	position = pos_of.get(me.id, "wing")
@@ -160,9 +169,14 @@ func _go(target: Vector3, sprint: bool, slow_r: float = 1.2) -> void:
 
 
 func _opponents() -> Array[Athlete]:
+	return _foes(me.team)
+
+
+## Team t's opponents still up.
+func _foes(t: int) -> Array[Athlete]:
 	var out: Array[Athlete] = []
 	for o in m.athletes:
-		if o.team != me.team and not o.is_down():
+		if o.team != t and not o.is_down():
 			out.append(o)
 	return out
 
@@ -1016,15 +1030,20 @@ func _defend_rim(side: int, carrier: Athlete, think: bool) -> void:
 ## The playbook's shared state on a match (made on first use, one per match, so every bot on a team sees the same
 ## plays): each team's current play, what's been called and how it went (stats[team][play] = {called, done, scored}),
 ## the last play that did its job (a goal soon after is credited to it), when the next may be called, and a log of
-## how plays ended.
+## how plays ended. People's calls: calls[team][call] = {called, done, scored} (not in stats), seen (athlete id ->
+## Athlete.play_calls answered), bots (athlete id -> when a bot here last played it).
 static func book(mt: Match) -> Dictionary:
 	if not mt.has_meta("bot_book"):
 		var stats := [{}, {}]
 		for t in 2:
 			for p in PLAYS:
 				stats[t][p] = {"called": 0, "done": 0, "scored": 0}
+		var calls := [{}, {}]
+		for t in 2:
+			for c in Match.CALLS:
+				calls[t][c] = {"called": 0, "done": 0, "scored": 0}
 		mt.set_meta("bot_book", {"play": [{}, {}], "stats": stats, "last": [{}, {}], "next": [0.0, 0.0],
-				"score": [mt.score[0], mt.score[1]], "t": -1.0, "log": []})
+				"score": [mt.score[0], mt.score[1]], "t": -1.0, "log": [], "calls": calls, "seen": {}, "bots": {}})
 	return mt.get_meta("bot_book")
 
 
@@ -1050,6 +1069,9 @@ func _end_play(bk: Dictionary, t: int, why: String = "") -> void:
 		bk.log.append({"team": t, "name": p.name, "phase": p.phase, "done": p.done, "why": why, "t0": p.t0, "t": m.time})
 		if bk.log.size() > 400:
 			bk.log.pop_front()
+		if p.has("call"):
+			m.note({"type": "call_end", "who": int(p.caller), "team": t, "call": p.call, "play": p.name, "done": p.done,
+					"why": why, "secs": m.time - float(p.t0)})
 	bk.play[t] = {}
 	bk.next[t] = m.time + PLAY_GAP
 
@@ -1059,6 +1081,10 @@ func _play_done(bk: Dictionary, t: int, p: Dictionary) -> void:
 	if p.done:
 		return
 	p.done = true
+	if p.has("call"):
+		bk.calls[t][p.call]["done"] += 1
+		bk.last[t] = {"name": p.name, "t": m.time, "call": p.call, "caller": int(p.caller)}
+		return
 	bk.stats[t][p.name]["done"] += 1
 	bk.last[t] = {"name": p.name, "t": m.time}
 
@@ -1070,12 +1096,19 @@ func _book_tick() -> void:
 	if bk.t == m.time:
 		return
 	bk.t = m.time
+	if not m.mirror:
+		_take_calls(bk)
 	var h := m.ball.holder
 	for t in 2:
 		if m.score[t] > bk.score[t]:
 			var last: Dictionary = bk.last[t]
 			if not last.is_empty() and m.time - float(last.t) <= SCORE_WINDOW:
-				bk.stats[t][last.name]["scored"] += 1
+				if last.has("call"):
+					bk.calls[t][last.call]["scored"] += 1
+					m.note({"type": "call_scored", "who": int(last.caller), "team": t, "call": last.call,
+							"points": m.score[t] - int(bk.score[t])})
+				else:
+					bk.stats[t][last.name]["scored"] += 1
 			bk.last[t] = {}
 			_end_play(bk, t, "goal")
 		bk.score[t] = m.score[t]
@@ -1087,18 +1120,27 @@ func _book_tick() -> void:
 		var p: Dictionary = bk.play[t]
 		if p.is_empty():
 			continue
-		if m.phase != Match.Phase.PLAY or m.time - float(p.t0) > float(p.max_t):
+		# (A called play's pass still in the air keeps it going.)
+		var flying := h == null and m.ball.kind == "pass" and m.ball.thrower != null \
+				and m.ball.thrower.id == int(p.handler) and p.has("call")
+		if m.phase != Match.Phase.PLAY or (m.time - float(p.t0) > float(p.max_t) and not flying):
 			_end_play(bk, t, "time")
 			continue
 		_play_check(bk, t, p, h)
+	if not m.mirror:
+		_people_passes(bk)
 
 
 func _play_check(bk: Dictionary, t: int, p: Dictionary, h: Athlete) -> void:
 	var handler: Athlete = m.athletes[p.handler]
 	var partner: Athlete = m.athletes[p.partner] if int(p.partner) >= 0 else null
+	var called := p.has("call")
+	var flying := h == null and m.ball.kind == "pass" and m.ball.thrower == handler
 	if h == handler and p.phase in ["thrown", "kicked"]:
 		# The pass never went (the handler was mid-move when it pressed): back a step, to try again.
 		p.phase = {"oop": "air", "bomb": "go", "kick": "drive"}.get(String(p.name), p.phase)
+	if h == handler and p.get("lobbed", false):
+		p.lobbed = false
 	match String(p.name):
 		"pnr":
 			var tg: Athlete = m.athletes[p.target]
@@ -1107,18 +1149,21 @@ func _play_check(bk: Dictionary, t: int, p: Dictionary, h: Athlete) -> void:
 				if (tg.is_down() or bumped) and partner != null and _flat(tg.pos - partner.pos).length() < 4.5:
 					_play_done(bk, t, p)
 					p.phase = "roll"
-				elif m.time - float(p.t0) > PICK_TIME or partner == null or partner.is_down():
+				elif m.time - float(p.t0) > (CALL_PICK if called else PICK_TIME) or partner == null or partner.is_down():
 					p.phase = "roll"
 		"oop":
 			if partner == null or partner.is_down():
 				_end_play(bk, t, "cutter_down")
 				return
 			if h == partner:
-				if not partner.grounded:
+				# (A called one: caught at the rim counts too, a person's catch on the lip before they're off it.)
+				var up := not partner.grounded or (called and _hole_d(partner.pos, Match.attack_side(t)) < Match.DUNK_REACH)
+				if up:
 					_play_done(bk, t, p)
-				_end_play(bk, t, "caught" if partner.grounded else "")
+				_end_play(bk, t, "" if up else "caught")
 				return
-			if p.phase != "cut" and partner.grounded and m.time - float(p.get("air_t", p.t0)) > 0.25:
+			if p.phase != "cut" and partner.grounded and m.time - float(p.get("air_t", p.t0)) > 0.25 \
+					and not (called and flying):
 				_end_play(bk, t, "landed")   # it came down without the ball
 				return
 		"kick":
@@ -1126,9 +1171,14 @@ func _play_check(bk: Dictionary, t: int, p: Dictionary, h: Athlete) -> void:
 				_play_done(bk, t, p)
 				_end_play(bk, t, "")
 				return
+		"spread":
+			if h != null and h != handler:
+				_play_done(bk, t, p)   # the person's pass found a teammate
+				_end_play(bk, t, "")
+				return
 		"bomb":
 			if h != null and h == partner:
-				if _hole_d(h.pos, Match.attack_side(t)) < BOMB_DONE_D:
+				if called or _hole_d(h.pos, Match.attack_side(t)) < BOMB_DONE_D:
 					_play_done(bk, t, p)
 				_end_play(bk, t, "" if p.done else "short")
 				return
@@ -1149,10 +1199,15 @@ func _carrier_play(side: int, think: bool, opps: Array[Athlete], hd: float, thre
 		p = bk.play[me.team]
 	if int(p.handler) != me.id:
 		return false
+	var called := p.has("call")
 	match String(p.name):
 		"pnr":
+			if called and int(p.get("for", me.id)) != me.id:
+				return _feed_screen(side, think, p, hd)
 			return _use_screen(side, think, p, hd, threat_d, reach)
 		"oop":
+			if called:
+				return _lob_to_cutter(side, p, hd)
 			return _throw_oop(side, p, hd)
 		"kick":
 			return _drive_kick(side, think, p, hd, opps)
@@ -1211,7 +1266,11 @@ func _call_play(side: int, opps: Array[Athlete], hd: float, threat_d: float) -> 
 ## My part in our play when I'm the teammate it's built round (whoever has the ball). True if it set the intent.
 func _play_part(side: int) -> bool:
 	var p := _my_play()
-	if p.is_empty() or int(p.partner) != me.id:
+	if p.is_empty():
+		return false
+	if p.has("spots") and (p.spots as Dictionary).has(me.id) and int(p.handler) != me.id:
+		return _spread_out(p)
+	if int(p.partner) != me.id:
 		return false
 	match String(p.name):
 		"pnr":
@@ -1258,7 +1317,9 @@ func _set_pick(side: int, p: Dictionary) -> bool:
 	if p.phase == "pick" and not tg.is_down():
 		doing = "pick"
 		var close := _flat(tg.pos - me.pos).length() < me.radius() + tg.radius() + Match.TACKLE_REACH + 0.6
-		if _try_tackle(tg, true) or (close and me.tackle_cd <= 0.0 and tg.can_be_hit() and me.grounded):
+		# (A light's swipe only takes a ball: it screens with its body, a called screen's last resort.)
+		if me.defence != "swipe" and (_try_tackle(tg, true) or (close and me.tackle_cd <= 0.0 and tg.can_be_hit()
+				and me.grounded)):
 			if not me.intent.tackle:
 				me.intent.move = _flat(tg.pos - me.pos).normalized()
 				me.intent.tackle = true
@@ -1335,22 +1396,31 @@ func _cut_oop(side: int, p: Dictionary) -> bool:
 	me.intent.move = to / maxf(hd, 0.01)
 	if not me.grounded:
 		doing = "oop_air"
-		if me.ability == "jet" and not me.jet_used and me.ability_cd <= 0.0 and jet_at > 0.0 and me.air_time >= jet_at:
+		if p.phase == "cut" and p.has("call"):
+			p.phase = "air"   # off the lip (a called cut without the jet)
+			p.air_t = m.time
+		if me.ability == "jet" and not me.jet_used and me.ability_cd <= 0.0 and jet_at > 0.0 and me.air_time >= jet_at \
+				and not p.get("lip", false):
 			me.intent.ability = true
 		return true
 	if p.phase != "cut":
 		return false
 	doing = "oop_cut"
 	me.intent.sprint = true
+	if p.get("lip", false):
+		return true   # straight on up the mound and off the lip (cut_path follows the same)
 	var jf: float = p.jet_from
 	var v := _flat(me.vel)
 	if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
 		me.intent.jump = true
-		jet_at = clampf(0.4 + rng.randfn(0.0, 0.02 + 0.05 * (1.0 - skill)), 0.3, 0.5)
+		jet_at = float(p.jet_at) if p.has("jet_at") else clampf(0.4 + rng.randfn(0.0, 0.02 + 0.05 * (1.0 - skill)), 0.3, 0.5)
 		p.phase = "air"
 		p.jet_at = jet_at
 		p.air_t = m.time
 	elif hd < jf - 1.5:
+		if p.has("call"):
+			p.lip = true   # never up to speed for the jet: on up the mound instead
+			return true
 		_end_play(book(m), me.team, "slow")
 		return false
 	return true
@@ -1410,11 +1480,15 @@ func _oop_lob(c: Athlete, side: int, jet: float) -> Dictionary:
 ## Whether a throw from `from` at v stays out of every opponent's reach (a jump's worth above his hands; an anchored
 ## heavy's long arms) over its first t s, after the catch grace.
 func _lob_clear(from: Vector3, v: Vector3, t: float) -> bool:
+	return _lob_clear_vs(_opponents(), from, v, t)
+
+
+func _lob_clear_vs(foes: Array[Athlete], from: Vector3, v: Vector3, t: float) -> bool:
 	var tk := Match.CATCH_GRACE - 0.03
 	while tk < t:
 		tk += 1.0 / 30.0
 		var b := from + v * tk + Vector3.DOWN * (0.5 * Ball.GRAVITY * tk * tk)
-		for o in _opponents():
+		for o in foes:
 			var op := o.pos + _flat(o.vel) * tk
 			var reach := Match.GRAB_REACH * (Match.PAINT_REACH if _anchored(o) else 1.0)
 			if _flat(b - op).length() < reach + 0.5 and b.y < op.y + o.height() + 0.3 + reach + 1.0:
@@ -1468,6 +1542,13 @@ func _drive_kick(side: int, think: bool, p: Dictionary, hd: float, opps: Array[A
 		var d := rel.length()
 		if o.id == int(p.first):
 			if d < 1.6 and (o.pos - me.pos).dot(hoop - me.pos) > 0.0:
+				if p.has("call"):
+					var out := _kick_target(side, o, p.marks)   # called: kick it out at once
+					if out != null:
+						_pass_to(out)
+						p.phase = "kicked"
+						doing = "kick"
+						return true
 				_end_play(book(m), me.team, "stopped")   # he's in front of me on the ball: no drive
 				return false
 			continue
@@ -1575,7 +1656,7 @@ func _throw_bomb(side: int, think: bool, p: Dictionary, hd: float, threat_d: flo
 	doing = "bomb_wait"
 	var near := _nearest(_opponents(), s.pos)
 	var sep := _flat(near.pos - s.pos).length() if near != null else 99.0
-	if think and _hole_d(s.pos, side) < hd - 8.0 and sep > 2.5:
+	if think and _hole_d(s.pos, side) < hd - (5.0 if p.has("call") else 8.0) and sep > 2.5:
 		var lob := _bomb_lob(s, side)
 		if not lob.is_empty():
 			me.intent.pass_dir = _flat(s.pos - me.pos)
@@ -1596,9 +1677,16 @@ func _throw_bomb(side: int, think: bool, p: Dictionary, hd: float, threat_d: flo
 ## hole) t s from now, for the quickest t from 0.7 to 1.7 s that my arm manages, with no defender able to reach it on
 ## the way or nearer where it comes down than s; {} if none.
 func _bomb_lob(s: Athlete, side: int) -> Dictionary:
-	var from := me.throw_point()
-	var w := Match.inherited(me)
-	var cap := me.arm * _pace()
+	return _bomb_lob_from(me, s, side, true)
+
+
+## _bomb_lob from any passer (a person too); careful: only if no defender is nearer where it comes down and none can
+## reach it on the way (a bot's judgement; a person decided to throw).
+func _bomb_lob_from(passer: Athlete, s: Athlete, side: int, careful: bool) -> Dictionary:
+	var from := passer.throw_point()
+	var w := Match.inherited(passer)
+	var cap := passer.arm * passer.pass_pace
+	var foes := _foes(passer.team)
 	var hoop := Arena.hole_center(side)
 	for i in 11:
 		var t := 0.7 + 0.1 * i
@@ -1610,17 +1698,434 @@ func _bomb_lob(s: Athlete, side: int) -> Dictionary:
 			continue
 		var mine := _flat(at - s.pos).length()
 		var first := true
-		for o in _opponents():
+		for o in foes:
 			if _flat(at - o.pos).length() < mine + 2.0:
 				first = false
-		if not first:
+		if careful and not first:
 			continue
 		var d := at - from
 		var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
-		if (v - w).length() > cap or not _lob_clear(from, v, t):
+		if (v - w).length() > cap or (careful and not _lob_clear_vs(foes, from, v, t)):
 			continue
 		return {"at": at, "t": t}
 	return {}
+
+
+# --- people's calls ---
+# A person calls a play with 1-4 / the d-pad (Controls, Intent.call): LOB, SCREEN, SPREAD or GO LONG. Match counts it
+# on offence (Athlete.play_call / play_calls, a "play_call" event); the book answers it the next tick with one of the
+# plays above, run by the caller's bot teammates (bots playing on this PC: book.bots), with the caller in it:
+#   lob     caller on the ball: a bot cutter (the medium if a bot plays it) runs at the rim: the long JET cut if its
+#           jet is ready and it has room, else on up the mound and off the lip. The caller's pass is the lob to where
+#           it will be in the air (cut_path). Off the ball: the caller is the cutter, and the carrier lobs to them as
+#           they reach the rim (a bot carrier throws it; a person carrier's pass is the lob).
+#   screen  a bot (the heavy if a bot plays it, else the one nearest) runs at the caller's man and knocks him off the
+#           play, then rolls to the rim. On the ball the caller's pass then finds the roller; off it the carrier finds
+#           the caller (freed), or the roller.
+#   spread  the bots off the ball go to open spots round the arc (corners, wings, the top). A person on the ball: their
+#           pass finds whoever's open. A bot on the ball: drive and kick (to the caller first: people get the ball).
+#   long    caller on the ball: a bot (not the heavy if it can help it) runs a go route; the caller's pass is the long
+#           lob to it. Off the ball: the caller runs, and the carrier throws it long when they're clear.
+# The play ends after CALL_LIVE s, when it's done its job, or when the ball moves on or changes hands; then the bots
+# call their own again. Events (Match.note): "call_start" {who (the caller), team, call, play, handler, partner, bots
+# (ids of the bots in it)}, "call_end" {who, team, call, play, done, why, secs} and "call_scored" {who, team, call,
+# points} (a goal within SCORE_WINDOW of it doing its job, the ball kept).
+
+## Whether a bot plays a on this PC (it updated lately): only these answer a call.
+func _driven(a: Athlete) -> bool:
+	return float(book(m).bots.get(a.id, -INF)) >= m.time - 0.1
+
+
+## Each person's new calls since the last tick (Athlete.play_calls), answered if their team still has the ball.
+func _take_calls(bk: Dictionary) -> void:
+	var seen: Dictionary = bk.seen
+	for a in m.athletes:
+		if a.play_calls == int(seen.get(a.id, 0)):
+			continue
+		seen[a.id] = a.play_calls
+		var h := m.ball.holder
+		if m.phase == Match.Phase.PLAY and h != null and h.team == a.team and a.play_call in CALL_PLAY:
+			_answer_call(bk, a, h)
+
+
+## Sets up the play for caller's call with h on the ball (see "people's calls"); it replaces the team's play.
+func _answer_call(bk: Dictionary, caller: Athlete, h: Athlete) -> void:
+	var t := caller.team
+	var side := Match.attack_side(t)
+	var call := caller.play_call
+	if not bk.play[t].is_empty():
+		_end_play(bk, t, "called")
+	var p := {"name": CALL_PLAY[call], "call": call, "caller": caller.id, "handler": h.id, "partner": -1,
+			"t0": m.time, "max_t": CALL_LIVE, "phase": "", "done": false}
+	var crew: Array[int] = []
+	match call:
+		"lob":
+			p.phase = "cut"
+			var c := caller if caller != h else _call_cutter(t, side, h)
+			if c != null:
+				p.partner = c.id
+				if _driven(c):
+					var jf := lerpf(8.3, 9.4, skill)
+					if c.ability == "jet" and c.ability_cd <= 0.0 and c.grounded and _hole_d(c.pos, side) > jf + 2.5:
+						p.jet_from = jf
+						p.jet_at = 0.4
+					else:
+						p.lip = true
+		"screen":
+			p.phase = "pick"
+			p["for"] = caller.id
+			var tg := _nearest(_foes(t), caller.pos)
+			var sc := _call_screener(t, h, caller, tg)
+			if tg != null and sc != null:
+				p.partner = sc.id
+				p.target = tg.id
+		"spread":
+			p.spots = _spread_spots(t, side, h)
+			for id in p.spots:
+				crew.append(int(id))
+			if _driven(h):
+				var foes := _foes(t)
+				var first := _nearest(foes, h.pos)
+				var marks := {}
+				for a in m.athletes:
+					if a.team == t and a != h:
+						var mk := _nearest(foes, a.pos)
+						marks[a.id] = mk.id if mk != null else -1
+				p.phase = "drive"
+				p.first = first.id if first != null else -1
+				p.marks = marks
+			else:
+				p.name = "spread"
+				p.phase = "spread"
+		"long":
+			p.phase = "go"
+			var r := caller if caller != h else _call_runner(t, side, h)
+			if r != null:
+				p.partner = r.id
+	if int(p.partner) >= 0 and _driven(m.athletes[p.partner]) and not crew.has(int(p.partner)):
+		crew.append(int(p.partner))
+	if _driven(h) and not crew.has(h.id):
+		crew.append(h.id)   # a bot on the ball: its part (the lob, finding the caller, the long throw, drive and kick)
+	bk.calls[t][call]["called"] += 1
+	var partnered := call == "spread" or (int(p.partner) >= 0 and int(p.partner) != h.id)
+	if not partnered or (crew.is_empty() and (h == caller or _driven(h))):
+		# Nobody here to run it (no bot teammates, or none that fit).
+		m.note({"type": "call_end", "who": caller.id, "team": t, "call": call, "play": p.name, "done": false,
+				"why": "nobody", "secs": 0.0})
+		return
+	bk.play[t] = p
+	m.note({"type": "call_start", "who": caller.id, "team": t, "call": call, "play": p.name, "handler": h.id,
+			"partner": int(p.partner), "bots": crew})
+
+
+## Team t's robots a bot plays here (fake people's too), standing, but not `not_a` / `not_b`.
+func _team_bots(t: int, not_a: Athlete, not_b: Athlete = null) -> Array[Athlete]:
+	var out: Array[Athlete] = []
+	for a in m.athletes:
+		if a.team == t and a != not_a and a != not_b and not a.is_down() and _driven(a):
+			out.append(a)
+	return out
+
+
+## Who cuts for the caller's lob: the medium if a bot plays it, else the best cutter (jet ready, quick, open).
+func _call_cutter(t: int, side: int, h: Athlete) -> Athlete:
+	var best: Athlete = null
+	var best_sc := -INF
+	for a in _team_bots(t, h):
+		var sc := (10.0 if a.role == "dasher" else 0.0) + (2.0 if a.ability == "jet" and a.ability_cd <= 0.0 else 0.0) \
+				+ a.speed_mult * 2.0 + minf(m.open_space(a), 6.0) * 0.2 - absf(_hole_d(a.pos, side) - 16.0) * 0.05
+		if sc > best_sc:
+			best_sc = sc
+			best = a
+	return best
+
+
+## Who runs the caller's go route: not the heavy if it can help it; quick, ahead of the ball, open.
+func _call_runner(t: int, side: int, h: Athlete) -> Athlete:
+	var best: Athlete = null
+	var best_sc := -INF
+	for a in _team_bots(t, h):
+		var sc := (0.0 if a.role == "crusher" else 3.0) + a.speed_mult * 2.0 \
+				+ (_hole_d(h.pos, side) - _hole_d(a.pos, side)) * 0.1 + minf(m.open_space(a), 6.0) * 0.2
+		if sc > best_sc:
+			best_sc = sc
+			best = a
+	return best
+
+
+## Who sets the caller's screen on tg: the heavy if a bot plays it, else the bot nearest tg (never the carrier).
+func _call_screener(t: int, h: Athlete, caller: Athlete, tg: Athlete) -> Athlete:
+	var best: Athlete = null
+	var best_sc := -INF
+	for a in _team_bots(t, h, caller):
+		var sc := (100.0 if a.role == "crusher" else 0.0) - (_flat(a.pos - tg.pos).length() if tg != null else 0.0)
+		if sc > best_sc:
+			best_sc = sc
+			best = a
+	return best
+
+
+## SPREAD: an open spot round the arc for each bot off the ball (corners, wings, the top), the lowest id choosing first,
+## away from the defence, the carrier and each other. Athlete id -> spot.
+func _spread_spots(t: int, side: int, h: Athlete) -> Dictionary:
+	var cands: Array[Vector3] = []
+	for ar in [[-1.2, 11.5], [1.2, 11.5], [-0.65, 15.0], [0.65, 15.0], [0.0, 18.0]]:
+		cands.append(_round_hole(side, ar[0], ar[1]))
+	var foes := _foes(t)
+	var taken: Array[Vector3] = [h.pos]
+	var out := {}
+	for a in _team_bots(t, h):
+		var best := cands[0]
+		var best_sc := -INF
+		for c in cands:
+			var open := 99.0
+			for o in foes:
+				open = minf(open, _flat(o.pos - c).length())
+			var crowd := 0.0
+			for q in taken:
+				if _flat(q - c).length() < 6.0:
+					crowd += 5.0
+			var sc := minf(open, 8.0) - 0.12 * _flat(c - a.pos).length() - crowd
+			if sc > best_sc:
+				best_sc = sc
+				best = c
+		out[a.id] = best
+		taken.append(best)
+	return out
+
+
+## A spreader: out to my spot, ready for the pass.
+func _spread_out(p: Dictionary) -> bool:
+	var spot: Vector3 = p.spots[me.id]
+	doing = "spread_out"
+	_go(spot, _flat(spot - me.pos).length() > 4.0, 0.8)
+	return true
+
+
+## The carrier when a teammate called a screen for himself: keep the ball alive till the pick comes; then find him
+## (freed: in reach with a clear lane), or the roller open in the paint; else the usual carry.
+func _feed_screen(side: int, think: bool, p: Dictionary, hd: float) -> bool:
+	if p.phase == "pick":
+		doing = "use_screen"
+		_hold_ball(side, hd)
+		me.intent.move *= 0.6
+		return true
+	doing = "feed"
+	if think:
+		var who: Athlete = m.athletes[int(p["for"])]
+		var d := _flat(who.pos - me.pos).length()
+		if not who.is_down() and d > 3.0 and d < _pass_range() and _lane(me.pos, who.pos) > 1.5:
+			_pass_to(who)
+			return true
+		var scr: Athlete = m.athletes[p.partner]
+		if _hole_d(scr.pos, side) < PAINT_R and m.open_space(scr) > 2.0 and _lane(me.pos, scr.pos) > 1.5 \
+				and _flat(scr.pos - me.pos).length() < _pass_range():
+			_pass_to(scr)
+			return true
+	return false
+
+
+## The carrier in a called LOB ("lob it to me", or a bot cutting): keep the ball alive; once the cutter is at the rim
+## (inside 15 m, running at it or up in the air), lob it to where it'll be (_cut_lob: a person as if they run straight
+## on and off the lip; a bot on its plan). Out of every defender's reach if it can; right at the rim, whatever.
+func _lob_to_cutter(side: int, p: Dictionary, hd: float) -> bool:
+	if p.get("lobbed", false):
+		return false
+	var c: Athlete = m.athletes[p.partner]
+	var hoop := Arena.hole_center(side)
+	var chd := _hole_d(c.pos, side)
+	var closing := _flat(c.vel).dot(_flat(hoop - c.pos) / maxf(chd, 0.01))
+	if chd < 15.0 and (closing > 5.0 or not c.grounded) and m.time - float(p.get("look_t", -1.0)) >= LOB_LOOK:
+		p.look_t = m.time
+		var jf := 0.0 if p.get("lip", false) or not _driven(c) else float(p.get("jet_from", 0.0))
+		var jet := float(p.get("jet_at", 0.0))
+		var lob := _cut_lob(me, c, side, jf, jet, true)
+		if lob.is_empty() and (not c.grounded or chd < 7.0):
+			lob = _cut_lob(me, c, side, jf, jet, false)
+		if not lob.is_empty():
+			me.intent.pass_dir = _flat(c.pos - me.pos)
+			me.intent.pass_at = lob.at
+			me.intent.pass_time = lob.t
+			me.intent.pass_exact = jf <= 0.0
+			me.intent.pass_ball = true
+			p.lobbed = true
+			doing = "lob"
+			return true
+	doing = "oop_wait"
+	return _hold_ball(side, hd)
+
+
+## People on the ball in a called play: where their next throw that isn't a shot goes (Intent.play_to, pass_at /
+## pass_time, read by Match._throw_person). Worked out while they wind up a throw (it can only go then).
+func _people_passes(bk: Dictionary) -> void:
+	for a in m.athletes:
+		if a.human and not _driven(a):
+			a.intent.play_to = -1
+			a.intent.pass_time = 0.0
+			a.intent.pass_exact = false
+	for t in 2:
+		var p: Dictionary = bk.play[t]
+		if p.is_empty() or not p.has("call"):
+			continue
+		var h: Athlete = m.athletes[p.handler]
+		if not h.human or _driven(h) or not h.has_ball or h.charge < 0.0:
+			continue
+		var side := Match.attack_side(t)
+		var to := -1
+		var lob := {}
+		var exact := false
+		match String(p.name):
+			"oop":
+				var c: Athlete = m.athletes[p.partner]
+				var jf := 0.0 if p.get("lip", false) or not _driven(c) else float(p.get("jet_from", 0.0))
+				# (Worked out every LOB_LOOK s, or when the point is nearly due: in between it's the same point, sooner.)
+				var due := float(p.get("lob_due", -1.0))
+				if m.time - float(p.get("look_t", -1.0)) >= LOB_LOOK or (due > 0.0 and due - m.time < 0.28):
+					p.look_t = m.time
+					var l := _cut_lob(h, c, side, jf, float(p.get("jet_at", 0.0)), false)
+					p.lob_at = l.get("at", Vector3.ZERO)
+					p.lob_due = m.time + float(l.t) if not l.is_empty() else -1.0
+					due = float(p.lob_due)
+				if due > 0.0:
+					lob = {"at": p.lob_at, "t": due - m.time}
+				exact = jf <= 0.0
+				to = c.id
+			"pnr":
+				if p.phase == "roll":
+					to = int(p["for"]) if int(p["for"]) != h.id else int(p.partner)
+			"spread":
+				var o := _open_for(h, side, p)
+				to = o.id if o != null else -1
+			"bomb":
+				lob = _bomb_lob_from(h, m.athletes[p.partner], side, false)
+				to = int(p.partner)
+		h.intent.play_to = to
+		if to >= 0 and not lob.is_empty():
+			h.intent.pass_at = lob.at
+			h.intent.pass_time = lob.t
+			h.intent.pass_exact = exact
+
+
+## SPREAD with a person on the ball: the teammate their pass should find: open, in their reach, a clear lane (the
+## spreaders a little first); null if nobody is.
+func _open_for(h: Athlete, side: int, p: Dictionary) -> Athlete:
+	var best: Athlete = null
+	var best_sc := -INF
+	var range_ := pow(h.arm * h.pass_pace, 2.0) / Ball.GRAVITY * 0.85
+	var foes := _foes(h.team)
+	for a in m.athletes:
+		if a.team != h.team or a == h or a.is_down():
+			continue
+		var d := _flat(a.pos - h.pos).length()
+		if d < 3.0 or d > range_:
+			continue
+		var lane := 99.0
+		for o in foes:
+			lane = minf(lane, _seg_dist(o.pos, h.pos, a.pos))
+		if lane < 1.2:
+			continue
+		var sc := minf(m.open_space(a), 8.0) + minf(lane, 4.0) * 0.5 + (a.pos.z - h.pos.z) * side * 0.05 \
+				+ (1.5 if (p.spots as Dictionary).has(a.id) else 0.0)
+		if sc > best_sc:
+			best_sc = sc
+			best = a
+	return best
+
+
+## The lob from passer to c on its cut at the hole (cut_path with jf / jet: c's plan): {at, t}, the first point of
+## its flight where it can take the ball and dunk, at least 0.28 s off, that the passer's arm gets the ball to in time
+## (clear: and out of every defender's reach on the way). On a JET cut that's 2-5.5 m out on its way in (the
+## alley-oop's catch, then the dunk); off the lip, within dunk reach and high enough to dunk at once. {} if none.
+func _cut_lob(passer: Athlete, c: Athlete, side: int, jf: float, jet: float, clear: bool) -> Dictionary:
+	var path := cut_path(c, side, jf, jet, CUT_LOOK)
+	var from := passer.throw_point()
+	var w := Match.inherited(passer)
+	var cap := passer.arm * passer.pass_pace
+	var foes := _foes(passer.team)
+	var prev := INF
+	for s in path:
+		if not s[2]:
+			continue
+		var t: float = s[0]
+		var at: Vector3 = s[1]
+		var chd := _hole_d(at, side)
+		var ok_spot := false
+		if jf > 0.0:
+			if chd > prev + 0.001:
+				break   # past its nearest to the hole
+			prev = chd
+			ok_spot = chd >= 2.4 and chd <= 5.5
+		else:
+			ok_spot = chd < Match.DUNK_REACH - 0.2 and (s[3] as Vector3).y > Arena.HOLE_Y - 0.3
+		if t < 0.28 or not ok_spot:
+			continue
+		var d := at - from
+		var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+		if (v - w).length() > cap or (clear and not _lob_clear_vs(foes, from, v, t)):
+			continue
+		return {"at": at, "t": t}
+	return {}
+
+
+## Where c will be, tick by tick over `secs` s, cutting at the hole at `side` the way a set play's cutter does
+## (_cut_oop): sprinting straight at it; jf > 0: taking off jf m out once fast and square to it and JETting `jet` s
+## into the air (never up to speed in time: on up the mound); jf = 0: on up the mound and off the lip. Run on a
+## stand-in with the robot's own physics (Athlete.tick: the ramp, the lip, the beam), alone on the pitch, until it
+## comes down again. [[t, centre, in the air, feet], ...].
+static func cut_path(c: Athlete, side: int, jf: float, jet: float, secs: float) -> Array:
+	var g := stand_in(c)
+	var hoop := Arena.hole_center(side)
+	var lip := jf <= 0.0
+	var jet_t := jet if not g.grounded and not lip else 0.0
+	var flew := not g.grounded
+	var dt := 1.0 / 60.0
+	var t := 0.0
+	var out := []
+	while t < secs:
+		var to := Vector3(hoop.x - g.pos.x, 0, hoop.z - g.pos.z)
+		var hd := to.length()
+		var it := g.intent
+		it.clear()
+		it.move = to / maxf(hd, 0.01)
+		if g.grounded:
+			if flew:
+				break
+			it.sprint = true
+			if not lip:
+				var v := Vector3(g.vel.x, 0, g.vel.z)
+				if hd <= jf and hd > 0.1 and v.dot(to / hd) > 7.0 and v.normalized().dot(to / hd) > 0.95:
+					it.jump = true
+					jet_t = jet
+				elif hd < jf - 1.5:
+					lip = true
+		elif jet_t > 0.0 and g.ability == "jet" and not g.jet_used and g.ability_cd <= 0.0 and g.air_time >= jet_t:
+			it.ability = true
+		if g.state == Athlete.State.RUN:
+			if it.jump and g.grounded:
+				g.jump()
+			if it.ability:
+				# Match.use_ability's JET in the air.
+				g.vel.y = Athlete.JET_UP
+				g.vel.x += it.move.x * Athlete.JET_FORWARD
+				g.vel.z += it.move.z * Athlete.JET_FORWARD
+				g.jet_used = true
+				g.ability_cd = g.ability_cooldown
+				g.ability_t = 0.35
+		g.tick(dt)
+		t += dt
+		flew = flew or not g.grounded
+		out.append([t, g.center(), not g.grounded, g.pos])
+	return out
+
+
+## A copy of a to try things on (every plain variable; a fresh intent).
+static func stand_in(a: Athlete) -> Athlete:
+	var g := Athlete.new()
+	for pr in a.get_property_list():
+		if (pr.usage & PROPERTY_USAGE_SCRIPT_VARIABLE) and pr.name != "intent":
+			var v = a.get(pr.name)
+			g.set(pr.name, v.duplicate() if v is Array else v)
+	return g
 
 
 # --- the tip-off ---

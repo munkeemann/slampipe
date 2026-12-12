@@ -1,7 +1,8 @@
 class_name ControlsCard
 extends PanelContainer
 ## The controls at a glance: what each button does, grouped by purpose (move, ball, melee, ability), with a keycap
-## for the keyboard + mouse and one for the gamepad on every row, and two short tips. The words are UiText.CONTROLS.
+## for the keyboard + mouse and one for the gamepad on every row, and two short tips. The words are UiText.CONTROLS
+## (the GAME column: CONTROLS_FOOT, and the set plays under it, CONTROLS_PLAYS).
 ## Shown from the pause menu and the front menu (Menus), and over the match at the first kickoff and on F1 (Hud).
 
 const W_WHAT := 100
@@ -48,6 +49,8 @@ func _init(compact: bool = false) -> void:
 	boxes[3].add_child(_group_head("GAME", false))
 	for r in UiText.CONTROLS_FOOT:
 		boxes[3].add_child(_row(r[0], r[1], r[2], "", 86, 100))
+	var pl: Array = UiText.CONTROLS_PLAYS
+	boxes[3].add_child(_row(pl[0], pl[1], pl[2], pl[4] if compact else pl[3], 86, 100))
 	v.add_child(UiTheme.rule())
 	if compact:
 		var tips := UiTheme.hbox(28)

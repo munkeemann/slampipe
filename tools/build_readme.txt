@@ -43,10 +43,19 @@ CONTROLS          Keyboard + mouse          Gamepad
   ability         F                         LB or Y
   jump            Space                     A
   sprint          Shift                     RT
+  call a play     1 / 2 / 3 / 4             d-pad up / left / right / down
   pause           Esc                       Start
 
   Aim at a teammate to pass. Aim into the open air above the hole and hold for
   power to shoot. Jump at the hole and throw to dunk.
+
+  Plays (when your team has the ball; your bot teammates run them):
+    1 / up     LOB      a bot cuts to the rim: your next pass is the alley-oop.
+                        Without the ball: run at the rim and the carrier lobs it to you.
+    2 / left   SCREEN   a bot (the Sentinel first) knocks your man off you, then rolls
+                        to the rim for your pass.
+    3 / right  SPREAD   the bots spread out to catch: your next pass finds the open one.
+    4 / down   GO LONG  a bot runs deep for a long pass. Without the ball: you run deep.
 
 HELPING OUT
   The game keeps a log of every match on your PC (nothing is sent anywhere):

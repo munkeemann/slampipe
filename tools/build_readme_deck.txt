@@ -59,13 +59,14 @@ PLAYING ONLINE
   - The port is in Settings (Online port), if 7777 is taken.
 
 CONTROLS ON THE DECK
-  move              left stick (or the d-pad)
+  move              left stick
   aim / camera      right stick
   throw / shoot     L2 (hold for power, let go to throw)
   melee             X or R1
   ability           L1 or Y
   jump              A
   sprint            R2 (or click the left stick in)
+  call a play       d-pad up / left / right / down (when your team has the ball)
   pause             Menu button (three lines, right of the screen)
   leave / back      View button (two squares, left of the screen); B in menus
 
@@ -74,6 +75,14 @@ CONTROLS ON THE DECK
 
   Aim at a teammate to pass. Aim into the open air above the hole and hold for power to shoot.
   Jump at the hole and throw to dunk.
+
+  Plays on the d-pad (your bot teammates run them):
+    up     LOB      a bot cuts to the rim: your next pass is the alley-oop. Without the ball:
+                    run at the rim and the carrier lobs it to you.
+    left   SCREEN   a bot (the Sentinel first) knocks your man off you, then rolls to the rim
+                    for your pass.
+    right  SPREAD   the bots spread out to catch: your next pass finds the open one.
+    down   GO LONG  a bot runs deep for a long pass. Without the ball: you run deep.
 
   If the game runs unevenly, press the ... button > Performance and set the frame rate limit to 30.
 
