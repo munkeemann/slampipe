@@ -11,6 +11,11 @@ extends Node3D
 ## Keys that work anywhere: F1 the controls card, F11 / Alt+Enter full screen. On the join screen F2 watches six
 ## bots and F3 changes bot skill. Backspace leaves a paused or finished match to the front menu.
 ##
+## The join screen: a card per robot, three a team (slot 0, 1, 2). A person on a card picks its team (left / right),
+## its spot (up / down) and their robot (Q / E, LB / RB: Controls' pick_prev / pick_next); until they pick one they
+## play their spot's own (ROLES). Bots play the rest, filled so a team has a heavy unless it's three people
+## (Match.fill_lineup); lineups() is what the cards show and the match plays.
+##
 ## Command line (after --):  --bots      skip the menus and watch six bots
 ##                           --quick     skip the menus: keyboard + mouse plays orange's dasher
 ##                           --sandbox   skip the menus into practice alone (scripts/sandbox.gd): keyboard +
@@ -24,8 +29,8 @@ extends Node3D
 ##                           --join=ADDRESS[:PORT]   join one (its join screen, then the host's)
 ##                           --port=N    the port for both (else the Online port setting, 7777)
 ##                           --start-when=N   (host) start the match once N spots are taken from other PCs
-##                           --net-test, --net-goal-at=S, --net-rematch-at=S, --net-build=X, --leave-after=S|goal
-##                                       (tools/net_check.py)
+##                           --net-test, --net-goal-at=S, --net-rematch-at=S, --net-build=X, --leave-after=S|goal,
+##                                       --net-pick=ROLE (tools/net_check.py)
 ## Online (scripts/net/net.gd): the host runs everything as above; a joined PC's devices are "net<peer>:<dev>" in its
 ## joined list and their robots get their intents from the network (Net.host_intents). A client mirrors the host's
 ## match (Net.client_advance) instead of stepping its own, and sends its people's intents (Net.send_intents).
@@ -55,7 +60,7 @@ var robot_views: Array[RobotView] = []
 var m: Match
 var bots: Array[Bot] = []
 var controls := {}         # device name -> Controls
-var joined: Array = []     # [{device, team, slot, tag}]
+var joined: Array = []     # [{device, team, slot, tag, role}]: role is the robot a person picked ("" or none: the slot's)
 var players: Array = []    # everyone with a camera, in split-screen order: [{id, tag, device}]
 var humans := {}           # athlete id -> device, for people on a real device
 var fake := {}             # athlete id -> true: a --humans player (a bot plays it; it still has a camera)
@@ -316,11 +321,11 @@ func net_lobby(d: Dictionary) -> void:
 		_refresh_lobby()
 
 
-## Net (a client): the host started a match: {seed, roster, skill, ...}. Net writes its keyframe in after.
+## Net (a client): the host started a match: {seed, roster, lineups, skill, ...}. Net writes its keyframe in after.
 func net_start(d: Dictionary) -> void:
 	joined = (d.get("roster", []) as Array).duplicate(true)
 	skill_i = clampi(int(d.get("skill", skill_i)), 0, SKILLS.size() - 1)
-	_start_match(false, int(d.get("seed", 1)))
+	_start_match(false, int(d.get("seed", 1)), _valid_lineups(d.get("lineups", [])))
 
 
 func refresh_lobby() -> void:
@@ -448,6 +453,34 @@ func _join(device: String) -> void:
 	joined.append({"device": device, "team": team, "slot": slot, "tag": tag})
 
 
+## The robot a person on the join screen plays: the one they picked, else their spot's own.
+static func person_role(j: Dictionary) -> String:
+	var r := String(j.get("role", ""))
+	return r if r in ROLES else ROLES[int(j.slot)]
+
+
+## Both teams' line-ups from the join screen, [orange's, teal's] by slot: the people's robots, the bots' filled in
+## (Match.fill_lineup). What the cards show and the next match plays.
+func lineups() -> Array:
+	var picks := [["", "", ""], ["", "", ""]]
+	for j in joined:
+		picks[int(j.team)][int(j.slot)] = person_role(j)
+	return [Match.fill_lineup(picks[0]), Match.fill_lineup(picks[1])]
+
+
+## Line-ups from the network (a host's START): [[3 robot names], [3]], else [] (then the client works them out).
+static func _valid_lineups(v: Variant) -> Array:
+	if not (v is Array) or (v as Array).size() != 2:
+		return []
+	for t in v:
+		if not (t is Array) or (t as Array).size() != ROLES.size():
+			return []
+		for r in t:
+			if not (String(r) in ROLES):
+				return []
+	return (v as Array).duplicate(true)
+
+
 func _lobby_input(presses: Dictionary) -> void:
 	presses.merge(net.take_presses())   # hosting: other PCs' devices ("net<peer>:<dev>"; never Start)
 	for dev in presses:
@@ -457,7 +490,7 @@ func _lobby_input(presses: Dictionary) -> void:
 			menus.last_dev = dev
 			enter_menu("practice")
 			return
-		if "tackle" in p and String(dev).begins_with("pad"):
+		if "skill" in p and String(dev).begins_with("pad"):
 			set_skill((skill_i + 1) % SKILLS.size())
 		var me: Dictionary = {}
 		for j in joined:
@@ -486,6 +519,9 @@ func _lobby_input(presses: Dictionary) -> void:
 			var s := _free_slot(me.team, me.slot + step, step)
 			if s >= 0:
 				me.slot = s
+		if "pick_prev" in p or "pick_next" in p:
+			var i := ROLES.find(person_role(me))
+			me.role = ROLES[posmod(i + (-1 if "pick_prev" in p else 1), ROLES.size())]
 		if "back" in p or "cancel" in p:
 			joined.erase(me)
 		if "start" in p:
@@ -519,7 +555,7 @@ func _client_lobby_input(presses: Dictionary) -> void:
 			return
 		var send := []
 		for x in p:
-			if x in ["join", "left", "right", "up", "down", "back", "cancel"]:
+			if x in Net.LOBBY_PRESSES:
 				send.append(x)
 		if not send.is_empty():
 			net.send_press(dev, send)
@@ -527,20 +563,22 @@ func _client_lobby_input(presses: Dictionary) -> void:
 
 func _refresh_lobby() -> void:
 	var rows := []
+	var lines := lineups()
 	for team in 2:
 		for slot in 3:
-			var r := {"role": ROLES[slot], "tag": "", "device": ""}
+			var r := {"role": lines[team][slot], "tag": "", "device": "", "here": false}
 			for j in joined:
 				if j.team == team and j.slot == slot:
 					r.tag = j.tag
 					r.device = device_label(j.device)
+					r.here = net.local_device(String(j.device)) != ""
 			rows.append(r)
 	var pads := 0
 	for k in controls:
 		if k.begins_with("pad"):
 			pads += 1
+	menus.update_online(_online_info())   # first: the join screen's hint depends on it
 	menus.update_lobby(rows, skill_i, pads)
-	menus.update_online(_online_info())
 	net.lobby_changed()
 
 
@@ -651,12 +689,15 @@ func _end_sandbox() -> void:
 	hud.show_sandbox(false)
 
 
-## seed >= 0: this seed (a client: the host's).
-func _start_match(practice: bool = false, seed: int = -1) -> void:
+## seed >= 0: this seed (a client: the host's). lines: who plays what ([orange's, teal's] roles by slot; a client: the
+## host's); else the join screen's lineups(). Practice plays one of each (Sandbox switches its robot itself).
+func _start_match(practice: bool = false, seed: int = -1, lines: Array = []) -> void:
 	_end_replay(true)
 	_replay_wait = -1
 	_end_sandbox()
-	m = Match.new(seed_n if seed < 0 else seed)
+	if lines.is_empty():
+		lines = [Match.LINEUP, Match.LINEUP] if practice else lineups()
+	m = Match.new(seed_n if seed < 0 else seed, lines)
 	if seed < 0:
 		seed_n += 1
 	if net.is_client():

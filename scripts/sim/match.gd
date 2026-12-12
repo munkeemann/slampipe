@@ -26,6 +26,7 @@ const TIPOFF_ANGLE := 60.0      # degrees: the side spots on the ring, round fro
 # How far out each class stands (m): the heavy gets going slowest, the light fastest, so sprinting straight in they
 # all get under the ball within about a tenth of a second of each other, a moment before it comes down.
 const TIPOFF_RING := {"crusher": 8.0, "dasher": 10.8, "hopper": 13.4}
+const LINEUP := ["crusher", "dasher", "hopper"]   # a team's robots by slot when nobody picks: one of each
 const GOAL_TIME := 2.6
 const POINTS_THROW := 2
 const POINTS_DUNK := 3
@@ -144,17 +145,63 @@ static func team_name(team: int) -> String:
 	return "ORANGE" if team == 0 else "TEAL"
 
 
-func _init(seed_value: int = 1, roles: Array = ["crusher", "dasher", "hopper"]) -> void:
+## roles: one line-up for both teams, by slot (["crusher", "dasher", "hopper"]: one of each), or one per team,
+## [orange's, teal's] (the join screen's picks, fill_lineup; tools/selfplay.gd's --orange / --teal).
+func _init(seed_value: int = 1, roles: Array = LINEUP) -> void:
 	rng.seed = seed_value
+	var per_team := not roles.is_empty() and roles[0] is Array
 	for team in 2:
-		for i in roles.size():
+		var list: Array = roles[team] if per_team else roles
+		for i in list.size():
 			var a := Athlete.new()
 			a.id = athletes.size()
 			a.team = team
-			a.set_role(roles[i])
+			a.set_role(list[i])
 			a.label = "%s %d" % [team_name(team).substr(0, 1), i + 1]
 			athletes.append(a)
 	kickoff()
+
+
+## A team's line-up for the join screen's picks: picks[slot] is the robot a person plays there, "" where a bot plays.
+## (An unofficial rule for now.) Three people play what they picked, any mix, no heavy at all included. Otherwise the
+## bots make sure of a heavy: when no person on the team plays one, a bot does; the other bots play what the team is
+## missing (the medium first, then the light), then whatever there's least of. A bot keeps its own slot's robot
+## (LINEUP) when that's one of them. No people: one of each, as LINEUP.
+static func fill_lineup(picks: Array) -> Array:
+	var out := picks.duplicate()
+	var free := []
+	for s in out.size():
+		if String(out[s]) == "":
+			free.append(s)
+	if free.is_empty():
+		return out
+	var need := []
+	for r in LINEUP:
+		if not out.has(r):
+			need.append(r)   # LINEUP's order: the heavy first, then the medium, then the light
+	while need.size() < free.size():
+		var least := ""
+		for r in LINEUP:
+			if least == "" or out.count(r) + need.count(r) < out.count(least) + need.count(least):
+				least = r
+		need.append(least)
+	need.resize(free.size())
+	for s in free.duplicate():
+		if s < LINEUP.size() and need.has(LINEUP[s]):
+			out[s] = LINEUP[s]
+			need.erase(LINEUP[s])
+			free.erase(s)
+	for s in free:
+		out[s] = need.pop_front()
+	return out
+
+
+## Who plays what: [orange's roles, teal's], each by slot.
+func lineups() -> Array:
+	var out := [[], []]
+	for a in athletes:
+		out[a.team].append(a.role)
+	return out
 
 
 # --- flow ---
