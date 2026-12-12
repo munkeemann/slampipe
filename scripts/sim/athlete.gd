@@ -89,7 +89,7 @@ const HAND_UP := 1.15          # x size: at hand height (a throw leaves from her
 ## tight against the ribs (both hands over it in front of the chest in a TRUCK: "cover"); "cradle": the same carry,
 ## looser and further from the body; "palm": out at the hip, the hand on top, a basketball palmed. It shows how hard
 ## each is to rob (Match: TUCKED, HOLDS_ON, the paint).
-const CARRY := {"tuck": Vector3(0.72, 0.22, 1.1), "cover": Vector3(0.14, 0.8, 0.98), "cradle": Vector3(0.6, 0.3, 1.12),
+const CARRY := {"tuck": Vector3(0.72, 0.22, 1.1), "cover": Vector3(0.14, 0.8, 0.98), "cradle": Vector3(0.62, 0.46, 1.02),
 		"palm": Vector3(0.78, 0.3, 0.98)}
 const WINDMILL_TIME := 0.45    # a locked-in dunk's windmill, carry to cocked over the head (drawn: windmill_point)
 const SWAP_TIME := 0.2         # a cross-over: the ball moves across in front of the body

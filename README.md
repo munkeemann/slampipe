@@ -545,6 +545,27 @@ lines record each setting and every throw's result, and `tools/session_report.py
   the rest, so bots still land their passes and shots where they meant, and reach further running at the hole.
 - One 3-minute game; a tie goes to overtime, next score wins.
 
+## Robot models
+
+The robots are 3D models: option 2 of each of the mockups in `docs/robots/mockups/` (the Sentinel a hydraulic
+bulldozer, the Vector a fighter jet, the Relay a kangaroo with a magnet palm), drawn front-on in an A-pose
+(`docs/robots/sheets/`) and made into textured models by Meshy (image to 3D, smart topology, about 12,600 triangles
+each). `tools/build_robots.py`, run in Blender with no window, makes the game's models from them:
+
+```
+blender -b --factory-startup --python tools/build_robots.py -- <folder with sentinel_meshy.glb ...> [--only=relay] [--debug=<dir>]
+```
+
+It scales each to 1.9 m (the game scales it by the robot's size), cuts it at the joints into the parts the game moves
+(body, chest, upper arms, forearms, hands, thighs, shins: every loose piece goes whole to its nearest bone), hangs the
+arms straight down, and writes `assets/robots/<crusher|dasher|hopper>.glb` with markers for the joints, the hands and
+the jet nozzles, the orange texture, a teal one (the orange turned) and a glow mask for each (visors and lamps).
+`--debug` renders each robot's parts in flat colours to check the cut. `scripts/view/robot_view.gd` hangs the parts on
+the same pivots the old shape-built robots used (they're still there for a role without a model); a hand sits a hand's
+width off the ball, and where the arm can't reach round it the hand palms the top. `tools/fit_check.gd` measures how
+far the ball sinks into each part in each carry, and `scene_shot.gd --shot=lineup --who=N` renders a team side by
+side with N holding the ball.
+
 ## Logo
 
 `docs/logo/options.png` shows the five logo options side by side, numbered, each with its icon at 64 and 32 px on a
@@ -614,6 +635,7 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
+- `assets/robots/`: the robot models (see Robot models), made by `tools/build_robots.py`.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
   abilities. 09-19 show the game as it is now: the round mounds with their light columns, the launch, the tip-off,
   each robot's melee, shielding the ball, the long shot and a title splash. The art often draws the mounds smaller

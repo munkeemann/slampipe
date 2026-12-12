@@ -111,7 +111,7 @@ func _parts(v: RobotView) -> Array[MeshInstance3D]:
 		var n: Node = stack.pop_back()
 		if n is MeshInstance3D and (n as MeshInstance3D).visible and (n as MeshInstance3D).mesh != null:
 			var mesh := (n as MeshInstance3D).mesh
-			if mesh is BoxMesh or mesh is SphereMesh or mesh is CapsuleMesh or mesh is CylinderMesh:
+			if mesh is BoxMesh or mesh is SphereMesh or mesh is CapsuleMesh or mesh is CylinderMesh or mesh is ArrayMesh:
 				out.append(n)
 		for ch in n.get_children():
 			stack.append(ch)
@@ -132,6 +132,14 @@ func _depth(mi: MeshInstance3D, c: Vector3) -> float:
 		var ax := xf.basis.y.normalized()
 		var t := clampf((c - xf.origin).dot(ax), -half, half)
 		return Ball.RADIUS - (c.distance_to(xf.origin + ax * t) - cap.radius * k)
+	if mesh is ArrayMesh:
+		# A model's part: the nearest point of its triangles.
+		var faces := _faces(mesh)
+		var lc := xf.affine_inverse() * c
+		var best := INF
+		for i in range(0, faces.size(), 3):
+			best = minf(best, lc.distance_squared_to(_closest_on_tri(lc, faces[i], faces[i + 1], faces[i + 2])))
+		return Ball.RADIUS - sqrt(best) * k
 	var local := xf.affine_inverse() * c
 	var box := mesh.get_aabb()
 	var q := local.clamp(box.position, box.end)
@@ -141,6 +149,47 @@ func _depth(mi: MeshInstance3D, c: Vector3) -> float:
 				box.end.y - local.y), minf(local.z - box.position.z, box.end.z - local.z)))
 		return Ball.RADIUS + inside * k
 	return Ball.RADIUS - c.distance_to(xf * q)
+
+
+var _face_cache := {}
+
+
+func _faces(mesh: Mesh) -> PackedVector3Array:
+	if not _face_cache.has(mesh):
+		_face_cache[mesh] = mesh.get_faces()
+	return _face_cache[mesh]
+
+
+## The point of triangle abc nearest p (Ericson, Real-Time Collision Detection 5.1.5).
+static func _closest_on_tri(p: Vector3, a: Vector3, b: Vector3, c: Vector3) -> Vector3:
+	var ab := b - a
+	var ac := c - a
+	var ap := p - a
+	var d1 := ab.dot(ap)
+	var d2 := ac.dot(ap)
+	if d1 <= 0.0 and d2 <= 0.0:
+		return a
+	var bp := p - b
+	var d3 := ab.dot(bp)
+	var d4 := ac.dot(bp)
+	if d3 >= 0.0 and d4 <= d3:
+		return b
+	var vc := d1 * d4 - d3 * d2
+	if vc <= 0.0 and d1 >= 0.0 and d3 <= 0.0:
+		return a + ab * (d1 / (d1 - d3))
+	var cp := p - c
+	var d5 := ab.dot(cp)
+	var d6 := ac.dot(cp)
+	if d6 >= 0.0 and d5 <= d6:
+		return c
+	var vb := d5 * d2 - d1 * d6
+	if vb <= 0.0 and d2 >= 0.0 and d6 <= 0.0:
+		return a + ac * (d2 / (d2 - d6))
+	var va := d3 * d6 - d5 * d4
+	if va <= 0.0 and (d4 - d3) >= 0.0 and (d5 - d6) >= 0.0:
+		return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))
+	var denom := 1.0 / (va + vb + vc)
+	return a + ab * (vb * denom) + ac * (vc * denom)
 
 
 func _label(v: RobotView, mi: MeshInstance3D) -> String:
