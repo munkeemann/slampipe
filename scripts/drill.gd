@@ -13,7 +13,7 @@ extends RefCounted
 ##   B / d-pad down puts a Sentinel at the rim to swat (the harder level). A rep ends OOP! (+3) or says why not:
 ##   TOO EARLY, TOO LATE, TOO SHORT, SWATTED, NO DUNK, ON THE GROUND, NO LOB, SHOT. Tally: oops / reps per side.
 ## BLOCK ("block"): you defend your own hole from 7 m out; teal bots attack it, one attempt at a time, a round of
-##   ROUND: a drive (the Sentinel), a shot (the Relay), a dunk (the Vector), an alley-oop (the Relay lobs to the
+##   ROUND: the big man (the Sentinel inside), a shot (the Relay), a dunk (the Vector), an alley-oop (the Relay lobs to the
 ##   Vector), round and round. Whatever stops a score counts (Match's own rules: a swat or a hard hit on a dunker, a
 ##   tackle that knocks it loose, a strip, a steal, a block or a pick-off, a sack, a contested miss, running them out of
 ##   time); a score says how it went in. Every STOPS_PER_LEVEL stops the level goes up: more attackers, better bots.
@@ -350,22 +350,27 @@ func _put(a: Athlete, p: Vector3, face: Vector3) -> void:
 		b.think_t = 0.2
 
 
+## Everyone not in the rep off to the far deck, out of play (Athlete.benched: never a directional pass's mark); the
+## ones in it in play.
 func _bench_all(keep: Array) -> void:
 	var k := 0
 	for a in m.athletes:
+		a.benched = false
 		if a == me or a in keep:
 			continue
 		var at := _bench_at(k)
 		k += 1
 		_put(a, Vector3(at.x, 0, at.y), Vector3(0, 0, -signf(at.y)))
 		a.grab_cd = 0.5
+		a.benched = true
 
 
+## Robot k's bench spot: along the far end glass away from the play (the block drill's attack is at your own end).
 func _bench_at(k: int) -> Vector2:
+	var at := Vector2([-18.0, -14.0, 10.0, 14.0, 18.0][k % 5], -Match.attack_side(me.team) * (Arena.BACK_Z - 1.0))
 	if host != null and host.has_method("bench_at"):
-		return host.bench_at(k)
-	var s := Match.attack_side(me.team)
-	return Vector2([-18.0, -14.0, 10.0, 14.0, 18.0][k % 5], -s * (Arena.BACK_Z - 1.0))
+		at = host.bench_at(k)
+	return Vector2(at.x, -at.y) if kind == "block" else at
 
 
 ## Stands a held robot still (walks it back if it got knocked off its spot).
@@ -693,6 +698,10 @@ func _block_rep() -> void:
 		_put(a, p, (hole - p).normalized())
 		_tune(a, LEVEL_SKILL[lv - 1], wave != "oop")
 		homes[a.id] = p
+		if wave == "dunk" and i == 0 and bots.has(a.id):
+			var b: Bot = bots[a.id]
+			b.going_for_dunk = true   # (the dunker's set on taking it to the rim: the long JET dunk, or off the lip)
+			b.jet_from = lerpf(8.5, 10.5, b.skill)
 	m.give_ball(carrier)
 	var pc = _cam()
 	if pc != null:
@@ -708,7 +717,7 @@ func _block_rep() -> void:
 
 
 static func wave_word(w: String) -> String:
-	return {"drive": "DRIVE", "shot": "SHOOTER", "dunk": "DUNKER", "oop": "ALLEY-OOP"}.get(w, w.to_upper())
+	return {"drive": "BIG MAN", "shot": "SHOOTER", "dunk": "DUNKER", "oop": "ALLEY-OOP"}.get(w, w.to_upper())
 
 
 static func level_text(lv: int) -> String:

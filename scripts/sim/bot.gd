@@ -201,7 +201,8 @@ func _foes(t: int) -> Array[Athlete]:
 func _mates() -> Array[Athlete]:
 	var out: Array[Athlete] = []
 	for o in m.athletes:
-		if o.team == me.team and o != me and not o.is_down():
+		# (Not one practice keeps out of play, Athlete.benched: it never catches; scripts/drill.gd's attacks.)
+		if o.team == me.team and o != me and not o.is_down() and not o.benched:
 			out.append(o)
 	return out
 

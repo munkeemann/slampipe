@@ -4775,6 +4775,11 @@ func _drills() -> void:
 	drill_play(x, 9.0, func(i):
 		aim_at(x.me, d.partner.center())
 		x.me.intent.shoot = false)
+	var benched_ok: bool = not d.partner.benched and not g.benched and not x.me.benched
+	for a in (x.m as Match).athletes:
+		if a != x.me and a != d.partner and a != g:
+			benched_ok = benched_ok and a.benched
+	ok(benched_ok, "oop drill: the robots in the rep are in play, the rest benched (Athlete.benched)")
 	ok(g != null and g.role == "crusher" and g.team == 1 and d.runs(g) and Bot._hole_d(g0, 1) < 5.0
 			and host.results().size() >= 1, "oop drill: the rim defender is teal's Sentinel at the rim (%d results: %s)" % [
 			host.results().size(), host.results().map(func(r): return r.word)])
