@@ -89,7 +89,7 @@ func _ready() -> void:
 	cam = Camera3D.new()
 	cam.name = "ReplayCam"
 	cam.near = 0.1
-	cam.far = 400.0
+	cam.far = ArenaView.VIEW_FAR
 	cam.fov = FOLLOW_FOV
 	add_child(cam)
 	visible = false

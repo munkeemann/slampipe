@@ -18,7 +18,7 @@ var _rng := RandomNumberGenerator.new()
 func _ready() -> void:
 	fov = FOV
 	near = 0.3
-	far = 400.0
+	far = ArenaView.VIEW_FAR   # out to the city's horizon
 	current = true
 	_place(0.0)
 
