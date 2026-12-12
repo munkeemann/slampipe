@@ -481,7 +481,7 @@ func _foot_trim(root: Node3D, side: int, mat: Material) -> void:
 	_mesh(st.commit(), mat, root, "FootTrim")
 
 
-## The paint round the hole (Match.PAINT_R from its centre, where a Sentry owns the ground): the floor from the mound's
+## The paint round the hole (Match.PAINT_R from its centre, where a Sentinel owns the ground): the floor from the mound's
 ## foot to its edge tinted, a line along the edge; then a fainter band out to a dashed ring, JET_DUNK_R out, the
 ## farthest a Vector can take off and still jet in to dunk. All flat on the floor, glass to glass.
 func _paint(root: Node3D, side: int, col: Color) -> void:

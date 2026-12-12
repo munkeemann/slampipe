@@ -988,8 +988,11 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		_grip.fill(0.0)
 		return
 	var want := [0.0, 0.0]
+	var how := a.carry_now()
 	if a.has_ball and a.charge < 0.0 and a.state != Athlete.State.DUNK:
 		want[1 if _hold_side(a) > 0.0 else 0] = 1.0
+		if how == "cover":
+			want = [1.0, 1.0]   # a truck: both hands over the ball
 	var k := 1.0 - exp(-POSE_RATE * 1.4 * dt)
 	for i in 2:
 		_grip[i] = move_toward(lerpf(_grip[i], want[i], k), want[i], dt * 0.5)
@@ -997,7 +1000,10 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		return
 	var ball := p + (a.ball_point() - a.pos)
 	var up := Basis(_q).y
+	var fwd := a.facing - up * a.facing.dot(up)
+	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else -Basis(_q).z
 	var r_ball := Ball.RADIUS
+	var holder := 1 if _hold_side(a) > 0.0 else 0
 	for i in 2:
 		if _grip[i] < 0.001:
 			continue
@@ -1005,7 +1011,16 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		var elbow := _elb_r if i == 1 else _elb_l
 		var out := (arm.global_position - _chest.global_position)
 		out = (out - up * out.dot(up)).normalized()
+		# Where its hand goes on the ball: palmed, on top; carried (tucked or cradled), cupping the front underneath
+		# so the forearm runs along it; in a truck the other hand comes over the front and top.
 		var spot := ball + (-up * 0.5 + out * 0.45) * r_ball
+		match how:
+			"palm":
+				spot = ball + (up * 0.6 + out * 0.25) * r_ball
+			"tuck", "cradle":
+				spot = ball + (-up * 0.45 + fwd * 0.6 + out * 0.2) * r_ball
+			"cover":
+				spot = ball + ((-up * 0.4 + fwd * 0.65) if i == holder else (up * 0.45 + fwd * 0.6)) * r_ball
 		_reach(arm, elbow, spot, _grip[i])
 
 
