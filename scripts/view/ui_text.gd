@@ -86,8 +86,21 @@ const PRACTICE_KEYS := [
 	["Spot", "T", "D-pad up"],
 	["Opponents", "B", "D-pad down"],
 	["Guides", "G", "B"],
+	["Drill", "V", ""],
 	["Menu", "Esc", "Start"],
 ]
+## The practice drills (scripts/drill.gd, Drill.PICKS' order): their names on practice setup and the pause menu, a line
+## for each, and the key strip in each drill (a key "" isn't shown for that device).
+const DRILL_NAMES := ["Free practice", "Alley-oop: you throw", "Alley-oop: you finish", "Block"]
+const DRILL_TEXT := ["Throw, dunk and hit as you like.", "Lob it to a cutting Vector: he catches and dunks.",
+		"Call LOB, cut, go up: catch the Relay's lob and dunk.", "Stop ten attacks on your hole."]
+const DRILL_KEYS := {
+	"oop": [["Call LOB", "1", "D-pad up"], ["Throw / dunk", "Q", "LT"], ["Switch side", "T", "R3"],
+			["Rim defender", "B", "D-pad down"], ["Robot", "C", "D-pad left / right"], ["Rep again", "R", "Back"],
+			["Drill", "V", ""], ["Menu", "Esc", "Start"]],
+	"block": [["Tackle", "E", "X"], ["Jump", "Space", "A"], ["New round", "T", "R3"], ["Robot", "C", "D-pad left / right"],
+			["Again", "R", "Back"], ["Drill", "V", ""], ["Menu", "Esc", "Start"]],
+}
 
 ## The How to play page: [heading, lines].
 const HOW_TO := [

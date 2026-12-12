@@ -75,7 +75,7 @@ const LOGO_H := 200.0                         # its height there, in canvas unit
 var game: Node                 # scripts/game.gd
 var screen := ""               # the one showing ("": none, the match is on)
 var last_dev := "kb1"          # the device that last pressed something here: it plays practice
-var practice := {"role": "dasher", "foes": 0, "spot": 0}
+var practice := {"role": "dasher", "foes": 0, "spot": 0, "drill": 0}   # drill: Drill.PICKS index
 
 var _root: Control
 var _screens := {}             # name -> Control
@@ -151,6 +151,8 @@ func show_screen(name: String) -> void:
 		_refresh_settings()
 	elif name == "practice":
 		_refresh_practice()
+	elif name == "pause":
+		_refresh_pause_drill()
 	elif name == "join":
 		_refresh_join()
 	var f: Control = _first.get(name)
@@ -220,7 +222,7 @@ func press(id: String) -> void:
 		"back":
 			back()
 		"practice_start":
-			game.start_practice(last_dev, practice.role, practice.foes, practice.spot)
+			game.start_practice(last_dev, practice.role, practice.foes, practice.spot, int(practice.drill))
 		"settings_reset":
 			Settings.reset()
 			game.apply_settings()
@@ -524,6 +526,7 @@ func _build_practice() -> void:
 		opts.add_child(row)
 		_practice_rows[it[0]] = o
 		_practice_text[it[0]] = t
+	_build_practice_drill(opts)
 	_practice_dev = _title(_dev_line(), "Small")
 	v.add_child(_practice_dev)
 	var btns := UiTheme.hbox(18)
@@ -602,6 +605,7 @@ func _refresh_practice() -> void:
 	(_practice_text.spot as Label).text = "The ball comes to you where you stand." if practice.spot >= spots.size() \
 			else "You and the ball start there."
 	_practice_dev.text = _dev_line()
+	_refresh_practice_drill()
 
 
 func _practice_step(dir: int, what: String) -> void:
@@ -1039,6 +1043,7 @@ func _build_pause() -> void:
 	inner.add_child(_title("PAUSED"))
 	for it in [["resume", "RESUME"], ["controls_p", "CONTROLS"], ["settings_p", "SETTINGS"], ["leave", "LEAVE TO MENU"]]:
 		inner.add_child(_button(it[0], it[1], 360, true, String(it[0]).trim_suffix("_p")))
+	_build_pause_drill(inner)
 	_pause_note = _para("", 360)
 	_pause_note.theme_type_variation = "Small"
 	_pause_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1456,3 +1461,79 @@ func _rules_input(e: InputEvent) -> bool:
 	AUDIO.ui("move")
 	show_rules_page(rules_page + d)
 	return true
+
+
+# --- practice drills (scripts/drill.gd): a row on practice setup, and two in the pause menu during practice ---
+
+var _pause_drill: UiOption     # the pause menu's Drill row (practice only) ...
+var _pause_rim: UiOption       # ... and the alley-oop's rim defender
+
+
+func _build_practice_drill(opts: VBoxContainer) -> void:
+	var row := UiTheme.hbox(18)
+	var o := UiOption.new("Drill", "drill", 560)
+	o.set_meta("id", "drill")
+	o.stepped.connect(_practice_drill_step)
+	row.add_child(o)
+	var t := UiTheme.label("", "Dim")
+	t.custom_minimum_size.x = 420
+	t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(t)
+	opts.add_child(row)
+	_practice_rows["drill"] = o
+	_practice_text["drill"] = t
+
+
+func _practice_drill_step(dir: int) -> void:
+	game.swallow()
+	practice.drill = posmod(int(practice.drill) + dir, Drill.PICKS.size())
+	_refresh_practice()
+
+
+func _refresh_practice_drill() -> void:
+	var i := int(practice.drill)
+	(_practice_rows.drill as UiOption).show_value(UiText.DRILL_NAMES[i])
+	var t: String = UiText.DRILL_TEXT[i]
+	if Drill.pick_of(i).size() > 0 and Drill.pick_of(i)[0] == "oop":
+		t += " Opponents on: a Sentinel at the rim."
+	(_practice_text.drill as Label).text = t
+
+
+func _build_pause_drill(inner: VBoxContainer) -> void:
+	_pause_drill = UiOption.new("Drill", "pause_drill", 440)
+	_pause_drill.set_meta("id", "pause_drill")
+	_pause_drill.stepped.connect(_pause_drill_step.bind("drill"))
+	inner.add_child(_pause_drill)
+	_pause_rim = UiOption.new("Rim defender", "pause_rim", 440)
+	_pause_rim.set_meta("id", "pause_rim")
+	_pause_rim.stepped.connect(_pause_drill_step.bind("rim"))
+	inner.add_child(_pause_rim)
+	_pause_drill.visible = false
+	_pause_rim.visible = false
+
+
+## The rows show only in practice (the rim defender only in the alley-oop drill), with what's on now.
+func _refresh_pause_drill() -> void:
+	var sb = game.get("sandbox") if game != null else null
+	_pause_drill.visible = sb != null
+	_pause_rim.visible = sb != null and sb.drill != null and sb.drill.kind == "oop"
+	if sb == null:
+		return
+	_pause_drill.show_value(String(UiText.DRILL_NAMES[sb.drill_index()]).replace("Alley-oop: ", "Oop: "))
+	if _pause_rim.visible:
+		_pause_rim.show_value("On" if sb.drill.rim else "Off")
+
+
+func _pause_drill_step(dir: int, what: String) -> void:
+	game.swallow()
+	var sb = game.get("sandbox")
+	if sb == null:
+		return
+	if what == "drill":
+		sb.set_drill(posmod(sb.drill_index() + dir, Drill.PICKS.size()))
+		practice.drill = sb.drill_index()
+	elif sb.drill != null:
+		sb.set_rim(not sb.drill.rim)
+	_log("%s_%d" % [what, dir])
+	_refresh_pause_drill()

@@ -20,6 +20,7 @@ extends Node3D
 ##                           --quick     skip the menus: keyboard + mouse plays orange's dasher
 ##                           --sandbox   skip the menus into practice alone (scripts/sandbox.gd): keyboard +
 ##                                       mouse plays (a gamepad's A takes over); with --humans=1 a bot plays it
+##                           --drill=oop|oop_finish|block   with --sandbox: straight into that drill
 ##                           --humans=N  N people's views without N devices: bots play those robots but each
 ##                                       gets a third-person camera (split-screen preview; with --quick, kb1 is one)
 ##                           --skill=0.6 bot skill 0..1
@@ -82,7 +83,7 @@ var play_log := PlayLog.new()   # records matches people play (scripts/play_log.
 var audio: Node = AUDIO.new()   # music and sound effects (scripts/audio.gd): hears every event and tick
 var sandbox: Sandbox = null     # practice alone (scripts/sandbox.gd), while one runs
 var _swallow := false          # a menu button was just used: drop the next tick's presses (the same Enter / Space / A)
-var _practice_setup := {"foes": 0, "spot": 0}   # what the next practice starts with (start_practice)
+var _practice_setup := {"foes": 0, "spot": 0, "drill": 0}   # what the next practice starts with (start_practice)
 var _card_shown := false       # the controls card was shown at a kickoff already (once per launch)
 var replay: Replay              # the replay after a score: its tape, views and camera (scripts/view/replay.gd)
 var replays_shown := 0          # for tools
@@ -190,7 +191,11 @@ func _ready() -> void:
 		menus.show_screen("join")
 		join_game(join_to, port)
 	elif "--sandbox" in args:
-		_start_sandbox("fake0" if fake_humans > 0 else "kb1")
+		var drill := 0
+		for a in args:
+			if a.begins_with("--drill="):
+				drill = Drill.index_named(a.substr(8))   # straight into a drill (scripts/drill.gd)
+		_start_sandbox("fake0" if fake_humans > 0 else "kb1", "dasher", 0, 0, drill)
 	elif "--quick" in args or fake_humans > 0:
 		if "--quick" in args:
 			_join("kb1")
@@ -455,8 +460,8 @@ func device_label(dev: String) -> String:
 
 
 ## Practice with this robot ("crusher" / "dasher" / "hopper"), opponents (Sandbox.Foes) and practice spot.
-func start_practice(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0) -> void:
-	_start_sandbox(dev, role, foes, spot)
+func start_practice(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0, drill: int = 0) -> void:
+	_start_sandbox(dev, role, foes, spot, drill)
 
 
 func pause() -> void:
@@ -784,10 +789,11 @@ func _notification(what: int) -> void:
 
 ## Practice alone (scripts/sandbox.gd): this device plays one of orange's robots with no clock; the others stand
 ## aside (or are dummies or bots: Sandbox.Foes).
-func _start_sandbox(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0) -> void:
+func _start_sandbox(dev: String, role: String = "dasher", foes: int = 0, spot: int = 0, drill: int = 0) -> void:
 	var slot := ROLES.find(role)
 	joined = [{"device": dev, "team": 0, "slot": slot if slot >= 0 else 1, "tag": "P1"}]
-	_practice_setup = {"foes": clampi(foes, 0, Sandbox.FOE_NAMES.size() - 1), "spot": clampi(spot, 0, Sandbox.spots().size())}
+	_practice_setup = {"foes": clampi(foes, 0, Sandbox.FOE_NAMES.size() - 1), "spot": clampi(spot, 0, Sandbox.spots().size()),
+			"drill": clampi(drill, 0, Drill.PICKS.size() - 1)}
 	_start_match(true)
 
 
@@ -867,6 +873,7 @@ func _start_match(practice: bool = false, seed: int = -1, lines: Array = []) -> 
 		sandbox.name = "Sandbox"
 		sandbox.foes = _practice_setup.foes as Sandbox.Foes
 		sandbox.spot = _practice_setup.spot
+		sandbox.drill_pick = int(_practice_setup.get("drill", 0))
 		add_child(sandbox)
 		hud.banner("PRACTICE", Color(1.0, 0.85, 0.35), 1.6)
 	else:
