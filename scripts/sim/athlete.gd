@@ -77,12 +77,13 @@ const TRUCK_SLOW := 0.9        # speed kept through each defender he runs into
 const HAND_SIDE := 0.45        # x size: how far to the side of the body the carried ball sits
 const HAND_FWD := 0.3         # x size: and how far in front
 const HAND_UP := 1.15          # x size: at hand height (a throw leaves from here, centred: throw_point())
-## How each robot carries the ball, and where that puts it: (side, forward, up), x size, from its feet. "tuck": a
-## running back, the ball high and tight against the ribs (both hands over it in a TRUCK: "cover"); "cradle": the same
-## carry, looser, further from the body; "palm": out to the side at the hip, the hand on top, a basketball palmed.
-## Drawn by RobotView._grip_arms. The steal and strip rules don't read the spot, only its side (Match.ball_exposed).
-const CARRY := {"tuck": Vector3(0.36, 0.2, 1.2), "cover": Vector3(0.1, 0.45, 1.12), "cradle": Vector3(0.5, 0.3, 1.06),
-		"palm": Vector3(0.58, 0.42, 0.9)}
+## How each robot is DRAWN carrying the ball (carry_point; the sim's ball stays at hand(), the same for all, so the
+## steal and strip rules are untouched): (side, forward, up), x size, from its feet. "tuck": a running back, the ball
+## tight against the ribs (both hands over it in front of the chest in a TRUCK: "cover"); "cradle": the same carry,
+## looser and further from the body; "palm": out at the hip, the hand on top, a basketball palmed. It shows how hard
+## each is to rob (Match: TUCKED, HOLDS_ON, the paint).
+const CARRY := {"tuck": Vector3(0.72, 0.22, 1.1), "cover": Vector3(0.14, 0.8, 0.98), "cradle": Vector3(0.6, 0.3, 1.12),
+		"palm": Vector3(0.78, 0.3, 0.98)}
 const SWAP_TIME := 0.2         # a cross-over: the ball moves across in front of the body
 const WIND_TIME := 0.12        # winding up a throw brings the ball to the throwing position in this long
 const DOWN_TIME := 0.9         # in bits after a big hit
@@ -271,13 +272,25 @@ func right() -> Vector3:
 ## Where a carried ball sits: in the hand on ball_side's side, a little in front. During a cross-over it swings
 ## across in front of the body, out a little and down.
 func hand() -> Vector3:
+	return _hand_at(Vector3(HAND_SIDE, HAND_FWD, HAND_UP))
+
+
+## Where the views draw the carried ball (CARRY, by how this robot carries it); while winding up, dunking or without the
+## ball, where the sim has it.
+func carry_point() -> Vector3:
+	if not has_ball or charge >= 0.0 or state == State.DUNK:
+		return ball_point()
+	return _hand_at(CARRY[carry_now()])
+
+
+## The carrying hand, c = (side, forward, up) x size from the feet, with the cross-over and the spin.
+func _hand_at(c: Vector3) -> Vector3:
 	var s := ball_side
 	var k := 0.0
 	if swap_t > 0.0:
 		var f := 1.0 - swap_t / SWAP_TIME
 		s = lerpf(-ball_side, ball_side, f * f * (3.0 - 2.0 * f))
 		k = sin(PI * f)
-	var c: Vector3 = CARRY[carry_now()]
 	var off := up * ((c.z - 0.12 * k) * size) + _fwd() * ((c.y + 0.25 * k) * size) + right() * (c.x * s * size)
 	if state == State.SPIN:
 		off = off.rotated(up.normalized(), spin_angle())   # the ball goes round with the body

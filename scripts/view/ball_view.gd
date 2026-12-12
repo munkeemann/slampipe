@@ -137,6 +137,8 @@ func set_spin(q: Quaternion) -> void:
 
 func sync(b: Ball, alpha: float, dt: float) -> void:
 	var p := b.prev_pos.lerp(b.pos, alpha)
+	if b.holder != null:
+		p += b.holder.carry_point() - b.holder.ball_point()   # drawn in the carry that robot uses (Athlete.CARRY)
 	position = p
 	var v := b.vel
 	if b.holder == null and v.length() > 0.2:
