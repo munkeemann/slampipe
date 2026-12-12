@@ -35,8 +35,10 @@ extends Node
 # 6: START also carries the host's kickoff rules (kickoff, kick_time, kick_onside: the Developer page's KICKOFF
 # tab, the match's for everyone), and the ball's kickoff state rides in every snapshot. 7: START also carries the
 # host's contact rules ("rules": Match.rules(), the Developer page's CONTACT tab: sacks, lead blocks and the pick-six
-# burst with their numbers), the match's for everyone.
-const PROTO := 7
+# burst with their numbers), the match's for everyone. 8: START carries the host's restart after a score ("restart":
+# Match.restart_rules(): inbound / kickoff / classic, the inbound chute's numbers and the kickoff's, the Developer page's
+# RESTART tab) in place of the kickoff's three, and the ball's chute and each robot's invincibility ride in snapshots.
+const PROTO := 8
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -721,15 +723,18 @@ func _start_msg(full_now: bool) -> Dictionary:
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
 			"skill": game.skill_i, "replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power,
 			"pass_speed": game.m.pass_speed, "speed_scale": game.m.speed_scale, "accel_ramp": game.m.accel_ramp,
-			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "kickoff": game.m.kick_rule,
-			"kick_time": game.m.kick_time, "kick_onside": game.m.kick_onside, "rules": game.m.rules(), "tick": _tick,
-			"key": key, "late": full_now}
+			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "restart": game.m.restart_rules(),
+			"rules": game.m.rules(), "tick": _tick, "key": key, "late": full_now}
 
 
-## The match's kickoff rules (the host's: START), for the log (tools/net_check.py's "kickoff").
+## The match's restart rules (the host's: START), for the log (tools/net_check.py's "restart" and "kickoff"):
+## "restart inbound, invincible 1.0 s (a pass ends it: on), chute wait 3.0 s, rise 1.0 s, out 10 m; kick time 5.0,
+## onside 10.0".
 func _log_kick_rules() -> void:
-	_log("match %d kickoff rules: %s, kick time %.1f, onside %.1f" % [_match_n, "on" if game.m.kick_rule else "off",
-			game.m.kick_time, game.m.kick_onside])
+	var m: Match = game.m
+	_log("match %d restart rules: restart %s, invincible %.1f s (a pass ends it: %s), chute wait %.1f s, rise %.1f s, out %d m; kick time %.1f, onside %.1f"
+			% [_match_n, m.restart, m.inv_time, "on" if m.inv_pass_ends else "off", m.chute_wait, m.chute_rise,
+			roundi(m.chute_out), m.kick_time, m.kick_onside])
 
 
 ## The match's contact rules (the host's: START), for the log (tools/net_check.py's "rules").
@@ -801,7 +806,8 @@ func host_step(evs: Array[Dictionary]) -> void:
 	if test and _tick % POS_EVERY == 0:
 		_log_pos(game.m, _tick)
 	for e in evs:
-		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end"]:
+		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end", "chute_open",
+				"inbound"]:
 			_log("event %s at host tick %d: %s" % [e.type, _tick, str(e)])
 	if peer_count() == 0:
 		return
@@ -1011,7 +1017,7 @@ func _advance() -> Array[Dictionary]:
 	for e in out:
 		var ty := String(e.get("type", ""))
 		events_in[ty] = int(events_in.get(ty, 0)) + 1
-		if ty in ["goal", "over", "overtime"]:
+		if ty in ["goal", "over", "overtime", "chute_open", "inbound"]:
 			_log("event %s at host tick %d: %s" % [ty, next, str(e)])
 		if ty == "goal" and _leave_goal:
 			_leave_goal = false

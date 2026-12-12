@@ -10,11 +10,16 @@ extends SceneTree
 ##   Match.SHOT_POWER / PASS_SPEED_X; 100 is the robots' own arms)
 ##   [--speed-scale=145 --accel-ramp=1.75 --accel-curve=on --mound-fix=100]  the Developer settings (Match.speed_scale
 ##   in %, accel_ramp in s, accel_curve on/off, mound_fix in %; defaults Match.SPEED_SCALE / ACCEL_RAMP, on, 100)
-##   [--kickoff=0|1 --kick-time=5 --kick-onside=10]  the restart after a score: 1 (default) the kickoff (Match: "the
-##   kickoff"), 0 the old restart with the ball in hand; the kicker's time and the onside distance
+##   [--restart=inbound|kickoff|classic --inv-time=1 --chute-wait=3 --chute-rise=1 --chute-out=10 --inv-pass-ends=1
+##   --kick-time=5 --kick-onside=10]  the restart after a score (Match.restart; default inbound: the chute, Match: "the
+##   inbound chute"; kickoff, Match: "the kickoff"; classic, the old restart with the ball in hand) and its numbers.
+##   (--kickoff=1 / 0 is the old switch: kickoff / classic.)
 ## Ends with a pace block: points a match, seconds from one score to the next, seconds a possession, and how often the
-## team restarting after a score still has the ball 5 s after it first had it (the kickoff: the receivers' catch or
-## touchback; the old restart: the restart's ball in hand as play starts); with the kickoff on, how its kicks went.
+## team restarting after a score still has the ball 5 s after it first had it (the inbound: its pick-up; the kickoff:
+## the receivers' catch or touchback; the old restart: the restart's ball in hand as play starts); how far up the floor
+## the ball is 5 s after that (m, toward the hole the restarting team attacks); how often that first holder gets hit in
+## the 2 s after its invincibility (the inbound's; for the others the same second after the first touch) and in it;
+## with the kickoff, how its kicks went; with the inbound, how its chutes went (pick-up time, safety valves, presses).
 ##   [--sacks=0|1 --blocks=0|1 --burst=0|1] or [--contact=off|on]  the contact rules (Match: sacks, lead blocks, pick-six
 ##   bursts; default on, as the Developer page starts); prints a "contact" block: points, turnovers and seconds per
 ##   possession, and how often each rule came up, per game.
@@ -72,9 +77,13 @@ func _init() -> void:
 		m.accel_ramp = accel_ramp
 		m.accel_curve = accel_curve
 		m.mound_fix = mound_fix
-		m.kick_rule = opts.get("kickoff", "1") != "0"
-		m.kick_time = float(opts.get("kick-time", Match.KICK_TIME))
-		m.kick_onside = float(opts.get("kick-onside", Match.KICK_ONSIDE))
+		m.set_restart_rules({"restart": _restart_of(opts), "kick_time": float(opts.get("kick-time", Match.KICK_TIME)),
+				"kick_onside": float(opts.get("kick-onside", Match.KICK_ONSIDE)),
+				"inv_time": float(opts.get("inv-time", Match.INV_TIME)),
+				"inv_pass_ends": opts.get("inv-pass-ends", "1" if Match.INV_PASS_ENDS else "0") != "0",
+				"chute_wait": float(opts.get("chute-wait", Match.CHUTE_WAIT)),
+				"chute_rise": float(opts.get("chute-rise", Match.CHUTE_RISE)),
+				"chute_out": float(opts.get("chute-out", Match.CHUTE_OUT))})
 		m.set_rules(rules)
 		var bots: Array[Bot] = []
 		for a in m.athletes:
@@ -185,7 +194,7 @@ func _init() -> void:
 			print("  %-16s %s" % ["%s x%d" % [k, int(n)], " ".join(cols.map(func(c): return "%12.2f" % (sum.get(c, 0.0) / sum.robots)))])
 	_print_positions(by_pos, games)
 	_print_plays(plays, games, not teams.is_empty())
-	_print_pace(pace, points, games, total, opts.get("kickoff", "1") != "0")
+	_print_pace(pace, points, games, total, _restart_of(opts))
 	print("--- contact (sacks %s, lead blocks %s, pick-six burst %s; per game)" % ["on" if rules.sacks else "off",
 			"on" if rules.lead_blocks else "off", "on" if rules.pick_burst else "off"])
 	print("  points %.2f  turnovers %.2f  s/possession %.2f  sacks %.2f  lead_blocks %.2f  pancakes %.2f  pick_bursts %.2f"
@@ -193,6 +202,15 @@ func _init() -> void:
 			total.get("sacks", 0.0) / games, total.get("lead_blocks", 0.0) / games, total.get("pancakes", 0.0) / games,
 			total.get("pick_bursts", 0.0) / games])
 	quit()
+
+
+## The restart after a score the options ask for (--restart, or the old --kickoff switch; else Match.RESTART).
+static func _restart_of(opts: Dictionary) -> String:
+	if opts.has("restart"):
+		return String(opts.restart)
+	if opts.has("kickoff"):
+		return "kickoff" if opts.kickoff != "0" else "classic"
+	return Match.RESTART
 
 
 static func _mean(a: Array) -> float:
@@ -211,8 +229,10 @@ static func _median(a: Array) -> float:
 
 
 ## The pace block (see the top).
-func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary, kick: bool) -> void:
-	print("--- pace (%s)" % ("the kickoff after a score" if kick else "the old restart after a score"))
+func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary, restart: String) -> void:
+	var kick := restart == "kickoff"
+	print("--- pace (%s)" % {"inbound": "the inbound chute after a score", "kickoff": "the kickoff after a score",
+			"classic": "the old restart after a score"}.get(restart, restart))
 	print("  points a match (both teams)        %6.1f" % [float(points[0] + points[1]) / games])
 	var gaps: Array = pace.get("gap", [])
 	print("  s from a score to the next score   %6.1f mean, %5.1f median (%d gaps; match time, pauses included)" % [
@@ -224,6 +244,20 @@ func _print_pace(pace: Dictionary, points: Array, games: int, total: Dictionary,
 			_median(poss), poss.size(), float(poss.size()) / games])
 	var kept: Array = pace.get("kept", [])
 	print("  restarting team has it 5 s later   %5.0f%% (%d restarts)" % [100.0 * _mean(kept), kept.size()])
+	var up: Array = pace.get("up5", [])
+	print("  ball up the floor 5 s after         %6.1f m mean, %5.1f median (from %.1f m past halfway to %.1f; + toward their hole)" % [
+			_mean(pace.get("gain5", [])), _median(pace.get("gain5", [])), _mean(pace.get("from5", [])), _mean(up)])
+	var hit_in: Array = pace.get("hit_in", [])
+	var hit_after: Array = pace.get("hit_after", [])
+	print("  first holder hit while shielded     %5.0f%%   in the 2 s after   %5.0f%% (%d restarts)" % [
+			100.0 * _mean(hit_in), 100.0 * _mean(hit_after), hit_after.size()])
+	if restart == "inbound":
+		print("  chutes %d (%.1f a match): picked up %d after %.2f s on average (of it up %.2f s), safety valves %d; shielded hits %d; passes ended %d shields early" % [
+				total.get("chutes", 0.0), total.get("chutes", 0.0) / games, total.get("inbounds", 0.0),
+				_mean(pace.get("pick_s", [])), maxf(_mean(pace.get("pick_s", [])) - Match.CHUTE_RISE, 0.0),
+				total.get("chute_loose", 0.0), total.get("shielded", 0.0), total.get("inv_ends_pass", 0.0)])
+		var pr: Array = pace.get("press", [])
+		print("  the defence pressed %d of %d (the bots' plan)" % [pr.count(1.0), pr.size()])
 	if kick:
 		var n := maxf(total.get("kicks", 0.0), 1.0)
 		print("  kicks %d (%.1f a match): caught %d, picked up %d, onside recoveries %d, touchbacks %d; auto %d" % [
@@ -358,12 +392,15 @@ class Tally:
 	var play_s := 0.0             # s in play
 	# The pace block: per game lists (gap: s between scores; play_gap: the same, clock time; poss: s a possession;
 	# kept: 1/0 per restart; auto, kick_wait, ret_why: the kickoff's).
-	var pace := {"gap": [], "play_gap": [], "poss": [], "kept": [], "auto": [], "kick_wait": [], "ret_why": []}
+	var pace := {"gap": [], "play_gap": [], "poss": [], "kept": [], "auto": [], "kick_wait": [], "ret_why": [],
+			"gain5": [], "from5": [], "up5": [], "hit_in": [], "hit_after": [], "pick_s": [], "press": []}
 	var p_team := -1              # who has possession now (the last team to take the ball), -1 nobody
 	var p_t0 := 0.0
 	var last_goal_t := -1.0
 	var last_goal_clock := 0.0
 	var due := []                 # restarts to judge: [time due, team]
+	var first := {}               # the restart's first holder: {who, team, t (the touch), z0 (the ball's), safe (its
+	                              # shield's end: the touch + Match.inv_time), hit_in, hit_after}
 	var goals_by := [0, 0]
 	var lineup_t := 0.0
 
@@ -376,9 +413,25 @@ class Tally:
 		p_t0 = at
 
 	func _restart(t: int, at: float) -> void:
-		due.append([at + 5.0, t, goals_by[t]])
+		due.append([at + 5.0, t, goals_by[t], m.ball.pos.z])
+		if m.ball.holder != null:
+			_first_hold(m.ball.holder, at)
+
+	## The restart's first holder: watched for hits through its shield and the 2 s after (the inbound's; the others the
+	## same second, inv_time, after the touch).
+	func _first_hold(a: Athlete, at: float) -> void:
+		_first_done()
+		first = {"who": a.id, "t": at, "safe": at + m.inv_time, "hit_in": 0.0, "hit_after": 0.0}
+
+	func _first_done() -> void:
+		if first.is_empty():
+			return
+		pace.hit_in.append(first.hit_in)
+		pace.hit_after.append(first.hit_after)
+		first = {}
 
 	func finish() -> void:
+		_first_done()
 		if p_team >= 0:
 			pace.poss.append(m.time - p_t0)
 		p_team = -1
@@ -397,6 +450,13 @@ class Tally:
 		while not due.is_empty() and m.time >= float(due[0][0]):
 			var d: Array = due.pop_front()
 			pace.kept.append(1.0 if p_team == int(d[1]) or goals_by[int(d[1])] > int(d[2]) else 0.0)
+			if goals_by[int(d[1])] == int(d[2]) and m.phase == Match.Phase.PLAY:
+				var s := Match.attack_side(int(d[1]))
+				pace.gain5.append((m.ball.pos.z - float(d[3])) * s)
+				pace.from5.append(float(d[3]) * s)
+				pace.up5.append(m.ball.pos.z * s)
+		if not first.is_empty() and m.time > float(first.safe) + 2.0:
+			_first_done()
 		if m.phase != Match.Phase.PLAY:
 			poss_team = -1
 		if m.phase == Match.Phase.PLAY:
@@ -438,6 +498,12 @@ class Tally:
 			_add(a.id, "tip_won")
 
 	func event(e: Dictionary) -> void:
+		if not first.is_empty() and e.type in ["hit", "strip", "bump", "steal", "sack", "pancake", "lead_block"] \
+				and int(e.get("on", -1)) == int(first.who):
+			if e.t < float(first.safe):
+				first.hit_in = 1.0
+			elif e.t <= float(first.safe) + 2.0:
+				first.hit_after = 1.0
 		match e.type:
 			"pickup", "catch", "intercept", "block", "steal", "give":
 				_possess(m.athletes[e.who].team, e.t)
@@ -453,9 +519,19 @@ class Tally:
 				last_goal_clock = m.clock
 			"play":
 				# The old restart: the team that let it in has it in hand as play starts.
-				if m.ball.holder != null and not m.kick_rule:
+				if m.ball.holder != null and m.restart == "classic":
 					_possess(m.ball.holder.team, e.t)
 					_restart(m.ball.holder.team, e.t)
+			"chute_open":
+				var bk := Bot.book(m)
+				if bk.has("inbound"):
+					pace.press.append(1.0 if bk.inbound.press else 0.0)
+			"inbound":
+				# The inbound: the team that let it in picks it up out of the chute.
+				pace.pick_s.append(e.secs)
+				_restart(e.team, e.t)
+			"chute_loose":
+				_restart(e.team, e.t)
 			"kick_lineup":
 				lineup_t = e.t
 			"kick":

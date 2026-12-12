@@ -273,6 +273,9 @@ var lock_with := -1                # who with (athlete id), -1 when not
 var lock_lead := false             # the blocker of the pair (the other is the defender he tied up)
 var burst_t := 0.0                 # s left of a pick-six burst (an interception): top speed x burst_k
 var burst_k := 1.0
+var inv_t := 0.0                   # s left invincible: picked the ball up out of the inbound chute (Match.inv_time)
+var inv_max := 0.0                 # how long that was in all (the view's shield fades over it)
+var in_ring := false               # the inbounding team, inside the open chute's ring: can't be hit, can't hit (Match)
 
 
 ## The pace for a match (Match.speed_scale, accel_ramp, accel_curve, mound_fix: the Developer settings; every new
@@ -376,6 +379,9 @@ func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	lock_with = -1
 	lock_lead = false
 	burst_t = 0.0
+	inv_t = 0.0
+	inv_max = 0.0
+	in_ring = false
 
 
 func radius() -> float:

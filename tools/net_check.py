@@ -6,15 +6,16 @@ exits 1 when anything failed.
 
 What runs (under a minute):
   host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
-           --speed-scale=130 --accel-ramp=1.5 --kick-time=4 --kick-onside=12 --sacks=0 --burst=0
+           --speed-scale=130 --accel-ramp=1.5 --restart=inbound --inv-time=1.5 --chute-wait=4 --kick-time=4
+           --kick-onside=12 --sacks=0 --burst=0
                                                             two people on the host's couch (bots play them); 20 s
                                                             in, the ball is dropped into a hole (so there's a goal);
-                                                            the host's own shot power, pass speed, pace, kickoff and
-                                                            contact rules (sacks and the pick-six burst off, lead
-                                                            blocks on)
+                                                            the host's own shot power, pass speed, pace, restart
+                                                            (the inbound chute, its own numbers) and contact rules
+                                                            (sacks and the pick-six burst off, lead blocks on)
   client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --net-pick=crusher --shot-power=110
-           --pass-speed=190 --speed-scale=160 --accel-ramp=2.5 --kickoff=0 --kick-time=7 --sacks=1 --blocks=0
-           --burst=1
+           --pass-speed=190 --speed-scale=160 --accel-ramp=2.5 --restart=classic --inv-time=0.5 --chute-wait=2
+           --kick-time=7 --sacks=1 --blocks=0 --burst=1
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
@@ -36,8 +37,10 @@ Checks:
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
   pace              the same for the host's Developer pace (Speed and acceleration ramp)
-  kickoff           the host's kickoff rules (Settings > Developer: Kickoff after a score, its time and onside
-                    distance) are the client's match's too, not its own settings
+  restart           the host's restart after a score (Settings > Developer, RESTART: Inbound, its invincible time
+                    and chute wait, the kickoff's time and onside distance) is the client's match's too, not its own
+                    settings (Classic, 0.5 s, 2 s, 7 s); and the goal's restart there is the inbound chute: the
+                    client's match opens it ("chute_open") and its ball comes up out of it
   rules             the host's contact rules (Settings > Developer: sacks, lead blocks, pick-six burst and their
                     numbers) are the client's match's too, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
@@ -162,12 +165,14 @@ def main():
         "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
-                          "--shot-power=150", "--pass-speed=170", "--speed-scale=130", "--accel-ramp=1.5", "--kick-time=4", "--kick-onside=12",
+                          "--shot-power=150", "--pass-speed=170", "--speed-scale=130", "--accel-ramp=1.5",
+                          "--restart=inbound", "--inv-time=1.5", "--chute-wait=4", "--kick-time=4", "--kick-onside=12",
                           "--sacks=0", "--burst=0", "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
                             "--net-pick=crusher", "--shot-power=110", "--pass-speed=190", "--speed-scale=160",
-                            "--accel-ramp=2.5", "--kickoff=0", "--kick-time=7", "--sacks=1", "--blocks=0", "--burst=1",
+                            "--accel-ramp=2.5", "--restart=classic", "--inv-time=0.5", "--chute-wait=2", "--kick-time=7",
+                            "--sacks=1", "--blocks=0", "--burst=1",
                             "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
@@ -238,14 +243,21 @@ def main():
     check("pace", hpv == (1.3, 1.5) and cpv == hpv,
           "host's match: pace %s, ramp %s s; the client's (its own settings 1.6, 2.5 s): %s, %s"
           % (hpv[0] if hpv else "?", hpv[1] if hpv else "?", cpv[0] if cpv else "?", cpv[1] if cpv else "?"))
-    # kickoff rules
-    kre = r"match 1 kickoff rules: (on|off), kick time ([\d.]+), onside ([\d.]+)"
+    # restart rules (the restart after a score: the host's inbound chute and its numbers, the kickoff's)
+    kre = (r"match 1 restart rules: restart (\w+), invincible ([\d.]+) s \(a pass ends it: (on|off)\), chute wait "
+           r"([\d.]+) s, rise ([\d.]+) s, out (\d+) m; kick time ([\d.]+), onside ([\d.]+)")
     hk = find(H, kre)
     ck = find(C, kre)
-    hkv = (hk.group(1), float(hk.group(2)), float(hk.group(3))) if hk else None
-    ckv = (ck.group(1), float(ck.group(2)), float(ck.group(3))) if ck else None
-    check("kickoff", hkv == ("on", 4.0, 12.0) and ckv == hkv,
-          "host's match: kickoff %s; the client's (its own settings off, 7 s): %s" % (hkv, ckv))
+    hkv = (hk.group(1), float(hk.group(2)), float(hk.group(4)), float(hk.group(7)), float(hk.group(8))) if hk else None
+    ckv = (ck.group(1), float(ck.group(2)), float(ck.group(4)), float(ck.group(7)), float(ck.group(8))) if ck else None
+    # ... and the goal's restart on the client is the host's: its match opens the chute (the client's own: classic)
+    chute_c = find(C, r"event chute_open at host tick (\d+)")
+    chute_h = find(H, r"event chute_open at host tick (\d+)")
+    check("restart", hkv == ("inbound", 1.5, 4.0, 4.0, 12.0) and ckv == hkv and chute_h is not None
+          and chute_c is not None and chute_c.group(1) == chute_h.group(1),
+          "host's match: %s; the client's (its own settings classic, 0.5 s, 2 s, 7 s): %s; the chute opened at host "
+          "tick %s on the host, %s on the client" % (hkv, ckv, chute_h.group(1) if chute_h else "never",
+                                                     chute_c.group(1) if chute_c else "never"))
 
     # contact rules: the host's, on the client too (its own settings the other way round)
     hr = find(H, r"match 1 contact rules: (.*)$")
