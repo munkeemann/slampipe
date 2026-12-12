@@ -327,6 +327,9 @@ func _check_match(n: int) -> void:
 			if views[i].is_exploded():
 				seen["blown apart (view)"] = true
 		var bwant: Vector3 = (r0.b as Vector3).lerp(r1.b, f)
+		var gb := rp.ghost_ball()
+		if gb.holder != null:
+			bwant += gb.holder.carry_point() - gb.holder.ball_point()   # drawn in the holder's carry (Athlete.CARRY)
 		if rp.ball_view().global_position.distance_to(bwant) > 0.002:
 			pos_bad += 1
 			if first_bad == "":
