@@ -23,6 +23,8 @@ const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse
 		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"],
 		["net_port", "Online port (host and join)"]]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
+const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
+const LOGO_H := 200.0                         # its height there, in canvas units: the seven rows still fit at 16:9
 
 var game: Node                 # scripts/game.gd
 var screen := ""               # the one showing ("": none, the match is on)
@@ -340,7 +342,7 @@ func _panel(inner: Control) -> PanelContainer:
 
 func _build_front() -> void:
 	var v := _screen("front", 0.5)
-	v.add_child(_title("SLAMPIPE", "Title"))
+	v.add_child(_logo())
 	var sub := _title("3v3 robot ramp-ball", "H2")
 	sub.add_theme_color_override("font_color", UiTheme.GOLD)
 	v.add_child(sub)
@@ -376,6 +378,32 @@ func _build_front() -> void:
 
 func _front_focus(id: String) -> void:
 	_front_text.text = UiText.MENU_TEXT.get(id, "")
+
+
+## The front menu's title: the game's logo (LOGO, which tools/use_logo.py writes), or the word if it's missing.
+func _logo() -> Control:
+	var img: Image = null
+	if ResourceLoader.exists(LOGO):
+		var tex := load(LOGO) as Texture2D
+		if tex != null:
+			img = tex.get_image()
+	elif FileAccess.file_exists(LOGO):   # not imported yet (a fresh checkout run without the editor)
+		img = Image.load_from_file(ProjectSettings.globalize_path(LOGO))
+	if img == null or img.is_empty():
+		return _title("SLAMPIPE", "Title")
+	if img.is_compressed():
+		img.decompress()
+	img.generate_mipmaps()   # drawn at about half its size: mipmaps keep the edges smooth
+	var r := TextureRect.new()
+	r.texture = ImageTexture.create_from_image(img)
+	r.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	r.custom_minimum_size = Vector2(LOGO_H * img.get_width() / img.get_height(), LOGO_H)
+	r.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	r.set_meta("image", LOGO)   # tools/ui_shot.py draws it in its mock-ups
+	return r
 
 
 # --- practice setup ---
