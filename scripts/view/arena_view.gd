@@ -2,8 +2,10 @@ class_name ArenaView
 extends Node3D
 ## Builds the arena's look from Arena's numbers: the pitch and its lines, running right up to the glass; at each end a
 ## round mound (a curved ramp rising on every side to a small deck with the hole, its rim and glow) that the end glass
-## cuts off at the back; glass, bleachers with a crowd, lights and sky. Night stadium with neon trim in team colours:
-## each end is the colour of the team that defends it (orange defends -z, teal +z).
+## cuts off at the back; the glass, lights and sky. Neon trim in team colours: each end is the colour of the team that
+## defends it (orange defends -z, teal +z). The pitch stands on the roof of a skyscraper at night (Rooftop: the deck,
+## the parapet, masts, helipad, billboard, machinery) high over a cyberpunk city (Skyline), under a night sky
+## (SKY, a panorama) with fog that thickens with depth below the roof, so the city reads as far below.
 ##
 ## A mound is a surface of revolution round its hole's vertical axis. Its rings are laid out by s, from -1 on the
 ## glass at one side, round the front (s = 0, straight out toward the pitch), to 1 on the glass at the other, so every
@@ -24,7 +26,19 @@ const PAINT_LINE := 0.2              # width of the line round the paint's edge
 const JET_DUNK_R := 12.0             # the faint outer ring: how far out a Vector can start a jet dunk (tools/dunk_reach.gd)
 const JET_DASHES := 72               # its dashes, glass to glass
 
+# The night: the sky panorama (tools/make_arena_textures.py) and the fog. The fog is thin across the roof (the pitch
+# keeps its colours) and thickens below FOG_HEIGHT, so the streets far down melt into a violet haze. FOG_COLOR is
+# the sky's colour under the horizon (make_arena_textures.FOG), so the far city fades into the sky with no seam.
+const SKY := "res://assets/arena/sky.jpg"
+const FOG_COLOR := Color8(52, 36, 80)
+const FOG_DENSITY := 0.00025
+const FOG_HEIGHT := -35.0
+const FOG_HEIGHT_DENSITY := 0.009
+const VIEW_FAR := 6000.0             # the cameras' far plane: out to the landmarks on the horizon
+
 var _mats := {}
+var rooftop: Rooftop
+var skyline: Skyline
 
 
 static func team_color(team: int) -> Color:
@@ -37,7 +51,14 @@ func _ready() -> void:
 	for side in [-1, 1]:
 		_end(side)
 	_glass()
-	_stands()
+	rooftop = Rooftop.new()
+	rooftop.name = "Rooftop"
+	add_child(rooftop)
+	rooftop.build(_mats["glass"])
+	skyline = Skyline.new()
+	skyline.name = "Skyline"
+	add_child(skyline)
+	skyline.build(Rooftop.footprint(), Rooftop.ROOF_Y)
 
 
 func _mat(key: String, color: Color, emit: float = 0.0, rough: float = 0.8, metal: float = 0.0, alpha: float = 1.0) -> StandardMaterial3D:
@@ -91,6 +112,26 @@ func _environment() -> void:
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color(0.03, 0.04, 0.08)
+	var pano := Skyline.tex("sky.jpg", false)
+	if pano != null:
+		var sky_mat := PanoramaSkyMaterial.new()
+		sky_mat.panorama = pano
+		var sky := Sky.new()
+		sky.sky_material = sky_mat
+		sky.radiance_size = Sky.RADIANCE_SIZE_64
+		env.sky = sky
+		env.background_mode = Environment.BG_SKY
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_light_color = FOG_COLOR
+	env.fog_light_energy = 1.0
+	env.fog_density = FOG_DENSITY
+	env.fog_sky_affect = 0.0
+	env.fog_height = FOG_HEIGHT
+	env.fog_height_density = FOG_HEIGHT_DENSITY
+	env.fog_aerial_perspective = 0.0
+	env.fog_sun_scatter = 0.0
+	# The ambient light is the old stadium's, so the pitch and the robots look as they did.
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color(0.45, 0.5, 0.65)
 	env.ambient_light_energy = 0.55
@@ -108,9 +149,9 @@ func _environment() -> void:
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 120.0
 	add_child(sun)
-	# Floodlights: four high over each side's stands (above the broadcast camera, so they stay out of its shot), each
-	# aimed a little across and out toward its end, so the far side, the corners and the decks are lit as well as the
-	# middle.
+	# Floodlights: four high over each side (above the broadcast camera, so they stay out of its shot), each aimed a
+	# little across and out toward its end, so the far side, the corners and the decks are lit as well as the middle.
+	# Unseen: the light masts' heads (Rooftop) are what you see.
 	var lamp_x := Arena.HALF_WID + 10.0
 	var lamp_y := 32.0
 	var lamp_z := [-Arena.BACK_Z * 0.75, -Arena.BACK_Z * 0.25, Arena.BACK_Z * 0.25, Arena.BACK_Z * 0.75]
@@ -124,14 +165,6 @@ func _environment() -> void:
 			spot.light_energy = 5.0
 			spot.light_color = Color(1.0, 0.97, 0.9)
 			add_child(spot)
-			var sm := SphereMesh.new()
-			sm.radius = 0.9
-			sm.height = 1.8
-			# A floating lamp would drop a sun shadow on the pitch. (The name tells tools/render_shot.py the same.)
-			var lamp := _mesh(sm, _mat("lamp", Color(1.0, 0.97, 0.85), 6.0), self)
-			lamp.position = spot.position
-			lamp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			lamp.name = "Floodlamp%d" % get_child_count()
 
 
 # --- Mound geometry -------------------------------------------------------------------------------------------------
@@ -279,7 +312,7 @@ func _floor_half(side: int, mat: Material) -> void:
 	_mesh(st.commit(), mat, self, "Floor%s" % ("Plus" if side > 0 else "Minus"))
 
 
-## The mound at one end with its hole, trim and the stand behind it.
+## The mound at one end with its hole and trim.
 func _end(side: int) -> void:
 	var team := 1 if side == 1 else 0      # the team that defends this end
 	var col := team_color(team)
@@ -295,10 +328,6 @@ func _end(side: int) -> void:
 	_foot_trim(root, side, trim)
 	_paint(root, side, col)
 	_cut_face(root, side, _mat("block", Color(0.08, 0.09, 0.12), 0.0, 0.9))
-	# The stand behind the end glass.
-	var stand := _box(Vector3(Arena.HALF_WID * 2.0 + 8.0, 12.0, 6.0), Vector3(0, 6.0, side * (Arena.BACK_Z + 6.0)),
-			_mat("stand", Color(0.06, 0.07, 0.1)), root)
-	stand.name = "EndStand"
 	# Rim round the hole, glowing; the shaft below it dark with a glowing floor so the hole reads from far off.
 	var c := Arena.hole_center(side)
 	var tm := TorusMesh.new()
@@ -555,49 +584,17 @@ func _glass() -> void:
 			_box(Vector3(x_out - x_in, 0.14, 0.14), Vector3(sx * (x_out + x_in) * 0.5, 1.2, z), rail)
 
 
-func _stands() -> void:
-	# Bleachers along both long sides, with a crowd of little coloured blocks.
-	var step_mat := _mat("bleacher", Color(0.1, 0.11, 0.15))
-	var rows := 12
-	var crowd := MultiMeshInstance3D.new()
-	var mm := MultiMesh.new()
-	mm.transform_format = MultiMesh.TRANSFORM_3D
-	mm.use_colors = true
-	var bm := BoxMesh.new()
-	bm.size = Vector3(0.5, 0.8, 0.45)
-	mm.mesh = bm
-	var per_row := int(Arena.BACK_Z * 2.0 / 1.1)   # about one per 1.1 m of row, whatever the length
-	mm.instance_count = rows * per_row * 2
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 42
-	var idx := 0
-	var xforms: Array[Transform3D] = []   # kept on the node for tools: a headless renderer can't read instances back
-	var cols: Array[Color] = []
-	for s in [-1.0, 1.0]:
-		for r in rows:
-			var x: float = s * (Arena.HALF_WID + 3.0 + r * 1.3)
-			var y := r * 0.9
-			_box(Vector3(1.3, 0.9, Arena.BACK_Z * 2.0 + 6.0), Vector3(x, y, 0), step_mat)
-			for k in per_row:
-				var z := lerpf(-Arena.BACK_Z, Arena.BACK_Z, (k + rng.randf_range(0.1, 0.9)) / per_row)
-				var sc := rng.randf_range(0.85, 1.15)
-				# Standing on the step (its top is y + 0.45), not hovering over it.
-				var t := Transform3D(Basis().scaled(Vector3.ONE * sc), Vector3(x, y + 0.45 + 0.4 * sc, z))
-				mm.set_instance_transform(idx, t)
-				var roll := rng.randf()
-				var col := ORANGE if roll < 0.35 else (TEAL if roll < 0.7 else Color.from_hsv(rng.randf(), 0.2, rng.randf_range(0.3, 0.8)))
-				col = col.darkened(rng.randf_range(0.1, 0.5))
-				mm.set_instance_color(idx, col)
-				xforms.append(t)
-				cols.append(col)
-				idx += 1
-	crowd.multimesh = mm
-	crowd.set_meta("xforms", xforms)
-	crowd.set_meta("colors", cols)
-	var cmat := StandardMaterial3D.new()
-	cmat.vertex_color_use_as_albedo = true
-	cmat.roughness = 0.9
-	crowd.material_override = cmat
-	add_child(crowd)
-	var ground := _box(Vector3(200, 0.2, 200), Vector3(0, -0.6, 0), _mat("outside", Color(0.04, 0.045, 0.06)))
-	ground.name = "Outside"
+## For the shot tools (tools/arena_shot.gd, scene_shot.gd): what tools/render_shot.py needs to draw the night as the
+## game does, besides the lights: the sky picture, the fog, the far plane, and the meshes that cast no shadow (glTF
+## can't say so).
+static func shot_info(world: Node) -> Dictionary:
+	var no_shadow := []
+	for n in world.find_children("*", "GeometryInstance3D", true, false):
+		var g := n as GeometryInstance3D
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF and g.is_visible_in_tree():
+			no_shadow.append(String(g.name))
+	var c := FOG_COLOR
+	return {"sky": ProjectSettings.globalize_path(SKY) if FileAccess.file_exists(SKY) else "",
+		"background": [0.03, 0.04, 0.08], "far": VIEW_FAR, "no_shadow": no_shadow,
+		"fog": {"color": [c.r, c.g, c.b], "density": FOG_DENSITY, "height": FOG_HEIGHT,
+			"height_density": FOG_HEIGHT_DENSITY}}

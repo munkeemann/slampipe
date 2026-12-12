@@ -506,8 +506,9 @@ func _init() -> void:
 		var sg := signf(focus.z) if absf(focus.z) > 1.0 else 1.0
 		cam_pos = focus + Vector3(-11.0, 5.5, -sg * 7.0)
 		cam_look = focus + Vector3(0, 1.5, 0)
-	# glTF export writes a MultiMesh as one copy of its mesh at the origin (a stray box on the centre spot): bake the
-	# crowd's instances into one real mesh, with their colours, so the stands are full in the render.
+	# glTF export writes a MultiMesh as one copy of its mesh at the origin (a stray box on the centre spot): bake any
+	# MultiMesh's instances into one real mesh, with their colours (the arena has none now; this keeps a future one
+	# right in the render, if it keeps its layout in "xforms" / "colors" metadata).
 	for n in world.find_children("*", "MultiMeshInstance3D", true, false):
 		var mmi := n as MultiMeshInstance3D
 		var mm := mmi.multimesh
@@ -554,6 +555,7 @@ func _init() -> void:
 			world.add_child(n3)
 			n3.top_level = false
 			n3.global_transform = g
+	var env := ArenaView.shot_info(world)
 	var lights := []
 	for n in world.find_children("*", "Light3D", true, false):
 		var l := n as Light3D
@@ -588,7 +590,7 @@ func _init() -> void:
 	if err == OK:
 		err = doc.write_to_filesystem(state, path)
 	var info := {"cam_pos": [cam_pos.x, cam_pos.y, cam_pos.z], "cam_look": [cam_look.x, cam_look.y, cam_look.z],
-		"fov": fov, "lights": lights, "time": m.time, "score": m.score}
+		"fov": fov, "lights": lights, "time": m.time, "score": m.score, "env": env}
 	var aim := {}
 	if pc != null:
 		var me := m.athletes[who]

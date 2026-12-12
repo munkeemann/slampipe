@@ -1,13 +1,15 @@
 extends SceneTree
-## Dev tool (headless, no window): builds just the arena (ArenaView: pitch, mounds, glass, stands, its environment and
-## lights; no match, robots or ball) and exports it as one GLB plus a JSON per camera (camera, lights), the format
-## tools/render_shot.py renders in background Blender.
+## Dev tool (headless, no window): builds just the arena (ArenaView: pitch, mounds, glass, the rooftop and the city
+## round it, its environment and lights; no match, robots or ball) and exports it as one GLB plus a JSON per camera
+## (camera, lights, the sky and fog), the format tools/render_shot.py renders in background Blender.
 ##   Godot_console --headless --path . --script res://tools/arena_shot.gd -- <out_dir> [--cams=overview,player,deck]
-##       [--cam=name:px,py,pz:lx,ly,lz[:fov]] [--hide=EndStand,...]
-## --hide leaves out the nodes with those names (EndStand: the stands behind the end glass, to look at the mound's cut
-## face from behind). Before exporting it checks the mound meshes against Arena and prints CHECK lines: every face
-## turned the way its normals point, the ramp on Arena's ground, nothing through the end glass, the cut face on it,
-## and the floor plus the mounds' footprints covering the pitch exactly.
+##       [--cam=name:px,py,pz:lx,ly,lz[:fov]] [--hide=RoofMasts,...]
+## --hide leaves out the nodes with those names (the roof: RoofDeck, RoofMetal, RoofMasts, Helipad, StairHouse,
+## Parapet, RoofLights, BillboardScreen; the city: CityNear0-7, CityFar0-7, Haze0, Haze1, Traffic). Before exporting
+## it checks the mound meshes against Arena and prints CHECK lines: every face turned the way its normals point, the
+## ramp on Arena's ground, nothing through the end glass, the cut face on it, and the floor plus the mounds'
+## footprints covering the pitch exactly. Then STATS lines: what the arena draws (mesh nodes, MultiMesh instances,
+## triangles, materials, lights) and the city alone (towers, meshes, triangles, how long it took to build).
 ## Writes <out_dir>/arena.glb and <out_dir>/<name>.json for each camera; render one with
 ##   blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/arena.glb <out_dir>/<name>.json <out.png>
 ## The named cameras look at the +z (teal) end:
@@ -15,9 +17,11 @@ extends SceneTree
 ##   player    from midfield at about a player's eye height, toward the mound
 ##   deck      close three-quarter view of the deck, the hole and the lip
 ##   cut       from just behind the end glass, off to the side: the mound's cut face at the glass
-##   back      further back behind the end glass (use with --hide=EndStand): the whole cut face, square on
+##   back      further back behind the end glass, out past the roof's end: the whole cut face, square on
 ##   flank     inside, low beside the mound where its ramp meets the end glass
 ##   broadcast where the broadcast camera rests (camera_rig.gd: 22 m up on the -x side): the whole pitch, both mounds
+##   edge      from inside the near side glass, looking down over the roof's edge into the city
+##   skyline   a player's eye height in the orange half, looking out over the near corner at the city's skyline
 
 const CAMS := {
 	# name: [position, look at, vertical fov]
@@ -28,6 +32,8 @@ const CAMS := {
 	"back": [Vector3(14.0, 9.0, 58.0), Vector3(0.0, 2.0, 44.4), 45.0],
 	"flank": [Vector3(15.0, 2.2, 41.5), Vector3(4.0, 1.6, 44.4), 63.0],
 	"broadcast": [Vector3(-50.0, 22.0, 0.0), Vector3(0.0, 1.5, 0.0), 40.0],
+	"edge": [Vector3(-20.0, 4.0, 8.0), Vector3(-160.0, -110.0, 40.0), 60.0],
+	"skyline": [Vector3(0.0, 2.3, -20.0), Vector3(-60.0, 4.0, 60.0), 63.0],
 }
 
 
@@ -98,6 +104,67 @@ func _check(arena: ArenaView) -> bool:
 	return ok
 
 
+## Triangles in a mesh (all surfaces).
+func _mesh_tris(mesh: Mesh) -> int:
+	var n := 0
+	for s in mesh.get_surface_count():
+		var arr := mesh.surface_get_arrays(s)
+		var idx = arr[Mesh.ARRAY_INDEX]
+		if idx != null and (idx as PackedInt32Array).size() > 0:
+			n += (idx as PackedInt32Array).size() / 3
+		else:
+			n += (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array).size() / 3
+	return n
+
+
+## What the arena costs to draw: mesh nodes, MultiMesh instances, triangles, distinct materials, lights. Printed as a
+## STATS line (before the export bakes anything).
+func _stats(arena: Node) -> void:
+	var meshes := 0
+	var mm_nodes := 0
+	var instances := 0
+	var tris := 0
+	var mats := {}
+	for n in arena.find_children("*", "GeometryInstance3D", true, false):
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			meshes += 1
+			tris += _mesh_tris(mi.mesh)
+			if mi.material_override:
+				mats[mi.material_override] = true
+			else:
+				for s in mi.mesh.get_surface_count():
+					var m := mi.mesh.surface_get_material(s)
+					if m:
+						mats[m] = true
+		elif n is MultiMeshInstance3D:
+			var mmi := n as MultiMeshInstance3D
+			mm_nodes += 1
+			instances += mmi.multimesh.instance_count
+			tris += mmi.multimesh.instance_count * _mesh_tris(mmi.multimesh.mesh)
+			if mmi.material_override:
+				mats[mmi.material_override] = true
+	var lights := arena.find_children("*", "Light3D", true, false)
+	var spots := 0
+	var omnis := 0
+	for l in lights:
+		if l is SpotLight3D:
+			spots += 1
+		elif l is OmniLight3D:
+			omnis += 1
+	print("STATS %d mesh nodes, %d MultiMesh nodes with %d instances, %d triangles, %d materials, %d lights (%d spot, %d omni)" % [
+			meshes, mm_nodes, instances, tris, mats.size(), lights.size(), spots, omnis])
+	var city := arena.get_node_or_null("Skyline") as Skyline
+	if city != null:
+		var ctris := 0
+		for n in city.find_children("*", "MeshInstance3D", true, false):
+			ctris += _mesh_tris((n as MeshInstance3D).mesh)
+		print("STATS city: %d towers, %d mesh nodes, %d triangles, built in %.0f ms" % [city.towers,
+				city.find_children("*", "MeshInstance3D", true, false).size(), ctris, city.build_ms])
+
+
 func _init() -> void:
 	await process_frame
 	var out := "user://shots"
@@ -125,12 +192,14 @@ func _init() -> void:
 	await process_frame
 	var checked := _check(arena)
 	print("CHECKS %s" % ("ALL PASS" if checked else "FAILED"))
+	_stats(arena)
 	for nm in hide:
 		for n in world.find_children(nm, "", true, false):
 			n.get_parent().remove_child(n)
 			n.free()
-	# glTF export writes a MultiMesh as one copy of its mesh at the origin: bake the crowd into one real mesh, with its
-	# colours (as tools/scene_shot.gd does; headless the instances can't be read back, so use the layout kept on it).
+	# glTF export writes a MultiMesh as one copy of its mesh at the origin: bake any into one real mesh, with its colours
+	# (as tools/scene_shot.gd does; headless the instances can't be read back, so it uses the layout kept on it). The
+	# arena has none now.
 	for n in world.find_children("*", "MultiMeshInstance3D", true, false):
 		var mmi := n as MultiMeshInstance3D
 		var src := mmi.multimesh.mesh.surface_get_arrays(0)
@@ -157,6 +226,7 @@ func _init() -> void:
 		mmi.get_parent().add_child(baked)
 		mmi.get_parent().remove_child(mmi)
 		mmi.free()
+	var env := ArenaView.shot_info(world)
 	var lights := []
 	for n in world.find_children("*", "Light3D", true, false):
 		var l := n as Light3D
@@ -193,7 +263,8 @@ func _init() -> void:
 		var c: Array = cams[nm]
 		var p: Vector3 = c[0]
 		var look: Vector3 = c[1]
-		var info := {"cam_pos": [p.x, p.y, p.z], "cam_look": [look.x, look.y, look.z], "fov": c[2], "lights": lights}
+		var info := {"cam_pos": [p.x, p.y, p.z], "cam_look": [look.x, look.y, look.z], "fov": c[2], "lights": lights,
+			"env": env}
 		var f := FileAccess.open(out.path_join(nm + ".json"), FileAccess.WRITE)
 		f.store_string(JSON.stringify(info))
 		f.close()

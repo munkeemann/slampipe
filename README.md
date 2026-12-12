@@ -95,6 +95,27 @@ catch an alley-oop before you come down the ramp again. Timing is everything: a 
 0.8 s in dunk range, a medium 0.6 s, a heavy carrying the ball only a third of a second. (The mounds and the air play
 the same at any Speed: see the Developer settings below.)
 
+The whole thing sits on the roof of a skyscraper at night, about 300 m above a cyberpunk city (the look is concept B,
+`docs/arena/concepts/b_sky_port.jpg`, from three Gemini concepts there). Round the glass: a steel deck a step below the
+pitch, an open glass parapet with a glowing rail at the roof's edge, and slim light masts with floodlight heads. The
+roof is lopsided: on the broadcast camera's side it stops a few metres past the glass, so nothing stands between that
+camera and the pitch and the city drops away right there; the far side is the wide part, with a helipad ringed with
+lights, a parked car, a big neon billboard on a lattice mast (its art scrolls), the stair house, air handlers, a water
+tank and antennas. Below, a city of thousands of towers (the same one every launch, from a fixed seed) runs out to the
+horizon: the near towers top out 60 m and more below the roof, haze lies between their tops, streams of flying traffic
+crawl between them, and only a few landmark towers far off rise to the roof's height or past it. Neon trims and signs
+in magenta, cyan, violet and sodium; the pitch stays the brightest thing in the picture.
+
+It is built to be cheap on a Steam Deck with six split views: the city is merged into 19 meshes (no node or script per
+building), its windows and neon are emission textures (no extra lights: the pitch's 8 floodlights and the holes' two
+glows are all there is), fog and haze do the depth, and the only thing that moves is two scrolling textures (the
+traffic and the billboard). `scripts/view/rooftop.gd` builds the roof, `scripts/view/skyline.gd` the city, both from
+`scripts/view/mesh_pack.gd` (merged meshes), and `tools/make_arena_textures.py` paints their textures into
+`assets/arena/` (procedural, no credits). The car, the billboard's mast, the water tank and the air handlers are Meshy
+models (`assets/arena/props/`, 60 credits: Gemini drew each one, meshy-t2 smart topology + meshy-n1 made it, about
+1,200-2,900 triangles and a 1K texture each; the car's light strips glow); `rooftop.gd` scales each into its spot and
+builds a plain stand-in if the file is missing.
+
 ## Controls
 
 Each person plays one robot in third person, the camera over its right shoulder. The crosshair in the middle of your
@@ -790,6 +811,11 @@ shows on the boot splash and the menu; Steam doesn't take a non-Steam game's ico
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
+- `docs/arena/concepts/`: the three rooftop concepts (Gemini, `tools/make_image.py`); B is the one built (see The
+  arena). `docs/arena/renders/`: Blender renders of it as built (`arena_shot.gd` cameras broadcast, player, edge and
+  back, and two of the far deck's props, deck_props and deck_machinery; `scene_shot.gd` moments dunk_game and
+  attack_player). `assets/arena/`: the rooftop's and city's textures, from
+  `tools/make_arena_textures.py`.
 - `assets/robots/`: the robot models (see Robot models): the cut parts from `tools/build_robots.py`, the skins and
   `gait.json` from `tools/build_rigs.py`.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
@@ -851,7 +877,7 @@ reach line on the floor ahead, curving up the ramp at the sides). Both are from 
 the line is further out now, and a full-power throw from 22 m drops in from a steeper arc).
 The round mound at each end: `mound_overview.png` (from above one end: the U against the end glass, the floor flat
 beside it), `mound_player.png` (from midfield at eye height) and `mound_deck.png` (the deck, hole and lip), made by
-`tools/arena_shot.gd` (the arena alone; `--cam=overview|player|deck|cut|back|flank|broadcast`), and `mound_dunk.png`,
+`tools/arena_shot.gd` (the arena alone; `--cam=overview|player|deck|cut|back|flank|broadcast|edge|skyline`), and `mound_dunk.png`,
 a dunk in a bot match (`--shot=dunk --seed=4 --cam=game`). Renders older than these still show the full-width ramps.
 Those mound pictures still show the old 2.8 m deck; since then the top is only a thin lip round the rim, and the beam
 over the hole blocks robots: `beam_top.png` (the top now, `arena_shot.gd --cams=deck`) and `beam_dunk.png` (a dunk
