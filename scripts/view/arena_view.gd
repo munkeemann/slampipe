@@ -20,6 +20,9 @@ const LIP_IN := 0.12                 # the neon bar round the lip: this far in o
 const LIP_OUT := 0.02                # ...this far out over the ramp...
 const LIP_DOWN := 0.05               # ...and from this far under the deck to...
 const LIP_UP := 0.09                 # ...this far over it
+const PAINT_LINE := 0.2              # width of the line round the paint's edge
+const JET_DUNK_R := 12.0             # the faint outer ring: how far out a Vector can start a jet dunk (tools/dunk_reach.gd)
+const JET_DASHES := 72               # its dashes, glass to glass
 
 var _mats := {}
 
@@ -290,6 +293,7 @@ func _end(side: int) -> void:
 	_deck(root, side, surface)
 	_lip_trim(root, side, trim)
 	_foot_trim(root, side, trim)
+	_paint(root, side, col)
 	_cut_face(root, side, _mat("block", Color(0.08, 0.09, 0.12), 0.0, 0.9))
 	# The stand behind the end glass.
 	var stand := _box(Vector3(Arena.HALF_WID * 2.0 + 8.0, 12.0, 6.0), Vector3(0, 6.0, side * (Arena.BACK_Z + 6.0)),
@@ -475,6 +479,38 @@ func _foot_trim(root: Node3D, side: int, mat: Material) -> void:
 		var up := Vector3(0, lift, 0)     # straight up, so its ends stay on the glass
 		_quad(st, p[0] + up, p[1] + up, p[2] + up, p[3] + up, n[0], n[1], n[2], n[3])
 	_mesh(st.commit(), mat, root, "FootTrim")
+
+
+## The paint round the hole (Match.PAINT_R from its centre, where a Sentry owns the ground): the floor from the mound's
+## foot to its edge tinted, a line along the edge; then a fainter band out to a dashed ring, JET_DUNK_R out, the
+## farthest a Vector can take off and still jet in to dunk. All flat on the floor, glass to glass.
+func _paint(root: Node3D, side: int, col: Color) -> void:
+	var team := 1 if side == 1 else 0
+	var r := Match.PAINT_R
+	var h := PAINT_LINE * 0.5
+	_band(root, side, Arena.FOOT_R + FOOT_TRIM * 0.5, r - h, AROUND, false,
+			_mat("paint%d" % team, col, 0.35, 0.8, 0.0, 0.14), "Paint")
+	_band(root, side, r - h, r + h, AROUND, false, _mat("paintline%d" % team, col.lerp(Color.WHITE, 0.35), 1.6), "PaintLine")
+	_band(root, side, r + h, JET_DUNK_R, AROUND, false,
+			_mat("jetzone%d" % team, col, 0.2, 0.8, 0.0, 0.05), "JetZone")
+	_band(root, side, JET_DUNK_R - 0.06, JET_DUNK_R + 0.06, JET_DASHES, true,
+			_mat("jetline%d" % team, col.lerp(Color.WHITE, 0.5), 0.9, 0.8, 0.0, 0.5), "JetLine")
+
+
+## A flat band on the floor from r0 to r1 round the hole at one end, glass to glass, in n steps (dashed: every other).
+func _band(root: Node3D, side: int, r0: float, r1: float, n: int, dashed: bool, mat: Material, node_name: String) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var up := Vector3.UP
+	var lift := Vector3(0, 0.012, 0)   # a hair over the floor (its lines sit higher still)
+	for j in n:
+		if dashed and j % 2 == 1:
+			continue
+		var s0 := -1.0 + 2.0 * float(j) / n
+		var s1 := -1.0 + 2.0 * float(j + 1) / n
+		_quad(st, _round(side, r0, s0) + lift, _round(side, r0, s1) + lift, _round(side, r1, s1) + lift,
+				_round(side, r1, s0) + lift, up, up, up, up)
+	_mesh(st.commit(), mat, root, node_name)
 
 
 ## Where the end glass cuts the mound: its cross-section, solid, so you can't see into it from behind the glass.
