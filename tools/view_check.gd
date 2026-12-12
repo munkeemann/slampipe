@@ -1016,7 +1016,7 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	_sb_run(game, Sandbox.GOAL_WAIT + 0.3)
 	_report("sandbox: aimed at the hole the arc turns green (says in: %s) and it goes in (%s)" % [arc_in.in, went.in],
 			arc_in.in and in_shown.in and went.in)
-	# The reach line: the medium's is ~27 m out, the heavy's ~15 m; the label says which.
+	# The reach line: at the default shot power the medium's is ~40 m out, the heavy's ~24 m; the label says which.
 	var medium: Dictionary = rs
 	_sb_tap(game, KEY_1)
 	game.step_frame(DT)
@@ -1025,8 +1025,31 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	game.step_frame(DT)
 	_report("sandbox: the reach line on the floor (medium %.1f m '%s', %d verts; heavy %.1f m '%s', %d verts)" % [
 			medium.reach, medium.label, medium.verts, heavy.reach, heavy.label, heavy.verts], medium.role == "dasher"
-			and medium.visible and medium.verts > 300 and absf(medium.reach - 26.8) < 1.0 and heavy.role == "crusher"
-			and absf(heavy.reach - 15.6) < 1.0 and heavy.verts > 300 and "MEDIUM" in medium.label and "HEAVY" in heavy.label)
+			and medium.visible and medium.verts > 300 and absf(medium.reach - 39.9) < 1.0 and heavy.role == "crusher"
+			and absf(heavy.reach - 23.7) < 1.0 and heavy.verts > 300 and "MEDIUM" in medium.label and "HEAVY" in heavy.label)
+	# Shot power changed from the pause menu reaches practice at once: the line moves out (about as the power squared,
+	# its label too) and the arc carries further; back to the default, back again.
+	var c0 := Arena.hole_center(1)
+	var pc0: PlayerCam = game.split.cams[me.id]
+	var arc_ends := []
+	var lines := []
+	for p in [Match.SHOT_POWER, 1.5, Match.SHOT_POWER]:
+		Settings.put("shot_power", p)
+		game.setting_changed("shot_power")
+		game.step_frame(DT)
+		lines.append(sb.range_state())
+		me.spawn(0.0, c0.z - 60.0, Vector3(0, 0, 1))
+		m.give_ball(me)
+		pc0.reset_behind(me)
+		me.charge = me.power_time
+		Sandbox.look_at_hole(pc0, me, deg_to_rad(15.0))
+		arc_ends.append((Sandbox.arc_for(m, me).end as Vector3).z)
+	_sb_tap(game, KEY_R)
+	_report("sandbox: Shot power from the pause menu moves the guides at once (reach line %.1f -> %.1f -> %.1f m, '%s'; a full-power arc from 60 m out ends at z %.1f -> %.1f -> %.1f)" % [
+			lines[0].reach, lines[1].reach, lines[2].reach, lines[1].label, arc_ends[0], arc_ends[1], arc_ends[2]],
+			absf(lines[1].reach - Sandbox.reach_of(Athlete.ROLES.dasher.arm * 1.5, 1.0)) < 0.01 and lines[1].reach > 60.0
+			and "%d m" % roundi(lines[1].reach) in String(lines[1].label) and absf(lines[2].reach - lines[0].reach) < 0.01
+			and lines[1].verts > 100 and arc_ends[1] > arc_ends[0] + 5.0 and absf(arc_ends[2] - arc_ends[0]) < 0.01)
 	# The line is honest for a person's real throw (their camera and all): for each robot, from just inside the line
 	# some look-up angle at full power drops it in clean; from a metre outside none does.
 	var c := Arena.hole_center(1)
@@ -1035,7 +1058,7 @@ func _check_sandbox_guides(game, sb: Sandbox, me: Athlete, hud: Hud) -> void:
 	var honest := true
 	for key in [KEY_2, KEY_1, KEY_3]:
 		_sb_tap(game, key)
-		var reach: float = Sandbox.reach_of(me.arm, me.size)
+		var reach: float = Sandbox.reach_of(m.arm_of(me), me.size)
 		var res := []
 		for back in [reach - 0.5, reach + 1.0]:
 			me.spawn(0.0, c.z - back, Vector3(0, 0, 1))
@@ -1637,14 +1660,34 @@ func _check_settings() -> void:
 	_report("settings: a headless run starts from the defaults, whatever the file says", defaults and Settings.headless())
 	menus.press("settings")
 	var focus0: String = menus.state().focus
+	# Two columns: down walks every row in reading order (the left column, then the right), then the buttons.
+	var walk := []
+	for i in Menus.SETTING_ROWS.size():
+		await _ui("ui_down")
+		walk.append(menus.state().focus)
+	await _ui("ui_up")
+	var back_up: String = menus.state().focus
+	var want_walk := []
+	for i in range(1, Menus.SETTING_ROWS.size()):
+		want_walk.append("set_" + Menus.SETTING_ROWS[i][0])
+	want_walk.append("settings_reset")
+	_report("settings: two columns, down walks the rows in order and on to the buttons (%s), up comes back ('%s')" % [
+			", ".join(walk), back_up], walk == want_walk and back_up == "set_net_port")
 	menus._setting_step(1, "fov")
 	menus._setting_step(1, "mouse_sens")
 	menus._setting_step(-1, "pad_sens")
 	menus._setting_step(1, "invert_y")
+	menus._setting_step(1, "shot_power")
+	menus._setting_step(-1, "pass_speed")
 	var kb: Controls = game.controls["kb1"]
 	game._join("kb1")
 	game._start_match()
 	_sb_run(game, 0.2)
+	_report("settings: Shot power %s and Pass speed %s reach the match (shot power x%.2f, pass speed x%.2f; defaults %s, %s)" % [
+			Settings.text_of("shot_power"), Settings.text_of("pass_speed"), game.m.shot_power, game.m.pass_speed,
+			"%d%%" % roundi(Match.SHOT_POWER * 100.0), "%d%%" % roundi(Match.PASS_SPEED_X * 100.0)],
+			is_equal_approx(game.m.shot_power, Match.SHOT_POWER + 0.05)
+			and is_equal_approx(game.m.pass_speed, Match.PASS_SPEED_X - 0.05))
 	var pc: PlayerCam = game.split.cams[game.players[0].id]
 	var fov_wide: float = pc.fov
 	_report("settings: changes reach the game (fov %s -> camera x%.3f, %.1f deg; mouse %s -> %.5f rad/px; pad %s; invert %s)" % [
@@ -1657,9 +1700,11 @@ func _check_settings() -> void:
 	menus.press("settings_reset")
 	game.resume()
 	_sb_run(game, 0.1)
-	_report("settings: Defaults (from pause) puts them back (fov %.1f -> %.1f deg, mouse %.5f)" % [fov_wide, pc.fov,
-			kb.mouse_sens], pc.fov < fov_wide - 1.0 and is_equal_approx(PlayerCam.fov_scale, 1.0)
-			and is_equal_approx(kb.mouse_sens, Controls.MOUSE_SENS) and not kb.invert_y)
+	_report("settings: Defaults (from pause) puts them back (fov %.1f -> %.1f deg, mouse %.5f; the match on: shot power x%.2f, pass speed x%.2f)" % [
+			fov_wide, pc.fov, kb.mouse_sens, game.m.shot_power, game.m.pass_speed], pc.fov < fov_wide - 1.0
+			and is_equal_approx(PlayerCam.fov_scale, 1.0) and is_equal_approx(kb.mouse_sens, Controls.MOUSE_SENS)
+			and not kb.invert_y and is_equal_approx(game.m.shot_power, Match.SHOT_POWER)
+			and is_equal_approx(game.m.pass_speed, Match.PASS_SPEED_X))
 	var same := FileAccess.file_exists(path) == had and (not had or (FileAccess.get_modified_time(path) == stamp
 			and FileAccess.get_file_as_string(path) == before))
 	_report("settings: nothing is saved under the headless display (save() says %s, %d writes, the file is untouched: %s)" % [

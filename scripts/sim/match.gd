@@ -121,6 +121,16 @@ const LOFT_TOP := 1.396         # ...but never steeper than 80
 const THROW_MAX := 26.0         # (unused by people now: each robot has its own arm, Athlete.arm)
 const INHERIT := 0.6            # share of the thrower's velocity the ball leaves with (reach grows with speed squared:
 								# a full sprint at the hole already reaches ~40% further, the light's ~65%)
+# Shot power and pass speed: the Settings menu's two dials for the ball, the same for everyone in a match (Game sets
+# them as a match starts; online the host's, Net's START). 1 is each robot's own arm and pass pace (Athlete.ROLES).
+# shot_power x the arm: every throw at the hole (a bot's shot, a person's held throw, an exact throw down into the hole)
+# can go this much faster, so the range grows about as its square; pass_speed x every pass's pace and the arm behind
+# it (passes are capped by Athlete.arm x pass_pace x pass_speed, not by shot_power). The defaults are livelier than the
+# robots' own: the user (11 Dec) "remember that even high school basketball players can throw it the length of the
+# court with enough arc ... definitely faster ball movement and longer shots are needed". At 1.2 the medium's standing
+# full-power shot reaches about 40 m (27 at 1); passes fly 30% quicker.
+const SHOT_POWER := 1.2
+const PASS_SPEED_X := 1.3
 
 var athletes: Array[Athlete] = []
 var ball := Ball.new()
@@ -136,6 +146,8 @@ var events: Array[Dictionary] = []
 var stats := {}
 var shot_error_scale := 1.0    # tests set 0 for perfect throws
 var possession := [0.0, 0.0]
+var shot_power := SHOT_POWER   # x every arm for a throw at the hole (see SHOT_POWER)
+var pass_speed := PASS_SPEED_X # x every pass's pace and its arm (see SHOT_POWER)
 
 
 static func attack_side(team: int) -> int:
@@ -740,6 +752,7 @@ func pass_ball(a: Athlete) -> void:
 	var r := pick_receiver(a)
 	var from := a.throw_point()
 	var w := inherited(a)
+	var pace := pace_of(a)
 	var target: Vector3
 	if r == null:
 		target = a.pos + _aim(a, a.intent.move) * 10.0 + Vector3.UP
@@ -750,17 +763,17 @@ func pass_ball(a: Athlete) -> void:
 		for i in 4:   # lead the receiver: where they'll be when the ball arrives (the arm may make it a lob)
 			var d0 := target - from
 			var hd0 := Vector2(d0.x, d0.z).length()
-			var t0 := clampf(hd0 / (PASS_SPEED * a.pass_pace), 0.25 / a.pass_pace, 1.6)
+			var t0 := clampf(hd0 / (PASS_SPEED * pace), 0.25 / pace, 1.6)
 			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
-					a.arm * a.pass_pace, w)
+					a.arm * pace, w)
 			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
 			target = c + rv * est
 		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
 	var d := target - from
-	var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * a.pass_pace), 0.25 / a.pass_pace, 1.6)
+	var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * pace), 0.25 / pace, 1.6)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
 	# The ball flies v (the run-up is part of it): the arm only has to make up the rest (the light's flick: faster).
-	v = within_arm(from, target, v, a.arm * a.pass_pace, w)
+	v = within_arm(from, target, v, a.arm * pace, w)
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
@@ -774,9 +787,10 @@ func pass_to_point(a: Athlete, r: Athlete, point: Vector3, t: float) -> void:
 	var from := a.throw_point()
 	var w := inherited(a)
 	var d := point - from
-	t = maxf(t, 0.25 / a.pass_pace)
+	var pace := pace_of(a)
+	t = maxf(t, 0.25 / pace)
 	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
-	v = within_arm(from, point, v, a.arm * a.pass_pace, w)
+	v = within_arm(from, point, v, a.arm * pace, w)
 	_release(a, from, v, "pass")
 	ball.pass_target = r
 	_count("passes")
@@ -802,15 +816,18 @@ func person_throw(a: Athlete, from: Vector3) -> Dictionary:
 	var at_hole := false
 	var short := false
 	if real:
-		v = real_dir(a, from) * lerpf(THROW_MIN, a.arm, power) + w
+		v = real_dir(a, from) * lerpf(THROW_MIN, a.arm, power) * shot_power + w
 		at_hole = dir.z * side > 0.0 and dir.y > 0.0
 	else:
 		var target := _ball_at(hit)
 		at_hole = hit.who < 0 and target.y > Arena.HOLE_Y - 0.5 \
 				and Vector2(target.x - c.x, target.z - c.z).length() <= AIM_HOLE_R
-		# A pass (not a shot) from the light: a quick flick, faster than its arm throws a shot.
-		var pace := 1.0 if at_hole else a.pass_pace
-		v = within_arm(from, target, through(from, target, pace), a.arm * pace, w)
+		# A pass (not a shot) at the match's pass speed (the light's: a quick flick, faster than its arm throws a shot);
+		# a shot at passing pace, its arm at the match's shot power.
+		if at_hole:
+			v = within_arm(from, target, through(from, target), arm_of(a), w)
+		else:
+			v = within_arm(from, target, through(from, target, pace_of(a)), a.arm * pace_of(a), w)
 		short = not passes_through(from, target, v)
 	return {"v": v, "inherit": w, "real": real, "hit": hit, "at_hole": at_hole, "power": power,
 			"falling": power_falling(a), "short": short}
@@ -831,7 +848,7 @@ func _throw_person(a: Athlete, from: Vector3) -> void:
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
 	# For the play log: where from, how fast, what it inherited from the thrower's motion, where the crosshair was,
 	# whether the power was falling, and whether the arm fell short of the aimed point.
-	var detail := {"from": from, "v": v, "inherit": pt.inherit, "point": hit.get("point", Vector3.ZERO), "arm": a.arm,
+	var detail := {"from": from, "v": v, "inherit": pt.inherit, "point": hit.get("point", Vector3.ZERO), "arm": arm_of(a),
 			"falling": pt.falling, "short": pt.short}
 	if at_hole:
 		_count("shots")
@@ -958,6 +975,18 @@ static func inherited(a: Athlete) -> Vector3:
 	return a.vel * INHERIT
 
 
+## How fast a's arm throws at the hole in this match (m/s): its robot's arm x shot_power. A bot's shot, a person's
+## held throw at full power and an exact throw down into the hole are no faster than this (less the run-up).
+func arm_of(a: Athlete) -> float:
+	return a.arm * shot_power
+
+
+## How much quicker than PASS_SPEED a's passes fly in this match: its robot's pass pace x pass_speed. A pass's own part
+## (less the run-up) is no faster than Athlete.arm x this.
+func pace_of(a: Athlete) -> float:
+	return a.pass_pace * pass_speed
+
+
 ## How far (flat) a throw from `from` can reach the hole's height: the edge of someone's shooting range.
 static func arm_reach(arm: float, from_y: float) -> float:
 	var g := Ball.GRAVITY
@@ -1032,7 +1061,7 @@ func shot_spread(a: Athlete, quality: float) -> float:
 	var c := Arena.hole_center(attack_side(a.team))
 	var from := a.throw_point()
 	var hd := Vector2(c.x - from.x, c.z - from.z).length()
-	var sigma := (0.2 + 0.035 * hd * pow(SPREAD_ARM / a.arm, 2.0)) * (1.9 - 1.3 * quality)
+	var sigma := (0.2 + 0.035 * hd * pow(SPREAD_ARM / arm_of(a), 2.0)) * (1.9 - 1.3 * quality)
 	sigma *= contest(a)
 	if not a.grounded:
 		sigma *= 1.15
@@ -1056,7 +1085,7 @@ func shoot(a: Athlete) -> void:
 	var v := Vector3((tgt.x - from.x) / total, vy, (tgt.z - from.z) / total)
 	# The ball flies v whatever the bot's run-up: the arm makes up the rest (and running at the hole, needs less).
 	var w := inherited(a)
-	v = within_arm(from, tgt, v, a.arm, w)
+	v = within_arm(from, tgt, v, arm_of(a), w)
 	_release(a, from, v, "shot")
 	ball.shot_team = a.team
 	a.charge = -1.0

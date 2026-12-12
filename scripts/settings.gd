@@ -23,6 +23,11 @@ const SPEC := {
 	"hints": {"section": "game", "def": true},
 	"bot_skill": {"section": "game", "def": 1, "lo": 0, "hi": 2, "step": 1},
 	"replays": {"section": "game", "def": true},
+	# The ball (Match.SHOT_POWER): x every robot's arm at the hole, and x every pass's pace. A match takes them as it
+	# starts (Game.ball_power); online, the host's. Never below the robots as built (1): under that the heavy can't pass
+	# out of the paint or shoot from outside it and bot games stall (selfplay at 70%: 14 of 40 still level at 400 s).
+	"shot_power": {"section": "game", "def": Match.SHOT_POWER, "lo": 1.0, "hi": 2.0, "step": 0.05},
+	"pass_speed": {"section": "game", "def": Match.PASS_SPEED_X, "lo": 1.0, "hi": 2.0, "step": 0.05},
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
@@ -177,6 +182,8 @@ static func text_of(key: String) -> String:
 			return ["Easy", "Normal", "Hard"][v]
 		"music_vol", "sfx_vol":
 			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
+		"shot_power", "pass_speed":
+			return "%d%%" % roundi(v * 100.0)
 		"net_port":
 			return str(int(v))
 	return "On" if v else "Off"

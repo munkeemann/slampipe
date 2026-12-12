@@ -15,6 +15,8 @@ PLAYING
   - Up to 6 people can play on one PC: one on keyboard + mouse, the rest on gamepads
     (split screen). Or play online: see PLAYING ONLINE below.
   - Practice (the sandbox) is for trying shots alone.
+  - Settings > Game: Shot power (how far every robot can throw at the hole) and Pass speed
+    (how fast passes fly). 100% is each robot's own arm; they start at 120% and 130%.
   - F1 shows the controls at any time. F11 or Alt+Enter toggles full screen. Esc pauses.
 
 PLAYING ONLINE
@@ -39,6 +41,7 @@ PLAYING ONLINE
     Firewall & network protection > Allow an app through firewall > Change settings, find
     Slampipe and tick Private (and Public if it still doesn't work over Tailscale).
   - The port is in Settings (Online port), if 7777 is taken.
+  - Everyone plays with the host's Shot power and Pass speed.
 
 CONTROLS          Keyboard + mouse          Gamepad
   move            WASD                      left stick
