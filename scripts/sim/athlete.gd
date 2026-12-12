@@ -57,10 +57,17 @@ const SWIPE_MIN := 3.0
 const SWIPE_MAX := 13.0
 const SWIPE_COOLDOWN := 1.0
 const SWIPE_MISS := 0.5        # off balance after a whiff (a swipe at nothing, or at the body side)
-# The light's spin: a 360 that keeps its speed and swings its run up to SPIN_SWING toward the stick.
+# The light's spin: a 360 away from its ball hand (ball in the right hand: it spins to its left, counter-clockwise seen
+# from above), a change of direction like a real one: it plants (slows to SPIN_PLANT of its speed), turns its run
+# that way, up to SPIN_SWING toward the stick (SPIN_DEFAULT when the stick points the other way or nowhere), and
+# bursts out the new way faster than it came in (SPIN_BURST, at least SPIN_OUT).
 const SPIN_TIME := 0.35
-const SPIN_SWING := 1.2217     # 70 degrees
-const SPIN_MIN := 3.0          # from a standstill it still steps off this fast
+const SPIN_SWING := 2.356      # 135 degrees
+const SPIN_DEFAULT := 1.047    # 60 degrees
+const SPIN_PLANT := 0.5
+const SPIN_BURST := 1.12
+const SPIN_OUT := 6.5          # m/s out of a spin from a standstill
+const SPIN_MIN := 3.0          # and the slowest it ever goes through one
 const SPIN_COOLDOWN := 1.3
 # The medium's dash: a short burst along the stick, faster than a sprint, nearly straight.
 const DASH_TIME := 0.25
@@ -188,7 +195,9 @@ var move_dir := Vector3.ZERO       # spin, dash, truck: the way the move carries
 var move_goal := Vector3.ZERO      # spin: the way the run swings round to
 var move_speed := 0.0              # spin, dash, truck: how fast
 var move_from := 0.0               # dash: the speed before it (it hands back no more than this, or a sprint)
-var spin_side := 1.0               # spin: +1 turns counter-clockwise seen from above (toward the run's swing)
+var spin_side := 1.0               # spin: +1 turns counter-clockwise seen from above (to its left: the ball was right)
+var spin_in := 0.0                 # spin: the speed it came in at
+var spin_out := 0.0                # and goes out at
 var truck_hits: Array[int] = []    # truck: who it has run into already
 var whiffed := false               # a swipe just ran out with nothing (Match reads and clears it)
 
@@ -469,8 +478,8 @@ func start_swipe(dir: Vector3) -> void:
 		vel.z = dir.z * sp * 0.7
 
 
-## The light's spin: keeps its speed (at least SPIN_MIN) and swings the run toward dir, by up to SPIN_SWING.
-## (Match switches the ball's hand.)
+## The light's spin (see SPIN_TIME): turns away from the ball hand it has now (Match switches the hand after) and
+## swings the run that way toward dir.
 func start_spin(dir: Vector3) -> void:
 	state = State.SPIN
 	timer = SPIN_TIME
@@ -480,11 +489,16 @@ func start_spin(dir: Vector3) -> void:
 	var cur := flat.normalized() if flat.length() > 0.5 else Vector3(facing.x, 0, facing.z).normalized()
 	var d := Vector3(dir.x, 0, dir.z)
 	d = d.normalized() if d.length_squared() > 1e-6 else cur
-	var ang := cur.signed_angle_to(d, Vector3.UP)
-	spin_side = signf(ang) if absf(ang) > 0.05 else (1.0 if id % 2 == 0 else -1.0)
+	# Ball in the right hand (+1): spin to the left, the + way round. Then how far the stick is round that way.
+	spin_side = ball_side if ball_side != 0.0 else (1.0 if id % 2 == 0 else -1.0)
+	var ang := wrapf(cur.signed_angle_to(d, Vector3.UP) * spin_side, -0.35, TAU - 0.35)
+	var swing := clampf(ang, 0.0, SPIN_SWING) if ang > 0.17 and ang < SPIN_SWING + 0.6 else SPIN_DEFAULT
 	move_dir = cur
-	move_goal = cur.rotated(Vector3.UP, clampf(ang, -SPIN_SWING, SPIN_SWING))
-	move_speed = maxf(flat.length(), SPIN_MIN)
+	move_goal = cur.rotated(Vector3.UP, swing * spin_side)
+	spin_in = maxf(flat.length(), SPIN_MIN)
+	var cap := SPRINT_SPEED * sprint_mult * speed_mult * 1.15
+	spin_out = minf(maxf(flat.length() * SPIN_BURST, SPIN_OUT), maxf(cap, flat.length()))
+	move_speed = spin_in
 
 
 func start_dash(dir: Vector3) -> void:
@@ -771,6 +785,11 @@ func _keep_out_of_hole(v: Vector3) -> Vector3:
 func _steer(dt: float) -> Vector3:
 	var goal := move_goal
 	var rate := SPIN_SWING / (SPIN_TIME * 0.6)
+	if state == State.SPIN:
+		# Plant, then burst out: down to SPIN_PLANT of the way in by 40% of the spin, up to the way out by the end.
+		var f := clampf(1.0 - timer / SPIN_TIME, 0.0, 1.0)
+		var low := maxf(spin_in * SPIN_PLANT, SPIN_MIN)
+		move_speed = lerpf(spin_in, low, f / 0.4) if f < 0.4 else lerpf(low, spin_out, (f - 0.4) / 0.6)
 	if state != State.SPIN:
 		goal = Vector3(intent.move.x, 0, intent.move.z)
 		rate = DASH_TURN if state == State.DASH else TRUCK_TURN

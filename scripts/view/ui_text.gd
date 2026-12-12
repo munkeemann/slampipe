@@ -26,7 +26,7 @@ const ROBOTS := {
 		"line": "The point guard: fastest, quick hands and passes.",
 		"good": ["Fastest", "Quick release and passes", "Easy to knock down"],
 		"ability": "BOOST", "ability_text": "A burst of rocket speed.",
-		"melee": "Steal the ball.", "melee_ball": "Spin to the other hand.",
+		"melee": "Steal the ball.", "melee_ball": "Spin away from the ball hand: a sharp cut.",
 	},
 }
 const ROLE_ORDER := ["crusher", "dasher", "hopper"]
