@@ -203,16 +203,16 @@ func _sandbox_pose(m: Match, who: int, back: float, views: Array[RobotView], bal
 	ballv.sync(m.ball, 1.0, DT)
 	var arc := Sandbox.arc_for(m, me)
 	print("SANDBOX %s %.1f m out, reach %.1f m: the arc %s (%d dots, ends %.1f m from the hole)" % [me.role, back,
-			Sandbox.reach_of(me.arm, me.size), "goes IN" if arc.in else "falls short", arc.points.size(),
+			Sandbox.reach_of(m.arm_of(me), me.size), "goes IN" if arc.in else "falls short", arc.points.size(),
 			Vector2((arc.end as Vector3).x - c.x, (arc.end as Vector3).z - c.z).length()])
 	return arc
 
 
 ## The sandbox guides as plain meshes glTF can carry: the reach line and the arc's dots, glowing a little.
-func _add_guides(world: Node3D, me: Athlete, arc: Dictionary) -> void:
+func _add_guides(world: Node3D, me: Athlete, arc: Dictionary, arm: float) -> void:
 	var line := MeshInstance3D.new()
 	line.name = "ReachLine"
-	line.mesh = Sandbox.range_mesh(me.arm, me.size, Match.attack_side(me.team))
+	line.mesh = Sandbox.range_mesh(arm, me.size, Match.attack_side(me.team))
 	line.mesh.surface_set_material(0, _glow(Sandbox.RANGE_COLOR))   # glTF carries surface materials, not overrides
 	world.add_child(line)
 	var dot := SphereMesh.new()
@@ -436,7 +436,7 @@ func _init() -> void:
 		mmi.get_parent().remove_child(mmi)
 		mmi.free()
 	if shot == "sandbox":
-		_add_guides(world, m.athletes[who], guide)
+		_add_guides(world, m.athletes[who], guide, m.arm_of(m.athletes[who]))
 	# What glTF can't carry: drop decals, labels and particles from the export.
 	for n in world.find_children("*", "", true, false):
 		if n is Decal or n is Label3D or n is CPUParticles3D or n is GPUParticles3D:

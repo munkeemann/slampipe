@@ -5,10 +5,11 @@ exits 1 when anything failed.
     python tools/net_check.py [--godot=PATH] [--port=N] [--keep=DIR]     (or set GODOT to the Godot console exe)
 
 What runs (under a minute):
-  host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20
+  host     --host --humans=2 --start-when=2 --net-test --net-goal-at=20 --shot-power=150 --pass-speed=170
                                                             two people on the host's couch (bots play them); 20 s
-                                                            in, the ball is dropped into a hole (so there's a goal)
-  client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal
+                                                            in, the ball is dropped into a hole (so there's a goal);
+                                                            the host's own shot power and pass speed
+  client   --join=127.0.0.1 --humans=2 --net-test --leave-after=goal --shot-power=110 --pass-speed=190
                                                             two people on the client's couch; the first one's robot
                                                             sprints to its own end for 1.5 s once play starts
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
@@ -20,6 +21,8 @@ later) and the host stops 6 s after that (--net-test). They log "net: H ..." / "
 Checks:
   connects          the client gets in (welcome) and the host lets it in (ok)
   robots            the client's two people play two robots on the host (athlete N <- net<id>:fake0 / fake1)
+  ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
+                    host's numbers, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
@@ -127,10 +130,10 @@ def main():
         "host.log", "client.log", "stranger.log", "host2.log", "client2.log"))
     t0 = time.time()
     host = launch(godot, ["--host", "--humans=2", "--start-when=2", "--net-test", "--net-goal-at=20", "--port=%d" % port,
-                          "--quit-after=%d" % (LIMIT - 20)], host_log)
+                          "--shot-power=150", "--pass-speed=170", "--quit-after=%d" % (LIMIT - 20)], host_log)
     time.sleep(2.0)
     client = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--humans=2", "--net-test", "--leave-after=goal",
-                            "--quit-after=%d" % (LIMIT - 30)], client_log)
+                            "--shot-power=110", "--pass-speed=190", "--quit-after=%d" % (LIMIT - 30)], client_log)
     time.sleep(6.0)
     stranger = launch(godot, ["--join=127.0.0.1", "--port=%d" % port, "--net-build=0000000", "--quit-after=8"],
                       stranger_log)
@@ -168,6 +171,15 @@ def main():
     cl = [int(x) for x in cmine.group(1).split(",")] if cmine and cmine.group(1).strip() else []
     check("robots", len(mine) == 2 and sorted(mine) == sorted(cl),
           "host: athletes %s play for the client; client: its athletes %s" % (mine, cl))
+
+    # ball settings
+    hb = find(H, r"match 1 start, seed \d+, shot power ([\d.]+), pass speed ([\d.]+)")
+    cb = find(C, r"match 1 start at tick \d+, my athletes \[[\d, ]*\], shot power ([\d.]+), pass speed ([\d.]+)")
+    hv = (float(hb.group(1)), float(hb.group(2))) if hb else None
+    cv = (float(cb.group(1)), float(cb.group(2))) if cb else None
+    check("ball", hv == (1.5, 1.7) and cv == hv,
+          "host's match: shot power %s, pass speed %s; the client's (its own settings 1.1, 1.9): %s, %s"
+          % (hv[0] if hv else "?", hv[1] if hv else "?", cv[0] if cv else "?", cv[1] if cv else "?"))
 
     # input
     test = find(C, r"test: athlete (\d+) sprints to its own end \(z ([+-]\d)\), host ticks (\d+) to (\d+)")

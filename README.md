@@ -41,7 +41,8 @@ and bots for the other three all works.
 - **Host** (front menu): the join screen opens with a gold line on top: this PC's addresses (its Tailscale one first,
   then the home-network one) and the port. Read one out to whoever joins. People from other PCs show up on the cards
   as "Online: Gamepad 1" and the like, and pick their team and robot themselves. The host picks the bot skill and
-  starts, and at the final score it's the host's Rematch or Change teams. The host pausing pauses everyone. Stop
+  starts (its Shot power and Pass speed settings are the match's for everyone too), and at the final score it's the
+  host's Rematch or Change teams. The host pausing pauses everyone. Stop
   hosting (Back on the join screen, or leaving from the pause menu or the final score) sends everyone else back to
   their front menu with a note saying so.
 - **Join** (front menu): type the host's address (like `100.101.102.103` or `192.168.1.20`; a name works too) and the
@@ -106,6 +107,9 @@ The power meter (over your robot's head and under the crosshair) fills in 0.75 s
 in another colour. Let go any time: on the way down the throw goes at the lower power the meter shows. Hold it all the
 way to the bottom and the throw is called off: a fake. You keep the ball, and you let go and press again to wind up.
 A fake works wherever the crosshair is.
+
+How fast a full-power throw goes (so how far you can shoot) and how fast passes fly are two settings, Shot power and
+Pass speed (Settings below): x each robot's own arm, 120% and 130% to start.
 
 Your own motion goes into every throw, like a basketball: the ball leaves with 60% of your velocity on top of the
 throw. A run-up at the target throws further, a jump on its way up adds lift, and running away throws shorter. A throw
@@ -204,7 +208,8 @@ before it goes in (`scene_shot.gd --shot=replay --kind=dunk --seed=3 --tau=-2.2`
 
 ## Settings
 
-From the front menu or the pause menu. Saved as you change them to
+From the front menu or the pause menu, in two columns: Screen and controls on the left, Game and Sound and online
+on the right (down walks them in the order below). Saved as you change them to
 `%APPDATA%/Godot/app_userdata/Slampipe/settings.cfg` (`user://settings.cfg`) and applied at the start.
 
 | Setting | Values |
@@ -217,11 +222,22 @@ From the front menu or the pause menu. Saved as you change them to
 | Help hints | on / off: the controls card at the first kickoff and practice's key strip (F1 works either way) |
 | Bot skill | Easy / Normal / Hard (`--skill=` sets it for one run) |
 | Replays | On / Off: the replay after every score in a match (On) |
+| Shot power | 100% to 200% in 5% steps (120%): how fast every throw at the hole can go, x each robot's own arm (100% is the robots as built: `Athlete.ROLES` arm). The range grows about as its square: a standing full-power shot reaches 16 / 27 / 19 m (Sentinel / Vector / Relay) at 100%, 24 / 40 / 29 m at 120%, 38 / 64 / 47 m at 150%, 70 / 115 / 86 m at 200% (83 m is hole to hole); a run-up reaches further. Bots pick their shots, aim and spread by it |
+| Pass speed | 100% to 200% in 5% steps (130%): how fast every pass flies, x each robot's pace (the Relay's own 1.3x on top) and the arm behind it. Across the floor: the Sentinel about 17.5 m/s at 100% (his arm caps it), the Vector 19, the Relay 24.7; at 130% 23 / 24.7 / 32.1, so a 15 m pass takes 0.58 / 0.53 / 0.42 s (0.82 / 0.70 / 0.53 at 100%) |
 | Music volume | Off to 100% (70%): the Music bus |
 | Effects volume | Off to 100% (90%): the SFX bus (every sound effect, menu clicks too) |
 | Online port | 1024 to 65535 (7777): the UDP port a host listens on and Join fills in (`--port=` sets it for one run) |
 
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
+
+Shot power and Pass speed are the match's (`Match.shot_power`, `pass_speed`, defaults `Match.SHOT_POWER` and
+`PASS_SPEED_X`): a match takes them from the settings as it starts (`Game.ball_power`), so tools and tests set them on
+the match. One changed from the pause menu reaches the match on at once (practice too: its arc and reach line move).
+Online the host's rule: they go out with the match's START, a joining PC's match uses them whatever its own settings
+say, and a change on the host counts from its next match. `--shot-power=150` / `--pass-speed=150` (%) set them for
+one run, and `tools/selfplay.gd` takes the same two flags. Neither goes below the robots as built: under 100% the
+heavy can't pass out of the paint or shoot from outside it, and bot games stall (selfplay at 70% / 70%: the heavies
+held the ball 2 minutes a game, 2.7 points a game, and 14 of 40 games were still level at selfplay's 400 s limit).
 
 ## Sound
 
@@ -366,8 +382,8 @@ looser, further from the body; the Relay palms it out at the hip like a basketba
 | Robot   | Class  | Speed (sprint) | Signature | Melee | Melee with the ball | Ability |
 |---------|--------|----------------|-----------|-------|---------------------|---------|
 | Sentinel (`crusher`) | heavy  | slowest (9.4 m/s); 0.7 s to get going, 1 s to stop, runs wide round corners | Owns the paint (below); hard to knock down, hits hardest | TACKLE: goes off as soon as anyone is within 2.6 m and hits everyone that close at once | TRUCK (2 s): head down, 5 m in 0.6 s, turning slowly; can't be stripped, bumps defenders aside (lights go down) | SLAM (12 s): ground pound blows apart robots within 1.6 m, bumps the rest within 4 m |
-| Vector (`dasher`) | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 27 m standing, the light from 19 m, the heavy from 16 m (a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
-| Relay (`hopper`) | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the pace); shoots in from about 19 m; easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 away from your ball hand (ball in the right hand: you spin to your left) that puts the ball in the other hand at once; a sharp cut: you plant, your run swings that way toward the stick (up to 135 degrees; 60 if the stick points the other way) and you burst out about 12% faster than you came in | BOOST (7 s): 1.6 s of rocket speed |
+| Vector (`dasher`) | medium | 11.5 m/s | Jumps highest, and the strongest arm: shoots in from about 40 m standing, the light from 29 m, the heavy from 24 m (at the default Shot power, 120%; 27 / 19 / 16 m at 100%; a run-up reaches further) | SHOULDER: a hard bump that never blows anyone apart; on the ball's side, aimed at the ball, it knocks it loose | DASH (1.5 s): a 0.25 s burst, 4.5 m, faster than a sprint, nearly straight; nobody can steal the ball from him during it | JET (3 s): thrust in mid-air, once per jump (on the ground: a big leap). The long dunk: take off as far as 12 m out and jet about half a second later (the window is wider the closer you take off); a plain jump dunks from 5 m |
+| Relay (`hopper`) | light  | fastest (14.2 m/s); going in under half a second, stops and cuts nearly square | Sprints 1.7x as long; a quick release (full power in 0.55 s) and quick, flat passes (1.3x the others' pace, on top of the Pass speed setting); shoots in from about 29 m (19 at 100%); easy to knock down | STEAL: a quick swipe; the ball within 1.2 m on its side, aimed at it, and it's yours. A miss leaves you off balance | SPIN (1.3 s): a 360 away from your ball hand (ball in the right hand: you spin to your left) that puts the ball in the other hand at once; a sharp cut: you plant, your run swings that way toward the stick (up to 135 degrees; 60 if the stick points the other way) and you burst out about 12% faster than you came in | BOOST (7 s): 1.6 s of rocket speed |
 
 **The paint.** Round each hole, out to 10 m from its centre (the mound and a step round its foot; drawn on the floor as a tinted band inside a solid ring, with a fainter band out to a dashed ring at 12 m, the farthest a Vector can take off and jet in to dunk), the heavy is the
 centre: in either paint no hit knocks him down (he leans into it and keeps the ball and his wind-up), nobody strips or
@@ -383,7 +399,8 @@ x1.8 wider, and a heavy in his paint contests anyone else 1.3x more again (a lig
 swats a light's dunk in reach (anyone 1.4x the dunker's power can; only the heavy swats his own size or bigger). A
 heavy holds on through a medium's shoulder unless the ball's held on the shoulder's side of him; a light's swipe at a
 bigger carrier needs the ball held toward it (the medium tucks it best: too big for the guards; the slow heavy's
-pocket can be picked). A bot's shot spreads with distance x (20 / its arm)^2, so the medium's arm is the surest far out.
+pocket can be picked). A bot's shot spreads with distance x (20 / its arm)^2 (its arm at the match's Shot power, so the
+spread at the edge of its range stays the same whatever the setting), so the medium's arm is the surest far out.
 
 Carrying the ball slows anyone down (85% speed) and tires a sprint sooner, and every robot can only throw so far
 (its arm), so the ball moves fastest by passing: get it to someone open further up, or to the medium.
@@ -405,9 +422,11 @@ them all off):
 - while you hold Q, the arc the ball will fly if you let go now (the real ball's physics, from your hand, up to where
   it first lands), green when it would drop in. It carries your run-up and your jump, and shortens again as the power
   falls;
-- a line on the floor round the hole you attack, labelled with your robot's reach (medium 27 m, light 19 m, heavy
-  16 m): the farthest you can stand still and drop a full-power throw in. It's a standing reach: a run-up at the hole
-  reaches further (the arc shows how far). It follows the floor up the mound, where you reach a little further;
+- a line on the floor round the hole you attack, labelled with your robot's reach (at the default Shot power medium
+  40 m, light 29 m, heavy 24 m): the farthest you can stand still and drop a full-power throw in. It's a standing reach:
+  a run-up at the hole reaches further (the arc shows how far). It follows the floor up the mound, where you reach a
+  little further, and the Shot power setting (change it from the pause menu and the line and arc move at once; a reach
+  past the far end glass has no line);
 - after a throw, a dotted trail of where it really flew and a word under the crosshair: IN, SHORT, LONG, WIDE, RIM or
   BLOCKED, with how far off it was (a throw that wasn't at the hole says PASS and what it was aimed at).
 The panel at the top left shows which robot you are (1 / 2 / 3 light up as you switch), keeps the tally (throws in /
@@ -436,7 +455,8 @@ no loft: it goes exactly there.
 | guides (arc, reach line, trail)      | G         | B                    |
 | pause menu (Leave to menu)           | Esc       | Start                |
 
-Spots: short 12 m, medium 22 m (only the Vector reaches), wide 14 m at 45 degrees, a dunk run 6 m before the ramp,
+Spots: short 12 m, medium 22 m (at 100% Shot power only the Vector reaches it; at the default all three do), wide 14 m
+at 45 degrees, a dunk run 6 m before the ramp,
 then free (the ball comes to you where you stand). Opponents: none (the other five stand along the far end glass and never
 touch the ball), dummies (three teal robots standing at midfield, a heavy and a light 2 m apart for the heavy's area
 tackle; they catch throws that hit them, get blown apart and walk back), or bots (the other five play a real 3v3,
@@ -520,12 +540,14 @@ lines record each setting and every throw's result, and `tools/session_report.py
   goal, and that the same seed ends in exactly the same state with and without replays.
   `tools/net_check.py`: online play end to end: a host and a client on this PC over 127.0.0.1 (two people on each),
   plus a game of another build; checks the client gets in and plays two robots on the host, its input moves them,
-  its picture matches the host's to the centimetre, goals reach it with their sounds and replay, leaving hands its
-  robots to bots, the other build is turned away, and what the host sends a client a second.
+  its picture matches the host's to the centimetre, the host's Shot power and Pass speed are its match's (not its
+  own), goals reach it with their sounds and replay, leaving hands its robots to bots, the other build is turned
+  away, and what the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
-  then the menus, the pause menu, the join screen, online's Host / Join menus with a gamepad and the settings (the
+  then the menus, the pause menu, the join screen, online's Host / Join menus with a gamepad and the settings (their
+  two columns walked in order; Shot power and Pass speed reaching the match and practice's reach line and arc; the
   ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
@@ -539,7 +561,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
 
 ```
 Godot_console --headless --path . --script res://tests/run_tests.gd -- --test
-Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6
+Godot_console --headless --path . --script res://tools/selfplay.gd -- --games=10 --skill=0.6 [--shot-power=120 --pass-speed=130]
 Godot_console --headless --path . -- --bots --quit-after=10
 Godot_console --headless --path . -- --humans=4 --quit-after=10      (4 bot-driven players with their own cameras)
 Godot_console --headless --path . --script res://tools/view_check.gd -- --check
@@ -558,7 +580,8 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 ```
 
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's Vector), `--sandbox`
-(practice), `--humans=N`, `--skill=0..1`, `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
+(practice), `--humans=N`, `--skill=0..1`, `--shot-power=PCT`, `--pass-speed=PCT` (the two settings for this run, e.g.
+`--shot-power=150`), `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
 with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
 Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
 `--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
@@ -578,7 +601,8 @@ the same camera carrying the ball at the ramp (`--shot=attack --cam=player --aft
 --cam=game`, `--shot=play --after=1.0 --cam=player --who=0`); `shockwave.png` is a heavy's tackle going off.
 `sandbox_medium.png` and `sandbox_heavy.png` are the sandbox guides from the player's view (`--shot=sandbox
 --cam=player --who=1 --back=22`: a held full-power throw's arc dropping in; `--who=0 --back=21 --pitch=8`: the heavy's
-reach line on the floor ahead, curving up the ramp at the sides).
+reach line on the floor ahead, curving up the ramp at the sides). Both are from before the Shot power setting (at 100%:
+the line is further out now, and a full-power throw from 22 m drops in from a steeper arc).
 The round mound at each end: `mound_overview.png` (from above one end: the U against the end glass, the floor flat
 beside it), `mound_player.png` (from midfield at eye height) and `mound_deck.png` (the deck, hole and lip), made by
 `tools/arena_shot.gd` (the arena alone; `--cam=overview|player|deck|cut|back|flank|broadcast`), and `mound_dunk.png`,

@@ -6,6 +6,8 @@ extends SceneTree
 ##   who plays on each side (default crusher,dasher,hopper both sides); prints a per-side, per-class block at the end.
 ##   [--noplays=orange|teal|both]   (that side's bots call no set plays: the playbook's worth, A/B)
 ##   [--out=path.jsonl]  appends one JSON line a game: per-robot stats, goals, the tip-off (tools/balance_report.py)
+##   [--shot-power=120 --pass-speed=130]  the match's shot power and pass speed in % (the Settings; default
+##   Match.SHOT_POWER / PASS_SPEED_X; 100 is the robots' own arms)
 ## Always ends with a "by position" block: each robot by its class and the position its bot plays (Bot.position:
 ## centre / wing / guard), with where it stands (average flat distance from its own hole while the other team has the
 ## ball, from theirs while its team has it, and the share of that time inside the paint, Match.PAINT_R of the hole), and what
@@ -22,6 +24,8 @@ func _init() -> void:
 			opts[kv[0]] = kv[1]
 	var games := int(opts.games)
 	var skill := float(opts.skill)
+	var shot_power := float(opts.get("shot-power", Match.SHOT_POWER * 100.0)) / 100.0
+	var pass_speed := float(opts.get("pass-speed", Match.PASS_SPEED_X * 100.0)) / 100.0
 	var skill2 := float(opts.get("skill2", opts.skill))
 	var teams = _team_roles(opts)
 	if teams == null:
@@ -51,6 +55,8 @@ func _init() -> void:
 			m.rng.seed = seed_value
 			m.kickoff()
 			m.take_events()
+		m.shot_power = shot_power
+		m.pass_speed = pass_speed
 		var bots: Array[Bot] = []
 		for a in m.athletes:
 			bots.append(Bot.new(a, m, skill if a.team == 0 else skill2, seed_value))
@@ -128,7 +134,8 @@ func _init() -> void:
 			out.store_line(JSON.stringify(tally.record(seed_value, [skill, skill2], m)))
 	if out != null:
 		out.close()
-	print("--- %d games, %.1f s real time" % [games, (Time.get_ticks_msec() - t0) / 1000.0])
+	print("--- %d games, %.1f s real time, shot power %d%%, pass speed %d%%" % [games, (Time.get_ticks_msec() - t0) / 1000.0,
+			roundi(shot_power * 100.0), roundi(pass_speed * 100.0)])
 	print("wins: orange %d, teal %d, unfinished %d; points %d - %d" % [wins[0], wins[1], wins[2], points[0], points[1]])
 	var keys := total.keys()
 	keys.sort()

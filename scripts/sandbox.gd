@@ -80,6 +80,7 @@ var _arc_state := {"points": 0, "in": false}
 var _range: MeshInstance3D
 var _range_label: Label3D
 var _range_role := ""
+var _range_arm := 0.0           # the arm (Match.arm_of: the robot's x the shot power) the line was drawn for
 
 
 ## Practice spots on the flat in front of the hole orange attacks (+z): {name, x, z, dist (flat, to the hole)}.
@@ -211,7 +212,7 @@ func frame(dt: float) -> void:
 	_trail.visible = trail_on and _trail_pts.size() > 1 and fade > 0.0
 	_trail_mat.albedo_color = Color(_trail_color, 0.85 * fade)
 	_draw_arc()
-	if me.role != _range_role:
+	if me.role != _range_role or m.arm_of(me) != _range_arm:
 		_build_range()
 	_range.visible = trail_on
 	_range_label.visible = trail_on
@@ -221,10 +222,15 @@ func frame(dt: float) -> void:
 func panel_text() -> String:
 	var t := tally
 	return "%s  %s (%s)  reach %d m standing\nThrows in  %d / %d%s      Dunks  %d / %d\nOpponents: %s      Spot: %s%s" % [
-			game.tags.get(me.id, "P1"), me.role.to_upper(), CLASS_OF[me.role], roundi(reach_of(me.arm, me.size)),
+			game.tags.get(me.id, "P1"), _name(me.role), CLASS_OF[me.role], roundi(reach_of(m.arm_of(me), me.size)),
 			t.throws_in, t.throws,
 			("  (%d%%)" % roundi(100.0 * t.throws_in / t.throws)) if t.throws > 0 else "", t.dunks_in, t.dunks,
 			FOE_NAMES[foes], spot_name(), "" if trail_on else "      Guides: off"]
+
+
+## A robot's name on screen (UiText: the placeholders, SENTINEL / VECTOR / RELAY; the code keeps its role ids).
+static func _name(role: String) -> String:
+	return String(UiText.ROBOTS.get(role, {}).get("name", role.to_upper()))
 
 
 ## For the smoke line.
@@ -263,7 +269,7 @@ func set_class(role: String) -> void:
 	me.ability_cd = 0.0
 	me.ability_t = 0.0
 	game.replace_robot_view(me.id)
-	game.hud.toast("%s  %s" % [role.to_upper(), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
+	game.hud.toast("%s  %s" % [_name(role), CLASS_OF[role].to_upper()], Color(1.0, 0.85, 0.35), 1.0)
 	_log({"do": "class", "role": role})
 	hand_back("class")
 
@@ -427,7 +433,7 @@ func _judge(forced: String = "", by: int = -1) -> void:
 	var detail := ""
 	if w == "BLOCKED":
 		var o := m.athletes[by]
-		detail = "taken by %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+		detail = "taken by %s %s" % ["your" if o.team == me.team else "the", _name(o.role)]
 		res["by"] = by
 	elif not f.shot:
 		w = "PASS"
@@ -488,7 +494,7 @@ func _dunk_result(w: String, detail: String) -> void:
 func _pass_detail(f: Dictionary) -> String:
 	if int(f.to) >= 0:
 		var o := m.athletes[f.to]
-		return "aimed at %s %s" % ["your" if o.team == me.team else "the", o.role.to_upper()]
+		return "aimed at %s %s" % ["your" if o.team == me.team else "the", _name(o.role)]
 	if not f.real:
 		var fp := f.point as Vector3
 		var what := "the deck" if Arena.on_deck(fp.x, fp.z) else ("the ramp" if Arena.on_mound(fp.x, fp.z) else "the floor")
@@ -650,7 +656,8 @@ func arc_state() -> Dictionary:
 
 # --- the range line on the floor ---
 
-## How far from the hole (flat distance) a robot with this arm can stand on the flat and still drop it in.
+## How far from the hole (flat distance) a robot with this arm (Match.arm_of: the match's shot power in it) can stand
+## on the flat and still drop it in.
 static func reach_of(arm: float, size: float) -> float:
 	return shot_reach(arm, 1.15 * size)
 
@@ -658,8 +665,8 @@ static func reach_of(arm: float, size: float) -> float:
 ## The farthest a full-power throw from hand height from_y can come down into the hole, standing still (a run-up at the
 ## hole carries Match.INHERIT of its speed into the ball and reaches further; the arc shows that): it has to get the
 ## ball's centre just above the rim by the middle of the hole, and can land up to ~0.8 m past the middle. Checked against
-## people's real throws (camera and all, scripts/view/player_cam.gd) in tools/view_check.gd: the medium scores from
-## about 27 m, the light 19 m, the heavy 16 m.
+## people's real throws (camera and all, scripts/view/player_cam.gd) in tools/view_check.gd: at the default shot power
+## (Match.SHOT_POWER, 1.2) the medium scores from about 40 m, the light 29 m, the heavy 24 m (27, 19 and 16 at 1).
 static func shot_reach(arm: float, from_y: float) -> float:
 	var g := Ball.GRAVITY
 	var v2 := arm * arm
@@ -668,7 +675,8 @@ static func shot_reach(arm: float, from_y: float) -> float:
 
 
 ## The range line: the farthest you can stand from the hole you attack and still reach it, on the floor and up the
-## mound (higher up you reach a little further). Pieces of line, each a list of surface points; cut at the side glass.
+## mound (higher up you reach a little further). Pieces of line, each a list of surface points; cut at the side glass
+## and the far end glass (a big enough shot power reaches past it: then there's no line).
 static func range_line(arm: float, size: float, side: int) -> Array:
 	var c := Arena.hole_center(side)
 	var pieces: Array = []
@@ -681,7 +689,7 @@ static func range_line(arm: float, size: float, side: int) -> Array:
 			r = shot_reach(arm, Arena.ground_y(c.x + d.x * r, c.z + d.y * r) + 1.15 * size)
 		var x := c.x + d.x * r
 		var z2 := c.z + d.y * r
-		if absf(x) > Arena.HALF_WID - 0.15:
+		if absf(x) > Arena.HALF_WID - 0.15 or absf(z2) > Arena.end_z() - 0.15:
 			if cur.size() > 1:
 				pieces.append(cur)
 			cur = []
@@ -694,6 +702,7 @@ static func range_line(arm: float, size: float, side: int) -> Array:
 
 func _build_range() -> void:
 	_range_role = me.role
+	_range_arm = m.arm_of(me)
 	if _range == null:
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -713,18 +722,18 @@ func _build_range() -> void:
 		_range_label.top_level = true
 		add_child(_range_label)
 	var side := Match.attack_side(me.team)
-	_range.mesh = range_mesh(me.arm, me.size, side)
+	_range.mesh = range_mesh(_range_arm, me.size, side)
 	# Painted just inside the line, straight in front of the hole, reading the right way up from behind it.
-	var r := reach_of(me.arm, me.size)
+	var r := reach_of(_range_arm, me.size)
 	_range_label.text = "%s REACH  %d m" % [CLASS_OF[me.role].to_upper(), roundi(r)]
 	_range_label.global_transform = label_xform(side, r)
 
 
 ## Where the reach label lies: on the floor just inside the line, straight in front of the hole, reading the right
-## way up for someone behind it facing the hole.
+## way up for someone behind it facing the hole (a reach past the far end glass: just inside that).
 static func label_xform(side: int, r: float) -> Transform3D:
 	var c := Arena.hole_center(side)
-	var z := c.z - side * (r - 1.6)
+	var z := c.z - side * (minf(r, Arena.HOLE_Q + Arena.end_z() - 1.0) - 1.6)
 	return Transform3D(Basis(Vector3(-side, 0, 0), Vector3(0, 0, side), Vector3(0, 1, 0)),
 			Vector3(c.x, Arena.ground_y(c.x, z) + 0.05, z))
 
@@ -751,5 +760,5 @@ func range_state() -> Dictionary:
 	var verts := 0
 	if _range.mesh != null and _range.mesh.get_surface_count() > 0:
 		verts = (_range.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-	return {"role": _range_role, "verts": verts, "visible": _range.visible, "reach": reach_of(me.arm, me.size),
+	return {"role": _range_role, "verts": verts, "visible": _range.visible, "reach": reach_of(_range_arm, me.size),
 			"label": _range_label.text}
