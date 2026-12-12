@@ -38,6 +38,7 @@ func _init() -> void:
 	_truck()
 	_dash()
 	_contact_speed_and_angle()
+	_full_speed_hit()
 	_class_speeds()
 	_class_contact()
 	_people_get_the_ball()
@@ -1939,6 +1940,39 @@ func _contact_speed_and_angle() -> void:
 		ok(hard == c[3], "%s %s (impact %.1f)" % [c[0], "blows them apart" if c[3] else "only bumps", h.impact])
 		if not c[3]:
 			ok(carrier.has_ball and carrier.state == Athlete.State.RUN, "%s: the carrier keeps the ball, on their feet" % c[0])
+
+
+## A heavier robot's sprinting hit blows a lighter one apart (Match.FULL_HIT; 12 Dec, from a play log: the heavy's
+## sprinting tackles square into a medium only bumped it, while the same blew a light apart). Not at a jog, not on a
+## robot as heavy, and the medium on a medium stays a bump as before.
+func _full_speed_hit() -> void:
+	# [what, tackler, target, run-up as a share of the tackler's top speed, sprinting, blown apart]
+	var cases := [
+		["the heavy sprinting at 60% of top speed into a medium's side", 0, 4, 0.60, true, true],
+		["the heavy jogging at 45% into a medium's side", 0, 4, 0.45, false, false],
+		["the heavy sprinting at 60% into the other heavy", 0, 3, 0.60, true, false],
+		["a medium sprinting at 75% into a medium", 1, 4, 0.75, true, false],
+	]
+	for c in cases:
+		var m := fresh()
+		var tackler := m.athletes[c[1]]
+		var target := m.athletes[c[2]]
+		target.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		target.vel = Vector3.ZERO
+		give(m, target)
+		var top := Athlete.SPRINT_SPEED * tackler.sprint_mult * tackler.speed_mult
+		tackler.spawn(0.0, -2.4, Vector3(0, 0, 1))
+		tackler.vel = Vector3(0, 0, 1) * top * c[3]
+		var evs := run(m, 0.5, func(i):
+			tackler.intent.move = Vector3(0, 0, 1)
+			tackler.intent.sprint = c[4]
+			tackler.intent.tackle = i == 0)
+		var h := find(evs, "hit")
+		if h.is_empty():
+			h = find(evs, "bump")   # the medium's shoulder: a bump
+			h["hard"] = false
+		ok(not h.is_empty() and h.hard == c[5], "%s %s (impact %.1f, HARD_HIT %.1f)" % [c[0],
+				"blows it apart" if c[5] else "only bumps", h.get("impact", 0.0), Match.HARD_HIT])
 
 
 func _class_speeds() -> void:
