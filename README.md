@@ -3,7 +3,8 @@
 3v3 robot ramp-ball. Carry the ball, pass it, and drop it into the hole on top of the other team's mound: throw it in from
 anywhere for **2**, or sprint up the ramp, launch off the lip and **dunk** for **3**. A sprinting tackle into
 someone's side blows them apart (they reassemble a second later); slow or glancing ones just bump. Couch multiplayer: the keyboard + mouse and every gamepad that joins play one robot
-each in third person (the screen splits), and bots play the rest.
+each in third person (the screen splits), and bots play the rest. Online too: one PC hosts, others join it from their
+own PCs (see Playing online), each with its own couch.
 
 Godot 4.7.1. Double-click `play.bat`, or open the folder in Godot and press F5.
 
@@ -30,6 +31,50 @@ On a Deck (Steam sets `SteamDeck=1`), or a Linux screen smaller than the 1600x90
 Borderless full screen, not a window (`Settings.start_display`); the saved Display setting wins after that. At
 1280x800 the canvas is 1600x1000 (`stretch/aspect="expand"`), and `tools/ui_shot.gd` lays every screen out at that
 size too. On Linux, settings and play logs are in `~/.local/share/godot/app_userdata/Slampipe`.
+
+## Playing online
+
+One PC hosts and runs the match and the bots; other PCs join it over the internet or the home network, and each of
+their people plays a robot from there. Every PC keeps its couch: two people on the host's PC, one at a friend's house
+and bots for the other three all works.
+
+- **Host** (front menu): the join screen opens with a gold line on top: this PC's addresses (its Tailscale one first,
+  then the home-network one) and the port. Read one out to whoever joins. People from other PCs show up on the cards
+  as "Online: Gamepad 1" and the like, and pick their team and robot themselves. The host picks the bot skill and
+  starts, and at the final score it's the host's Rematch or Change teams. The host pausing pauses everyone. Stop
+  hosting (Back on the join screen, or leaving from the pause menu or the final score) sends everyone else back to
+  their front menu with a note saying so.
+- **Join** (front menu): type the host's address (like `100.101.102.103` or `192.168.1.20`; a name works too) and the
+  port if the host changed it, then Connect. The keypad under the boxes types digits and dots with a gamepad (on a
+  Steam Deck, Steam + X opens its keyboard); the last hosts you joined are buttons under it. Once in, you're on the
+  host's join screen: A / Space takes a card as usual, and the host starts. Pausing doesn't stop the match for
+  anyone: a bot plays your robot until you resume. Leave the game hands your robot to a bot for good. If the
+  connection drops or the host stops, you're back on the front menu with a note saying why.
+- **The same release on every PC.** A game of another build is turned away: "Update your game: the host has 1a2b3c4,
+  you have 5d6e7f8." Get the newest zip from the Releases page.
+
+**Connecting over the internet.** The easy way is [Tailscale](https://tailscale.com) (free): both people install it
+and the host shares their PC with the other person's Tailscale account (or invites them to their tailnet). Nothing to
+change on the router. The host's join screen then shows its Tailscale address (100.x.x.x): that's what the other
+person types. Without Tailscale, the host's router has to forward **UDP port 7777** (the Online port setting) to the
+host PC's home-network address (shown on the join screen), and the other person types the host's public IP address
+(search "what is my IP" on the host PC). Some internet providers share one public address between customers (CGNAT);
+forwarding can't work there, and Tailscale still does.
+
+**In the same house** nothing is needed: type the home-network address the host's join screen shows.
+
+**Windows Firewall.** The first time a PC hosts (sometimes when it joins), Windows asks whether Slampipe may use the
+network: tick Private networks and click Allow. Clicked Cancel, or nobody can connect? Windows Security > Firewall &
+network protection > Allow an app through firewall > Change settings, find Slampipe (or Godot when it runs from the
+editor) and tick Private. If joining over Tailscale still doesn't work, tick Public too (Windows may count the
+Tailscale network as a public one).
+
+What goes over the network: the host sends each joining PC a snapshot of the match 60 times a second (only what
+changed: about 360 bytes each, some 25 kB/s with the packets' own headers), and the goals, hits and other events
+reliably; each joining PC sends its people's controls 60 times a second (about 5 kB/s with the headers). There's no prediction yet: on
+a joining PC your robot answers your stick after a round trip to the host and back, plus about 70 ms, the jitter
+buffer that keeps the picture smooth. Only the throw's power bar is counted on your own PC (how long you've held
+throw), so the power you let go at is the power the host throws with.
 
 ## The arena
 
@@ -97,7 +142,7 @@ also shows by itself for a few seconds at the first kickoff. F11 or Alt+Enter sw
 Everything works with the mouse, the keyboard (arrows or WASD, Enter / Space, Esc to go back) and any gamepad (stick
 or d-pad, A, B to go back); whatever has focus glows cyan.
 
-- **Front menu**: Play, Practice, Watch bots, How to play, Settings, Quit.
+- **Front menu**: Play, Practice, Watch bots, Host and Join (online, see Playing online), How to play, Settings, Quit.
 - **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
   (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
 - **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
@@ -108,6 +153,10 @@ or d-pad, A, B to go back); whatever has focus glows cyan.
   Backspace (or Back on a gamepad) leaves to the front menu.
 - **Final score**: Rematch (Enter / Start), Change teams (Esc / Back: the join screen), Main menu.
 - **How to play**: the rules in a few short lines (scoring, throwing, power and fakes, hits, passing).
+- **Join an online game** (Join): the host's address and port, a keypad for gamepads, the recent hosts and how the
+  connection is going (its own Back stops trying). Online, the join screen, pause menu and final score say who hosts,
+  and a joining PC's have no Start, Watch bots, Rematch or Change teams (the host's). When online play ends, a note
+  says why (the host left, the connection dropped, another version) over the front menu.
 
 During play the screen only carries the score and clock, banners, toasts, and on each person's own view the
 crosshair with its power and stamina bars, their ability (gold when ready, grey with the seconds left) and, on a
@@ -166,6 +215,7 @@ From the front menu or the pause menu. Saved as you change them to
 | Replays | On / Off: the replay after every score in a match (On) |
 | Music volume | Off to 100% (70%): the Music bus |
 | Effects volume | Off to 100% (90%): the SFX bus (every sound effect, menu clicks too) |
+| Online port | 1024 to 65535 (7777): the UDP port a host listens on and Join fills in (`--port=` sets it for one run) |
 
 Headless runs (tests, tools, smoke runs) never read or write the settings file: they always play with the defaults.
 
@@ -435,6 +485,13 @@ lines record each setting and every throw's result, and `tools/session_report.py
 
 - `scripts/sim/`: the game as plain maths, no nodes: `arena.gd` (the surface), `athlete.gd` (movement and states),
   `ball.gd`, `match.gd` (rules), `bot.gd` (AI), `intent.gd` (what a player wants this tick).
+- `scripts/net/`: online play. `net.gd`: hosting and joining (Godot's ENet, UDP, no RPCs), the version check, the
+  lobby across PCs, each joining PC's controls to the host (latest wins; quiet for half a second, away in the pause
+  menu, or gone: a bot plays the robot), the host's snapshots and events out, and on a joining PC the jitter buffer
+  that draws the host's match a few ticks behind (its own Match, never stepped: written from snapshots, so the
+  views, HUD, sounds and replays work as they do on the host; only its own robots' throw wind-up is counted there).
+  `snap.gd`: the snapshot codec (the match, ball, robots and intents found by their properties, like the replay tape;
+  only what changed lately, positions to the millimetre). `game.gd` calls into it at a few points; the sim (`scripts/sim/`) doesn't know it exists.
 - `scripts/audio.gd`: music and sound effects (the Sound section above); `default_bus_layout.tres` its buses.
 - `scripts/view/`: what you see: arena, robots, ball, HUD; `camera_rig.gd` (broadcast camera), `player_cam.gd` (a
   person's third-person camera), `split_screen.gd` (who sees what: full screen or split cells, all rendering the one
@@ -453,11 +510,15 @@ lines record each setting and every throw's result, and `tools/session_report.py
   goal, draws everything where and as it was recorded, full screen on its own camera, puts the sim and every live
   view back exactly, skips (Space, Enter, click), pauses, none in practice or with the setting off, the match-ending
   goal, and that the same seed ends in exactly the same state with and without replays.
+  `tools/net_check.py`: online play end to end: a host and a client on this PC over 127.0.0.1 (two people on each),
+  plus a game of another build; checks the client gets in and plays two robots on the host, its input moves them,
+  its picture matches the host's to the centimetre, goals reach it with their sounds and replay, leaving hands its
+  robots to bots, the other build is turned away, and what the host sends a client a second.
   `tools/robot_check.gd`: blows robots apart and checks the pieces scatter, stay in the arena and fly home;
   `tools/robot_render.py` renders its line-up (`docs/renders/`). `tools/view_check.gd`: for 1-6 people checks the
   split cells, each person's camera and aim, and that the cameras stay inside the glass and above the surfaces,
-  then the menus, the pause menu, the join screen and the settings (the ticks a goal's replay holds the match are
-  left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
+  then the menus, the pause menu, the join screen, online's Host / Join menus with a gamepad and the settings (the
+  ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
@@ -479,6 +540,9 @@ Godot_console --headless --path . --script res://tools/replay_check.gd -- --x
 Godot_console --headless --path . --script res://tools/sound_check.gd -- --x
 Godot_console --headless --path . --script res://tools/ui_shot.gd -- <out_dir> [--size=1600x900,1280x720] [--only=front,lobby]
 python tools/ui_shot.py <out_dir>                                    (draws the layouts ui_shot.gd wrote)
+python tools/net_check.py [--keep=<dir>]                             (online play end to end, under a minute)
+Godot_console --headless --path . -- --host --humans=1 --start-when=1 --quit-after=60
+Godot_console --headless --path . -- --join=127.0.0.1 --humans=1 --quit-after=50
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=hit --cam=close
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=dunk --cam=player --who=1
 Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> --shot=replay --kind=dunk --tau=-0.2
@@ -487,7 +551,13 @@ blender -b --factory-startup --python tools/render_shot.py -- <out_dir>/hit_clos
 
 Flags after `--`: `--bots` (watch six bots), `--quick` (keyboard + mouse plays orange's dasher), `--sandbox`
 (practice), `--humans=N`, `--skill=0..1`, `--quit-after=SECONDS`, `--log-dir=PATH`. The first four skip the menus;
-with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`). The smoke line also
+with none of them the game opens on the front menu (a smoke run then ends with `mode MENU`).
+Online: `--host` (host from the start: the join screen, with the `--humans` people on it), `--join=ADDRESS[:PORT]`,
+`--port=N`, `--start-when=N` (the host starts once N spots are taken from other PCs), `--net-test` (log positions
+every 10 host ticks and the goals; the client's first robot sprints to its own end for 1.5 s once play starts; a test
+host stops 6 s after the last PC left), `--net-goal-at=SECONDS` (a test host drops the ball into a hole then, until a
+goal counts), `--net-rematch-at=SECONDS` (a host starts a rematch that far into the match), `--net-build=X` (pretend to be build X), `--leave-after=SECONDS` or
+`--leave-after=goal` (a client leaves then, or 12 s after the first goal). The smoke line adds what online play did. The smoke line also
 counts the replays shown (`--fixed-fps 60 -- --bots --quit-after=45` plays fast and always has some).
 
 `docs/renders/ui_*.png` are `ui_shot` mock-ups of the menus and the HUD: flat drawings of the real layout (every

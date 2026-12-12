@@ -10,13 +10,19 @@ extends CanvasLayer
 ## device does its own thing (join, pick a team and a robot), so nothing has focus and Game reads the devices; its
 ## buttons are for the mouse.
 ##
+## Online play (scripts/net/net.gd): Host and Join on the front menu; the join screen ("join": address, port, a
+## keypad for gamepads, recent hosts, the connection's status); the join screen, pause menu and final score say who
+## hosts and leave out what only the host decides (update_online); "notice" says why online play ended.
+##
 ## For tools: show_screen(name), press(id), state().
 
 const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
-const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over"]
+const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over", "join", "notice"]
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
 		["pad_sens", "Gamepad look sensitivity"], ["invert_y", "Invert look up / down"], ["hints", "Help hints"],
-		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"]]
+		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"],
+		["net_port", "Online port (host and join)"]]
+const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 
 var game: Node                 # scripts/game.gd
 var screen := ""               # the one showing ("": none, the match is on)
@@ -39,6 +45,19 @@ var _skill_chips: Array[Button] = []
 var _lobby_hint: Label
 var _over_title: Label
 var _over_score: Label
+var _footers := {}             # screen name -> its prompts along the bottom
+var _online := {"role": ""}    # update_online's last
+var _lobby_online: Label
+var _lobby_online_sub: Label
+var _over_note: Label
+var _pause_note: Label
+var _addr: LineEdit
+var _port: LineEdit
+var _type_into: LineEdit       # the box the keypad types into (the last one in focus)
+var _recent_row: HBoxContainer
+var _join_status: Label
+var _notice_title: Label
+var _notice_text: Label
 
 
 func _ready() -> void:
@@ -56,6 +75,8 @@ func _ready() -> void:
 	_build_controls()
 	_build_pause()
 	_build_over()
+	_build_join()
+	_build_notice()
 	for k in _screens:
 		(_screens[k] as Control).visible = false
 
@@ -72,9 +93,13 @@ func show_screen(name: String) -> void:
 		_refresh_settings()
 	elif name == "practice":
 		_refresh_practice()
+	elif name == "join":
+		_refresh_join()
 	var f: Control = _first.get(name)
 	if f != null and f.is_inside_tree():
 		f.grab_focus()
+		if f is LineEdit and f.has_method("edit"):
+			f.call("edit")   # type straight away
 	elif _root.is_inside_tree():
 		var owner := get_viewport().gui_get_focus_owner()
 		if owner != null:
@@ -94,13 +119,23 @@ func back() -> bool:
 			_log("back")
 			show_screen("front")
 			return true
+		"join":
+			AUDIO.ui("back")
+			_log("back")
+			game.net.stop()   # stop trying to connect
+			show_screen("front")
+			return true
+		"notice":
+			AUDIO.ui("back")
+			show_screen("front")
+			return true
 	return false
 
 
 ## A button, by its id (the buttons call this; tools can too).
 func press(id: String) -> void:
 	game.swallow()
-	AUDIO.ui("back" if id in ["back", "lobby_back", "leave", "over_menu"] else "accept")
+	AUDIO.ui("back" if id in ["back", "lobby_back", "leave", "over_menu", "join_back"] else "accept")
 	_log(id)
 	match id:
 		"play":
@@ -134,12 +169,35 @@ func press(id: String) -> void:
 			game.lobby_start(last_dev)
 		"lobby_back":
 			game.enter_menu()
+		"host":
+			game.host_game()
+		"join":
+			show_screen("join")
+		"join_connect":
+			game.join_game(_addr.text, int(_port.text) if _port.text.strip_edges().is_valid_int() else -1)
+			_refresh_join()
+		"join_back":
+			back()
+		"notice_ok":
+			show_screen("front")
 		_:
 			if id.begins_with("robot_"):
 				practice.role = id.substr(6)
 				_refresh_practice()
 			elif id.begins_with("skill_"):
-				game.set_skill(int(id.substr(6)))
+				if not game.net.is_client():
+					game.set_skill(int(id.substr(6)))
+			elif id.begins_with("key_"):
+				_keypad(id.substr(4))
+			elif id.begins_with("recent_"):
+				var list := Net.recent()
+				var i := int(id.substr(7))
+				if i < list.size():
+					var item := String(list[i])
+					_addr.text = item.get_slice(":", 0)
+					_port.text = item.get_slice(":", 1) if item.count(":") == 1 else str(Settings.val("net_port"))
+					game.join_game(_addr.text, int(_port.text))
+					_refresh_join()
 
 
 func state() -> Dictionary:
@@ -152,7 +210,8 @@ func state() -> Dictionary:
 	for s in _slots:
 		slots.append({"who": (s.who as Label).text, "dev": (s.dev as Label).text})
 	return {"screen": screen, "focus": focus, "practice": practice.duplicate(), "from": _from, "slots": slots,
-			"over": _over_title.text, "device": _practice_dev.text}
+			"over": _over_title.text, "device": _practice_dev.text, "online": _online.duplicate(),
+			"join_status": _join_status.text, "notice": _notice_text.text}
 
 
 func _log(pick: String) -> void:
@@ -254,9 +313,13 @@ func _title(text: String, variation: String = "H1") -> Label:
 	return l
 
 
-## The prompts along the bottom edge of a screen.
+## The prompts along the bottom edge of a screen (again: they replace the last ones).
 func _footer(name: String, prompts: Array) -> void:
+	if _footers.has(name):
+		(_screens[name] as Control).remove_child(_footers[name])
+		(_footers[name] as Node).queue_free()
 	var h := UiTheme.hbox(26)
+	_footers[name] = h
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	h.offset_top = -58
@@ -281,14 +344,27 @@ func _build_front() -> void:
 	var sub := _title("3v3 robot ramp-ball", "H2")
 	sub.add_theme_color_override("font_color", UiTheme.GOLD)
 	v.add_child(sub)
-	var gap := Control.new()
-	gap.custom_minimum_size.y = 18
-	v.add_child(gap)
-	var col := UiTheme.vbox(10)
+	var col := UiTheme.vbox(6)   # seven rows (Host and Join share one) over the footer on a 16:9 screen
 	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(col)
-	for it in [["play", "PLAY"], ["practice", "PRACTICE"], ["watch", "WATCH BOTS"], ["howto", "HOW TO PLAY"],
-			["settings", "SETTINGS"], ["quit", "QUIT"]]:
+	for it in [["play", "PLAY"], ["practice", "PRACTICE"], ["watch", "WATCH BOTS"], ["online", ""],
+			["howto", "HOW TO PLAY"], ["settings", "SETTINGS"], ["quit", "QUIT"]]:
+		if it[0] == "online":
+			# Online play: two half-width buttons side by side.
+			var row := UiTheme.hbox(10)
+			for o in [["host", "HOST"], ["join", "JOIN"]]:
+				var ob := _button(o[0], o[1], 185)
+				ob.focus_entered.connect(_front_focus.bind(o[0]))
+				row.add_child(ob)
+			# Left / right between the two (the nearest control to the right of Host is the wide button above).
+			var hb: Button = _buttons["host"]
+			var jb: Button = _buttons["join"]
+			hb.focus_neighbor_right = hb.get_path_to(jb)
+			hb.focus_neighbor_left = hb.get_path_to(hb)
+			jb.focus_neighbor_left = jb.get_path_to(hb)
+			jb.focus_neighbor_right = jb.get_path_to(jb)
+			col.add_child(row)
+			continue
 		var b := _button(it[0], it[1])
 		b.focus_entered.connect(_front_focus.bind(it[0]))
 		col.add_child(b)
@@ -423,6 +499,14 @@ func _build_lobby() -> void:
 	v.add_child(_title("JOIN THE MATCH"))
 	_lobby_hint = _title("", "Dim")
 	v.add_child(_lobby_hint)
+	_lobby_online = _title("", "Head")
+	_lobby_online.add_theme_font_size_override("font_size", UiTheme.F_BODY)
+	_lobby_online.add_theme_color_override("font_color", UiTheme.GOLD)
+	_lobby_online.visible = false
+	v.add_child(_lobby_online)
+	_lobby_online_sub = _title("", "Small")
+	_lobby_online_sub.visible = false
+	v.add_child(_lobby_online_sub)
 	var cols := UiTheme.hbox(40)
 	cols.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(cols)
@@ -451,10 +535,23 @@ func _build_lobby() -> void:
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	btns.add_child(_button("lobby_start", "START", 300, false))
 	btns.add_child(_button("watch_lobby", "WATCH BOTS", 240, false, "watch"))
-	btns.add_child(_button("lobby_back", "BACK", 200, false))
+	btns.add_child(_button("lobby_back", "BACK", 260, false))
 	v.add_child(btns)
-	_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
-			["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""], ["Practice", "P", "Y"]])
+	_lobby_footer()
+
+
+func _lobby_footer() -> void:
+	match String(_online.role):
+		"host":
+			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
+					["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""]])
+		"client":
+			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
+					["Leave / back", "Esc", "B"]])
+		_:
+			_footer("lobby", [["Join", "Space", "A"], ["Team", "A D", "L stick"], ["Robot", "W S", "L stick"],
+					["Start", "Enter", "Start"], ["Leave / back", "Esc", "B"], ["Watch bots", "F2", ""],
+					["Practice", "P", "Y"]])
 
 
 func _slot_card(role: String) -> PanelContainer:
@@ -516,7 +613,9 @@ func update_lobby(rows: Array, skill_i: int, pads: int) -> void:
 			_skill_chips[i].remove_theme_stylebox_override("normal")
 			_skill_chips[i].remove_theme_color_override("font_color")
 	var pad_text := "no gamepad connected" if pads == 0 else ("1 gamepad connected" if pads == 1 else "%d gamepads connected" % pads)
-	if people == 0:
+	if _online.role == "client":
+		_lobby_hint.text = "Press Space (keyboard + mouse) or A (gamepad) to join.   The host starts.   (%s)" % pad_text
+	elif people == 0:
 		_lobby_hint.text = "Press Space (keyboard + mouse) or A (gamepad) to join.   Bots fill the empty spots.   (%s)" % pad_text
 	else:
 		_lobby_hint.text = "%d playing.   Bots fill the empty spots.   (%s)" % [people, pad_text]
@@ -530,7 +629,7 @@ func _build_settings() -> void:
 	inner.add_child(_title("SETTINGS"))
 	for it in SETTING_ROWS:
 		var o := UiOption.new(it[1], it[0], 700)
-		o.custom_minimum_size.y = 48   # ten rows and the buttons fit over the footer on a 16:9 screen
+		o.custom_minimum_size.y = 44   # eleven rows and the buttons fit over the footer on a 16:9 screen
 		o.set_meta("id", "set_" + it[0])
 		o.stepped.connect(_setting_step.bind(it[0]))
 		inner.add_child(o)
@@ -617,6 +716,11 @@ func _build_pause() -> void:
 	inner.add_child(_title("PAUSED"))
 	for it in [["resume", "RESUME"], ["controls_p", "CONTROLS"], ["settings_p", "SETTINGS"], ["leave", "LEAVE TO MENU"]]:
 		inner.add_child(_button(it[0], it[1], 360, true, String(it[0]).trim_suffix("_p")))
+	_pause_note = _para("", 360)
+	_pause_note.theme_type_variation = "Small"
+	_pause_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_pause_note.visible = false
+	inner.add_child(_pause_note)
 	v.add_child(_panel(inner))
 	_first["pause"] = _buttons["resume"]
 	_footer("pause", [["Resume", "Esc", "Start"], ["Select", "Enter", "A"], ["Leave to menu", "Backspace", "Back"]])
@@ -632,12 +736,184 @@ func _build_over() -> void:
 	inner.add_child(_over_score)
 	for it in [["rematch", "REMATCH"], ["over_teams", "CHANGE TEAMS"], ["over_menu", "MAIN MENU"]]:
 		inner.add_child(_centered(_button(it[0], it[1], 360)))
+	_over_note = _title("", "Small")
+	_over_note.visible = false
+	inner.add_child(_over_note)
 	v.add_child(_panel(inner))
 	_first["over"] = _buttons["rematch"]
 	_footer("over", [["Rematch", "Enter", "Start"], ["Change teams", "Esc", "Back"]])
+
+
+## Online play's lines and what only the host decides: info {role: "" / "host" / "client", line, sub} (Game).
+## A client's join screen has no Start or Watch bots and its Back leaves; its final score has no Rematch or Change
+## teams (the host picks) and Main menu leaves; its pause menu says the match goes on.
+func update_online(info: Dictionary) -> void:
+	var role := String(info.get("role", ""))
+	var changed := role != String(_online.get("role", ""))
+	_online = info.duplicate()
+	var on := role != ""
+	_lobby_online.visible = on
+	_lobby_online_sub.visible = on
+	_lobby_online.text = String(info.get("line", ""))
+	_lobby_online_sub.text = String(info.get("sub", ""))
+	var client := role == "client"
+	(_buttons["lobby_start"] as Button).visible = not client
+	(_buttons["watch_lobby"] as Button).visible = not client
+	(_buttons["lobby_back"] as Button).text = "LEAVE" if client else ("STOP HOSTING" if role == "host" else "BACK")
+	for c in _skill_chips:
+		c.disabled = client
+	(_buttons["rematch"] as Button).visible = not client
+	(_buttons["over_teams"] as Button).visible = not client
+	(_buttons["over_menu"] as Button).text = "LEAVE" if client else ("STOP HOSTING" if role == "host" else "MAIN MENU")
+	_first["over"] = _buttons["over_menu"] if client else _buttons["rematch"]
+	_over_note.visible = on
+	_over_note.text = "Waiting for the host: rematch or change teams." if client \
+			else ("Online: everyone who joined plays the rematch too." if on else "")
+	(_buttons["leave"] as Button).text = "LEAVE THE GAME" if client else ("STOP HOSTING" if role == "host" else "LEAVE TO MENU")
+	_pause_note.visible = on
+	_pause_note.text = "Online: the match goes on while you're in here. A bot plays your robot until you resume." \
+			if client else ("Online: the match is paused for everyone." if on else "")
+	if changed:
+		_lobby_footer()
+		if client:
+			_footer("over", [["Leave", "Esc", "Back"]])
+		else:
+			_footer("over", [["Rematch", "Enter", "Start"], ["Change teams", "Esc", "Back"]])
 
 
 func show_end(title: String, score: String, color: Color) -> void:
 	_over_title.text = title
 	_over_title.add_theme_color_override("font_color", color)
 	_over_score.text = score
+
+
+# --- online: joining, notices ---
+
+func _build_join() -> void:
+	var v := _screen("join", 0.7)
+	var inner := UiTheme.vbox(12)
+	inner.add_child(_title("JOIN AN ONLINE GAME"))
+	inner.add_child(_centered(_para("Type the address the host reads out from their join screen: over the internet "
+			+ "their Tailscale address (100.x.x.x), at home the home-network one (like 192.168.1.20).", 860)))
+	var row := UiTheme.hbox(14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var al := UiTheme.label("Address")
+	al.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(al)
+	_addr = LineEdit.new()
+	_addr.custom_minimum_size = Vector2(440, 58)
+	_addr.placeholder_text = "100.x.x.x or a name"
+	_addr.set_meta("id", "join_addr")
+	_addr.text_submitted.connect(func(_t): press("join_connect"))
+	_addr.focus_entered.connect(func(): _type_into = _addr)
+	row.add_child(_addr)
+	var pl := UiTheme.label("Port")
+	pl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(pl)
+	_port = LineEdit.new()
+	_port.custom_minimum_size = Vector2(130, 58)
+	_port.max_length = 5
+	_port.set_meta("id", "join_port")
+	_port.text_submitted.connect(func(_t): press("join_connect"))
+	_port.focus_entered.connect(func(): _type_into = _port)
+	row.add_child(_port)
+	inner.add_child(row)
+	_addr.focus_neighbor_right = _addr.get_path_to(_port)   # (the nearest control to the right is a key)
+	_port.focus_neighbor_left = _port.get_path_to(_addr)
+	_type_into = _addr
+	# A keypad, for typing an address with a gamepad (or the mouse).
+	var keys := UiTheme.hbox(6)
+	keys.alignment = BoxContainer.ALIGNMENT_CENTER
+	for k in KEYPAD:
+		var b := _button("key_" + k, k, 80 if k == "DEL" else 56)
+		b.custom_minimum_size.y = 50
+		keys.add_child(b)
+	inner.add_child(keys)
+	_recent_row = UiTheme.hbox(8)
+	_recent_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_child(_recent_row)
+	_join_status = _title("", "Dim")
+	_join_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_join_status.custom_minimum_size.x = 900
+	inner.add_child(_centered(_join_status))
+	var btns := UiTheme.hbox(18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_child(_button("join_connect", "CONNECT", 300))
+	btns.add_child(_button("join_back", "BACK", 220))
+	inner.add_child(btns)
+	v.add_child(_panel(inner))
+	_first["join"] = _addr
+	var deck := OS.get_environment("SteamDeck") == "1"
+	_footer("join", [["Move", "Tab", "D-pad"], ["Connect", "Enter", ""], ["Back", "Esc", "B"],
+			["Keyboard", "", "Steam + X"] if deck else ["Type", "Keyboard", "Keypad"]])
+
+
+## The join screen as it is now: the port box, recent hosts, the connection's status.
+func _refresh_join() -> void:
+	if _port.text.strip_edges() == "":
+		_port.text = str(Settings.val("net_port"))
+	for c in _recent_row.get_children():
+		_recent_row.remove_child(c)
+		c.queue_free()
+	var list := Net.recent()
+	if not list.is_empty():
+		var rl := UiTheme.label("Recent", "Small")
+		rl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		_recent_row.add_child(rl)
+		for i in mini(list.size(), 4):
+			var b := _button("recent_%d" % i, String(list[i]), 210)
+			b.custom_minimum_size.y = 44
+			b.add_theme_font_size_override("font_size", UiTheme.F_SMALL)
+			_recent_row.add_child(b)
+	if _addr.text == "" and not list.is_empty():
+		_addr.text = String(list[0]).get_slice(":", 0)
+	_show_join_status()
+
+
+func _show_join_status() -> void:
+	var net: Net = game.net if game != null else null
+	var s := "" if net == null else net.status
+	var bad := net != null and net.status_bad
+	if s == "":
+		s = "Over the internet both of you need Tailscale (free), or the host forwards UDP port %d: see the README." \
+				% int(Settings.val("net_port"))
+	_join_status.text = s
+	_join_status.add_theme_color_override("font_color", Color(1.0, 0.55, 0.45) if bad else UiTheme.DIM)
+
+
+## A keypad key: a digit or a dot into the box last in focus, or DEL.
+func _keypad(k: String) -> void:
+	var box := _type_into if _type_into != null else _addr
+	if k == "DEL":
+		box.text = box.text.left(maxi(box.text.length() - 1, 0))
+	elif box == _port and not k.is_valid_int():
+		return
+	else:
+		box.text += k
+	box.caret_column = box.text.length()
+
+
+func _process(_dt: float) -> void:
+	if screen == "join" and _join_status != null:
+		_show_join_status()
+
+
+func _build_notice() -> void:
+	var v := _screen("notice", 0.7)
+	var inner := UiTheme.vbox(14)
+	_notice_title = _title("", "H1")
+	inner.add_child(_notice_title)
+	_notice_text = _para("", 760)
+	_notice_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	inner.add_child(_notice_text)
+	inner.add_child(_centered(_button("notice_ok", "OK", 240)))
+	v.add_child(_panel(inner))
+	_first["notice"] = _buttons["notice_ok"]
+	_footer("notice", [["OK", "Enter", "A"], ["Back", "Esc", "B"]])
+
+
+## Says why online play ended (or couldn't start), over the front menu: OK goes back to it.
+func notice(title: String, text: String) -> void:
+	_notice_title.text = title
+	_notice_text.text = text
+	show_screen("notice")

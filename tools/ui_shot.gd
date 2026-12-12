@@ -15,7 +15,9 @@ const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
 const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1280, 800)]
 const SCENES := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "pause_controls", "over",
-		"hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad"]
+		"hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad", "join", "join_error",
+		"host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
+const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
 var _problems := 0
@@ -78,6 +80,10 @@ func _shoot(scene: String, size: Vector2i) -> void:
 	await process_frame
 	var hud: Hud = game.hud
 	var menus: Menus = game.menus
+	# Online screens: stand-in addresses and recent hosts (the real ones differ from PC to PC).
+	Net.fake_ips = [{"ip": "100.101.102.103", "kind": "tailscale", "name": "Tailscale"},
+			{"ip": "192.168.100.200", "kind": "home", "name": "Wi-Fi"}]
+	Net.fake_recent = ["100.101.102.103", "192.168.100.200:7780", "brothers-pc"]
 	match scene:
 		"front":
 			pass
@@ -93,6 +99,42 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game._refresh_lobby()
 		"settings", "howto", "controls":
 			menus.press(scene)
+		"join":
+			menus.press("join")
+		"join_error":
+			menus.press("join")
+			game.net.status = "No answer from 100.101.102.103, port 7777. Check the address, that the host picked Host " \
+					+ "and is on the join screen, and Tailscale or the port forwarding (see the README)."
+			game.net.status_bad = true
+			game.step_frame(DT)
+		"notice":
+			menus.notice("DISCONNECTED", "The host left the game.")
+		"host_lobby", "host_over":
+			game.host_game(NET_PORT)
+			game._join("kb1")
+			game.joined.append({"device": "net5:kb1", "team": 1, "slot": 0, "tag": "P2"})
+			game.joined.append({"device": "net5:pad0", "team": 1, "slot": 2, "tag": "P3"})
+			game._refresh_lobby()
+			if scene == "host_over":
+				game._start_match()
+				_run(game, 1.0)
+				game.m.score = [7, 5]
+				game.m.clock = 0.01
+				_run(game, 0.2)
+		"client_lobby", "client_pause", "client_over":
+			_fake_client(game)
+			var roster := [{"device": "kb1", "team": 0, "slot": 1, "tag": "P1"},
+					{"device": "net5:kb1", "team": 1, "slot": 0, "tag": "P2"},
+					{"device": "net6:pad0", "team": 1, "slot": 2, "tag": "P3"}]
+			game.net_lobby({"joined": roster, "skill": 2})
+			if scene != "client_lobby":
+				game.net_start({"seed": 3, "roster": roster, "skill": 2})
+				hud.hide_card()
+				if scene == "client_pause":
+					game.pause()
+				else:
+					game.m.score = [5, 7]
+					game._show_over()
 		"pause", "pause_controls", "over", "hud1", "hud1_card":
 			game._join("kb1")
 			game._start_match()
@@ -161,6 +203,15 @@ func _shoot(scene: String, size: Vector2i) -> void:
 	game.queue_free()
 	await process_frame
 	await process_frame
+
+
+## A client of a host that isn't there: the role, its id and the host's address, no connection (nothing is sent).
+func _fake_client(game) -> void:
+	var net: Net = game.net
+	net.role = Net.Role.CLIENT
+	net.my_id = 5
+	net.address = "100.101.102.103"
+	net.port = 7777
 
 
 ## A lot on the HUD at once: a goal banner, a toast, a throw being held, some stamina gone, an ability cooling down.
@@ -242,6 +293,19 @@ func _walk(n: Node, layer: int, alpha: float, out: Array, path: Array) -> void:
 		elif c is PanelContainer:
 			keep = true
 			d["box"] = _box(c.get_theme_stylebox("panel"))
+		elif c is LineEdit:
+			var le := c as LineEdit
+			keep = true
+			d["box"] = _box(le.get_theme_stylebox("normal"))
+			if le.has_focus():
+				d["focus"] = _box(le.get_theme_stylebox("focus"))
+			var shown := le.text if le.text != "" else le.placeholder_text
+			if shown != "":
+				_text(d, le, shown, le.get_theme_font("font"), le.get_theme_font_size("font_size"),
+						le.get_theme_color("font_color" if le.text != "" else "font_placeholder_color"))
+				d["halign"] = HORIZONTAL_ALIGNMENT_LEFT
+				d["valign"] = VERTICAL_ALIGNMENT_CENTER
+				d["pad"] = le.get_theme_stylebox("normal").get_minimum_size().x
 		elif c is ColorRect:
 			keep = true
 			d["box"] = {"fill": _col((c as ColorRect).color), "border": [0, 0, 0, 0], "width": 0, "radius": 0}
