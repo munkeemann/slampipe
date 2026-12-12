@@ -18,11 +18,15 @@ extends CanvasLayer
 ## keypad for gamepads, recent hosts, the connection's status); the join screen, pause menu and final score say who
 ## hosts and leave out what only the host decides (update_online); "notice" says why online play ended.
 ##
+## Settings has a DEVELOPER page ("developer", DEV_ROWS): try-out switches and numbers to play with (directional
+## passing and tackles first), each a Settings key in its "developer" section, with RESET TO DEFAULTS for just those.
+##
 ## For tools: show_screen(name), press(id), state().
 
 const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
-const SCREENS := ["front", "practice", "lobby", "settings", "howto", "rules", "controls", "pause", "over", "join",
-		"notice"]
+const SCREENS := ["front", "practice", "lobby", "settings", "developer", "howto", "rules", "controls", "pause", "over",
+		"join", "notice"]
+const SIDE_SCREENS := ["settings", "developer", "controls", "howto", "rules"]   # back goes to where they were opened from
 # The settings screen: every setting's row [key, name], in the order the focus walks them (down the left column, then
 # the right), and how they sit: two columns of groups under a heading each (too many rows for one column on 16:9).
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
@@ -32,6 +36,17 @@ const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse
 const SETTING_COLUMNS := [
 	[["SCREEN AND CONTROLS", ["display", "fov", "mouse_sens", "pad_sens", "invert_y", "hints"]]],
 	[["GAME", ["bot_skill", "shot_power", "pass_speed", "replays"]], ["SOUND AND ONLINE", ["music_vol", "sfx_vol", "net_port"]]],
+]
+# The Developer page (Settings > DEVELOPER): one row per try-out, [group heading, Settings key, name], in the order the
+# focus walks them; a new heading starts where the group changes. Each key lives in Settings.SPEC's "developer"
+# section with its default, range, step, how it reads (fmt) and a line of help (shown under the rows for the row in
+# focus). A new row: its SPEC entry and a line here.
+const DEV_ROWS := [
+	["PASSING", "dir_pass", "Directional passing"],
+	["PASSING", "hoop_wedge", "Hoop wedge (stays a shot)"],
+	["PASSING", "pass_cone", "Teammate cone"],
+	["TACKLES", "dir_tackle", "Directional tackles"],
+	["TACKLES", "contact_arc", "Contact arc"],
 ]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 const LOGO := "res://assets/logo/logo.png"   # the game's logo, the front menu's title (tools/use_logo.py)
@@ -52,7 +67,8 @@ var _robot_cards := {}         # role -> {button, name, tag}
 var _practice_rows := {}       # "foes" / "spot" -> UiOption
 var _practice_text := {}       # "foes" / "spot" -> Label under it
 var _practice_dev: Label
-var _setting_rows := {}        # key -> UiOption
+var _setting_rows := {}        # key -> UiOption (the Developer page's too)
+var _dev_about: Label          # the Developer page: the row in focus, what it does and its range
 var _slots: Array[Dictionary] = []   # join screen, team-then-slot order: {panel, name, sub, line, who, dev, role}
 var _team_notes: Array[Label] = []   # join screen, per team: "No <heavy>: nobody owns the paint" (three people, no heavy)
 var _skill_chips: Array[Button] = []
@@ -85,6 +101,7 @@ func _ready() -> void:
 	_build_practice()
 	_build_lobby()
 	_build_settings()
+	_build_developer()
 	_build_howto()
 	_build_rules()
 	_build_controls()
@@ -99,14 +116,14 @@ func _ready() -> void:
 # --- showing ---
 
 func show_screen(name: String) -> void:
-	if name in ["settings", "controls", "howto", "rules"] and not (screen in ["settings", "controls", "howto", "rules"]):
+	if name in SIDE_SCREENS and not (screen in SIDE_SCREENS):
 		_from = screen if screen != "" else "pause"
 	if name == "rules" and screen != "rules":
 		show_rules_page(0)   # the rules open on their first page
 	screen = name
 	for k in _screens:
 		(_screens[k] as Control).visible = k == name
-	if name == "settings":
+	if name == "settings" or name == "developer":
 		_refresh_settings()
 	elif name == "practice":
 		_refresh_practice()
@@ -125,9 +142,13 @@ func show_screen(name: String) -> void:
 
 ## Esc / B / Back. Returns false when this screen has nowhere to go back to (Game decides).
 func back() -> bool:
-	if screen in ["settings", "controls", "howto", "rules", "practice"]:
+	if screen in SIDE_SCREENS or screen == "practice":
 		AUDIO.ui("back")
 	match screen:
+		"developer":
+			_log("back")
+			show_screen("settings")
+			return true
 		"settings", "controls", "howto", "rules":
 			_log("back")
 			show_screen(_from)
@@ -161,7 +182,7 @@ func press(id: String) -> void:
 			show_screen("practice")
 		"watch":
 			game.watch_bots()
-		"howto", "settings", "controls", "rules":
+		"howto", "settings", "controls", "rules", "developer":
 			show_screen(id)
 		"rules_next":
 			if rules_page >= RulesText.PAGES.size() - 1:
@@ -181,6 +202,11 @@ func press(id: String) -> void:
 			game.apply_settings()
 			Settings.apply_display()
 			_refresh_settings()
+		"dev_reset":
+			Settings.reset_section("developer")
+			game.apply_settings()
+			_refresh_settings()
+			_dev_focus(String(DEV_ROWS[0][1]))
 		"resume":
 			game.resume()
 		"leave", "over_menu":
@@ -749,6 +775,7 @@ func _build_settings() -> void:
 	var btns := UiTheme.hbox(18)
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
 	btns.add_child(_button("settings_reset", "DEFAULTS", 240))
+	btns.add_child(_button("settings_dev", "DEVELOPER", 260, true, "developer"))
 	var b := _button("settings_back", "BACK", 240, true, "back")
 	btns.add_child(b)
 	inner.add_child(btns)
@@ -763,7 +790,7 @@ func _build_settings() -> void:
 			order[i].focus_neighbor_bottom = order[i].get_path_to(order[i + 1])
 			order[i + 1].focus_neighbor_top = order[i + 1].get_path_to(order[i])
 	order[-1].focus_neighbor_bottom = order[-1].get_path_to(_buttons["settings_reset"])
-	for id in ["settings_reset", "settings_back"]:
+	for id in ["settings_reset", "settings_dev", "settings_back"]:
 		var bt: Button = _buttons[id]
 		bt.focus_neighbor_top = bt.get_path_to(order[-1])
 	_first["settings"] = _setting_rows["display"]
@@ -773,6 +800,75 @@ func _build_settings() -> void:
 func _refresh_settings() -> void:
 	for k in _setting_rows:
 		(_setting_rows[k] as UiOption).show_value(Settings.text_of(k), Settings.fraction(k))
+
+
+# --- the Developer page ---
+
+## Settings > DEVELOPER: DEV_ROWS under their headings, a line about the row in focus, RESET TO DEFAULTS and BACK.
+## Up / down walk the rows and on to the buttons; left / right (A D, the d-pad, the stick) change a number or flip a
+## switch, and accept (Enter, Space, A) flips a switch or steps a number on.
+func _build_developer() -> void:
+	var v := _screen("developer", 0.7)
+	var inner := UiTheme.vbox(6)
+	inner.add_child(_title("DEVELOPER"))
+	var note := _title("Try-outs. Off and the defaults are the game as it plays now. Each person's own, online too.",
+			"Small")
+	inner.add_child(note)
+	var col := UiTheme.vbox(6)
+	col.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	inner.add_child(col)
+	var group := ""
+	var order: Array[Control] = []
+	for row in DEV_ROWS:
+		if String(row[0]) != group:
+			group = row[0]
+			var head := MarginContainer.new()
+			head.add_theme_constant_override("margin_left", 18)
+			head.add_theme_constant_override("margin_top", 4)
+			head.add_child(UiTheme.label(group, "Head"))
+			col.add_child(head)
+		var key := String(row[1])
+		var o := UiOption.new(row[2], key, 720)
+		o.custom_minimum_size.y = 44
+		o.set_meta("id", "set_" + key)
+		o.stepped.connect(_setting_step.bind(key))
+		o.focus_entered.connect(_dev_focus.bind(key))
+		col.add_child(o)
+		_setting_rows[key] = o
+		order.append(o)
+	_dev_about = _para("", 760)
+	_dev_about.theme_type_variation = "Small"
+	_dev_about.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_dev_about.custom_minimum_size.y = 52   # two lines, so the page doesn't jump as the focus moves
+	_dev_about.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	inner.add_child(_dev_about)
+	var btns := UiTheme.hbox(18)
+	btns.alignment = BoxContainer.ALIGNMENT_CENTER
+	btns.add_child(_button("dev_reset", "RESET TO DEFAULTS", 340))
+	btns.add_child(_button("dev_back", "BACK", 240, true, "back"))
+	inner.add_child(btns)
+	v.add_child(_panel(inner))
+	for i in order.size():
+		if i + 1 < order.size():
+			order[i].focus_neighbor_bottom = order[i].get_path_to(order[i + 1])
+			order[i + 1].focus_neighbor_top = order[i + 1].get_path_to(order[i])
+	order[-1].focus_neighbor_bottom = order[-1].get_path_to(_buttons["dev_reset"])
+	for id in ["dev_reset", "dev_back"]:
+		var bt: Button = _buttons[id]
+		bt.focus_neighbor_top = bt.get_path_to(order[-1])
+		bt.focus_entered.connect(_dev_focus.bind(""))
+	_first["developer"] = order[0]
+	_dev_focus(String(DEV_ROWS[0][1]))
+	_footer("developer", [["Move", "W S", "D-pad"], ["Change", "A D", "D-pad"], ["Switch", "Enter", "A"],
+			["Back", "Esc", "B"]])
+
+
+## The Developer page's line under the rows: what the row in focus does and its range ("": the buttons' line).
+func _dev_focus(key: String) -> void:
+	if _dev_about == null:
+		return
+	_dev_about.text = Settings.about(key) if key != "" \
+			else "Reset to defaults puts just these back. Saved as you change them, like the other settings."
 
 
 func _setting_step(dir: int, key: String) -> void:

@@ -15,9 +15,10 @@ extends SceneTree
 const GAME := preload("res://scripts/game.gd")
 const DT := 1.0 / 60.0
 const SIZES := [Vector2i(1600, 900), Vector2i(1280, 720), Vector2i(2560, 1440), Vector2i(1280, 800)]
-const SCENES := ["front", "practice", "lobby", "lobby_picks", "settings", "howto", "rules", "controls", "pause",
-		"pause_controls", "over", "hud1", "hud1_card", "hud2", "hud4", "hud6", "replay", "practice_hud", "practice_hud_pad",
-		"join", "join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over", "notice"]
+const SCENES := ["front", "practice", "lobby", "lobby_picks", "settings", "developer", "howto", "rules", "controls",
+		"pause", "pause_controls", "over", "hud1", "hud1_card", "hud1_pass", "hud2", "hud4", "hud6", "replay", "practice_hud",
+		"practice_hud_pad", "join", "join_error", "host_lobby", "client_lobby", "client_pause", "client_over", "host_over",
+		"notice"]
 const NET_PORT := 7799   # host_lobby really hosts (on this port, closed again straight after)
 
 var _out := ""
@@ -118,6 +119,9 @@ func _shoot(scene: String, size: Vector2i) -> void:
 			game._refresh_lobby()
 		"settings", "howto", "controls":
 			menus.press(scene)
+		"developer":
+			menus.press("settings")
+			menus.press("developer")
 		_ when scene.begins_with("rules_"):
 			menus.press("rules")
 			menus.show_rules_page(int(scene.substr(6)) - 1)
@@ -173,6 +177,23 @@ func _shoot(scene: String, size: Vector2i) -> void:
 				_run(game, 0.2)
 			else:
 				_busy_hud(game)
+		"hud1_pass":
+			# Winding up a directional pass (Settings' Developer page) with the stick 45 degrees left: its arrow on the
+			# floor from the robot, and the power bar.
+			game._join("kb1")
+			game._start_match()
+			_run(game, 2.0)
+			hud.hide_card()
+			var a: Athlete = game.m.athletes[game.players[0].id]
+			var pc: PlayerCam = game.split.cams[a.id]
+			game.m.give_ball(a)
+			a.charge = 0.4
+			a.throw_pass = true
+			a.intent.dir_pass = true
+			var axes := pc.ground_axes()
+			a.intent.move = Controls.stick_move(Vector2(-0.71, -0.71), axes[0], axes[1])
+			for i in 3:
+				game.step_frame(DT)
 		"hud2", "hud4", "hud6":
 			for k in n:
 				game._join("fake%d" % k)

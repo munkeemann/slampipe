@@ -14,7 +14,8 @@ What runs (under a minute):
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
-                                                            once play starts, then calls SPREAD (up to 3 times)
+                                                            once play starts (sending the try-out modes on, with
+                                                            its own numbers), then calls SPREAD (up to 3 times)
                                                             while its team has the ball
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
@@ -31,6 +32,8 @@ Checks:
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
+  modes             a person's own try-out modes (Settings > Developer: directional passing and tackles, and their
+                    hoop wedge, teammate cone and contact arc) reach the host in their input
   call              the client's set play call reaches the host: it counts there (a "play_call" event from the
                     client's robot) and the host's bots take it up ("call_start", with the bots in it); back on the
                     client, the host's play_call events play its chirp, once each (call_spread)
@@ -231,6 +234,13 @@ def main():
             check("input", False, "no host positions around ticks %d to %d" % (t_from, t_to))
     else:
         check("input", False, "the client never started its test sprint")
+    # the try-out modes
+    md = find(H, r"test: athlete (\d+)'s try-out modes on the host: pass (\w+), tackle (\w+), wedge (\d+), cone (\d+), "
+                 r"arc (\d+)")
+    check("modes", md is not None and int(md.group(1)) in mine and md.group(2) == "true" and md.group(3) == "true"
+          and (md.group(4), md.group(5), md.group(6)) == ("23", "37", "61"),
+          "on the host athlete %s plays with directional passing %s, tackles %s, wedge %s, cone %s, arc %s (sent: on, "
+          "on, 23, 37, 61)" % tuple(md.groups()) if md else "the client's try-out modes never reached the host")
 
     # call
     sent_calls = find_all(C, r"test: athlete (\d+) calls (\w+) at host tick (\d+)")

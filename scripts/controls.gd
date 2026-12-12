@@ -38,6 +38,10 @@ extends RefCounted
 ## throw goes along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's held state:
 ## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
 ## a throw at a teammate is the pass.
+## Two try-outs on Settings' Developer page, each person's own, off to start: directional passing (throw pressed with
+## the crosshair off the hoop: the pass goes the way the left stick / WASD points when it's let go) and directional
+## tackles (the melee button's move without the ball goes the way the stick points, and gets the ball by reaching it).
+## Their stick is the move stick, read relative to the crosshair (stick_move); see Intent.dir_pass / dir_tackle.
 
 const DEADZONE := 0.2          # left stick, radial; rescaled so just past it is a slow walk
 const AIM_DEADZONE := 0.15     # right stick, radial
@@ -55,6 +59,13 @@ var invert_y := false
 var mouse_sens := MOUSE_SENS    # radians per pixel (Game sets these three from Settings)
 var pad_sens := 1.0            # times the right stick's turn rates
 var sandbox := false           # practice mode: the d-pad and 1-4 are sandbox keys, not calls
+# The person's own try-out modes and their numbers (Settings' Developer page; Game sets them): fill() puts them in
+# every intent (Intent.dir_pass ...).
+var dir_pass := false
+var dir_tackle := false
+var wedge := Match.HOOP_WEDGE
+var pass_cone := Match.PASS_CONE
+var contact_arc := Match.CONTACT_ARC
 var _was := {}               # button name -> held last tick, for presses
 var _mouse := Vector2.ZERO     # mouse motion since the last look()
 
@@ -211,14 +222,20 @@ func presses() -> Array[String]:
 	return out
 
 
+## The stick (screen-space: x right, y down) as a way to go on the ground, from the camera's ground-plane axes: pushed
+## straight up is the camera's forward, which is the crosshair's heading (PlayerCam), so the stick 45 degrees left is 45
+## degrees left of where the person aims (directional passing and tackles go by this: Match.stick_dir). Length 0..1.
+static func stick_move(st: Vector2, right: Vector3, forward: Vector3) -> Vector3:
+	var mv := right * st.x + forward * (-st.y)
+	mv.y = 0.0
+	return mv.limit_length(1.0)
+
+
 ## Fills an athlete's intent for this tick. right/forward are the player's camera's ground-plane axes. The aim ray
 ## (intent.aim / aim_from) is Game's job: it comes from the player's camera.
 func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) -> void:
 	var h := held()
-	var st := stick()
-	var mv := right * st.x + forward * (-st.y)
-	mv.y = 0.0
-	it.move = mv.limit_length(1.0)
+	it.move = stick_move(stick(), right, forward)
 	it.sprint = h.sprint
 	it.shoot = h.shoot
 	it.jump = "jump" in pressed
@@ -226,6 +243,11 @@ func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) 
 	it.tackle = "tackle" in pressed
 	it.ability = "ability" in pressed
 	it.pass_dir = Vector3.ZERO
+	it.dir_pass = dir_pass
+	it.dir_tackle = dir_tackle
+	it.wedge = wedge
+	it.pass_cone = pass_cone
+	it.contact_arc = contact_arc
 	it.call = ""
 	if not sandbox:
 		for k in CALL_KEYS:

@@ -22,6 +22,20 @@ var play_to := -1              # a person handling the ball in a called play (th
 # points. aim == ZERO means "not aiming" (bots): the sim then aims for them (shots at the hole, passes by pass_dir).
 var aim := Vector3.ZERO        # unit world direction
 var aim_from := Vector3.ZERO   # where the ray starts (the camera's position)
+# A person's own control modes (Settings' Developer page: each person's, online too; Controls fills them every tick,
+# bots leave them off, and off is the game as it always played). Match reads them:
+#   dir_pass: a throw pressed with the crosshair off the hole they attack (outside the hoop wedge, +-wedge degrees of
+#     the line to it, wider close up: Match.in_hoop_wedge) is a pass the way the stick points when it's let go (move:
+#     the stick turned with the camera, so forward is where the crosshair looks): a lead pass to a teammate within
+#     pass_cone degrees of that way, else a flat pass along it. The stick centred: the crosshair, as ever.
+#   dir_tackle: the melee button's defensive move lunges the way the stick points (centred: the crosshair, as ever) and
+#     gets the ball by contact: when its path reaches the ball, within contact_arc degrees either side of the lunge
+#     (Match.ball_exposed), wherever the crosshair is.
+var dir_pass := false
+var dir_tackle := false
+var wedge := 20.0              # degrees (Match.HOOP_WEDGE)
+var pass_cone := 30.0          # degrees (Match.PASS_CONE)
+var contact_arc := 90.0        # degrees (Match.CONTACT_ARC)
 
 
 func clear() -> void:
@@ -40,3 +54,8 @@ func clear() -> void:
 	play_to = -1
 	aim = Vector3.ZERO
 	aim_from = Vector3.ZERO
+	dir_pass = false
+	dir_tackle = false
+	wedge = 20.0
+	pass_cone = 30.0
+	contact_arc = 90.0
