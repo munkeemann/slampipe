@@ -4,10 +4,13 @@ extends RefCounted
 ## assets/robots/gait.json: per role the rest skeleton and, for each clip, the joints at even steps round the cycle
 ## (Godot's frame, size-1 metres, +x the robot's left, +z its front). Each step becomes RobotView's pose channels, the
 ## inverse of how RobotView turns its channels into the skin's bones:
-##   CROUCH / TWIST  the chest's turn at the waist (from the shoulder line and the spine);
+##   CROUCH / TWIST / TILT  the chest's turn at the waist (from the shoulder line and the spine);
 ##   arm P / Y / R   the upper arm's turn from hanging straight down (less the role's rest roll), its elbow axis across
 ##                   the plane of the bent arm; ELB the bend (negative: the forearm comes forward);
 ##   LEG / KNEE / FOOT  the thigh's, shin's and foot's pitch, each relative to the one above, from the rest pose;
+##   SPLAY           the thigh swung out to the side, from the rest pose (RobotView turns it out, then pitches it);
+## TILT and SPLAY only for a clip marked "full" (tools/edit_runs.py's runs, made with them in mind): Meshy's own walks
+## and runs bring their legs in under the body from a wide rest pose, and play without them, as they always have.
 ##   BOB             the hips' rise from rest.
 ## Every cycle starts with the left thigh at its furthest forward, so the walk and the run blend in step. cycle is how
 ## far the robot goes in one (two steps), from how fast the planted foot slides back under it.
@@ -66,8 +69,9 @@ static func _load() -> void:
 static func _clip(rest: Dictionary, src: Dictionary, roll: float) -> Dictionary:
 	var frames: Array = src.frames
 	var chs: Array[PackedFloat32Array] = []
+	var full: bool = src.get("full", false)
 	for j in frames:
-		chs.append(_channels(rest, j, roll))
+		chs.append(_channels(rest, j, roll, full))
 	# Unwrap the angles so no channel jumps a whole turn between steps.
 	for i in range(1, chs.size()):
 		for c in RobotView.N_POSE:
@@ -110,7 +114,7 @@ static func _speed(frames: Array, seconds: float) -> float:
 	return sum / cnt
 
 
-static func _channels(rest: Dictionary, j: Dictionary, roll: float) -> PackedFloat32Array:
+static func _channels(rest: Dictionary, j: Dictionary, roll: float, full: bool) -> PackedFloat32Array:
 	var ch := PackedFloat32Array()
 	ch.resize(RobotView.N_POSE)
 	ch.fill(0.0)
@@ -119,7 +123,10 @@ static func _channels(rest: Dictionary, j: Dictionary, roll: float) -> PackedFlo
 	var e := turn.get_euler(EULER_ORDER_YXZ)
 	ch[RobotView.CROUCH] = e.x
 	ch[RobotView.TWIST] = e.y
-	var chest_inv := Basis.from_euler(Vector3(e.x, e.y, 0.0)).inverse()   # the turn RobotView gives the chest
+	if not full:
+		e.z = 0.0
+	ch[RobotView.TILT] = e.z
+	var chest_inv := Basis.from_euler(e).inverse()   # the turn RobotView gives the chest
 	var sides := [["Left", RobotView.ARM_L_P, RobotView.ARM_L_Y, RobotView.ARM_L_R, RobotView.ELB_L, roll],
 			["Right", RobotView.ARM_R_P, RobotView.ARM_R_Y, RobotView.ARM_R_R, RobotView.ELB_R, -roll]]
 	for s in sides:
@@ -136,8 +143,8 @@ static func _channels(rest: Dictionary, j: Dictionary, roll: float) -> PackedFlo
 		ch[s[2]] = arm.y
 		ch[s[3]] = arm.z - float(s[5])
 		ch[s[4]] = -d.angle_to(f)
-	var legs := [["Left", RobotView.LEG_L, RobotView.KNEE_L, RobotView.FOOT_L],
-			["Right", RobotView.LEG_R, RobotView.KNEE_R, RobotView.FOOT_R]]
+	var legs := [["Left", RobotView.LEG_L, RobotView.KNEE_L, RobotView.FOOT_L, RobotView.SPLAY_L],
+			["Right", RobotView.LEG_R, RobotView.KNEE_R, RobotView.FOOT_R, RobotView.SPLAY_R]]
 	for s in legs:
 		var side: String = s[0]
 		var th := _pitch(j, rest, side + "UpLeg", side + "Leg")
@@ -146,6 +153,7 @@ static func _channels(rest: Dictionary, j: Dictionary, roll: float) -> PackedFlo
 		ch[s[1]] = th
 		ch[s[2]] = wrapf(sh - th, -PI, PI)
 		ch[s[3]] = wrapf(ft - sh, -PI, PI)
+		ch[s[4]] = _splay(j, rest, side) if full else 0.0
 	return ch
 
 
@@ -164,6 +172,18 @@ static func _pitch(j: Dictionary, rest: Dictionary, a: String, b: String) -> flo
 	var d := _v(j, b) - _v(j, a)
 	var r := _v(rest, b) - _v(rest, a)
 	return wrapf(atan2(-d.z, -d.y) - atan2(-r.z, -r.y), -PI, PI)
+
+
+## How far the side's thigh has swung out from rest (+: away from the other leg). RobotView turns the thigh about
+## the front axis by this before it pitches it, and the pitch keeps the thigh's sideways part, so it's read from that.
+static func _splay(j: Dictionary, rest: Dictionary, side: String) -> float:
+	var d := (_v(j, side + "Leg") - _v(j, side + "UpLeg")).normalized()
+	var r := (_v(rest, side + "Leg") - _v(rest, side + "UpLeg")).normalized()
+	var big := Vector2(r.x, r.y).length()
+	if big < 0.001:
+		return 0.0
+	var s := atan2(-r.y, r.x) - acos(clampf(d.x / big, -1.0, 1.0))
+	return s if side == "Left" else -s
 
 
 static func _v(d: Dictionary, k: String) -> Vector3:
