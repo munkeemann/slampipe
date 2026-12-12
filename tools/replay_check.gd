@@ -380,10 +380,10 @@ func _check_match(n: int) -> void:
 	var kicked := false
 	for i in int(3.0 / DT):
 		_step(game)
-		if m.phase == Match.Phase.KICKOFF:
+		if m.phase == Match.Phase.KICKOFF or m.ball.chute != "":   # (the inbound chute: play goes on, nobody moved)
 			kicked = true
 			break
-	_report("%s: then the restart" % tag, kicked, "phase %s" % Match.Phase.keys()[m.phase])
+	_report("%s: then the restart (%s)" % [tag, m.restart], kicked, "phase %s" % Match.Phase.keys()[m.phase])
 	await _check_restore(game, tag)
 	await _free_game(game)
 

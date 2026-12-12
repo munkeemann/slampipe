@@ -35,12 +35,40 @@ const PASS_SPEED := 19.0
 # An impact (see hit_impact) is a speed, so it goes with the pace (Athlete.set_pace): x Athlete.pace of these.
 const HARD_HIT_1 := 12.0       # the impact a tackle needs to blow someone apart (at pace 1); less is a bump
 static var HARD_HIT := HARD_HIT_1 * Athlete.PACE
+# A heavier robot sprinting into a lighter one blows it apart at this share of HARD_HIT (full_speed_hit). (12 Dec, from
+# a play log: the heavy's sprinting tackles came to 15.2-15.7 on a medium, under HARD_HIT's 17.4, and only bumped it,
+# while the same tackles blew a light apart; he'd only got to 60-75% of his top speed, which takes him a while.)
+const FULL_HIT := 0.85
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
 # counts: Athlete.play_call / play_calls and a "play_call" event; the bots' playbook (Bot.book) answers it. While the
 # play is live, the person on the ball has Intent.play_to: a throw of theirs that isn't a shot is the play's pass.
 const CALLS := ["lob", "screen", "spread", "long"]
+# A person's defence (the same keys without the ball: their team doesn't have it, or it's loose but not their own
+# pass in the air), when their own Defensive calls setting is on (Intent.def_calls; Settings' Developer page, on to
+# start; off, a press on defence does nothing, as it always did). The key's defence (DEF_CALLS) is their team's
+# (defence[team], defence_by, defence_t: set_defence) until their team gets the ball, a score or restart, or another
+# call; the caller's bot teammates play it (Bot, "defensive calls"). Events "def_call" and "def_end".
+const DEF_CALLS := {"lob": "blitz", "screen": "man", "spread": "zone", "long": "spy"}
+# Jump balls (Settings' Developer page, a game rule: on to start, online the host's; jump_balls off is the game as it
+# was): a pass on its way down that robots of both teams can reach as the first of them gets a hand to it (within
+# GRAB_REACH + JB_SLACK of their body, an anchored heavy's reach as for any pass), one of them off the ground, is a
+# contest, not the nearest robot's catch (all of them standing, it's the nearest hand's as ever). Each scores (jump_score) for being off the ground (JB_AIR), for meeting it at the top of the jump (JB_TIME,
+# down to nothing jb_window s from the top) and for size (JB_SIZE x its height over the medium's, as a share: the
+# heavy +10, the light -7.5). The best catches it; within jb_margin of the best of the other team it's tipped: up
+# and away (JB_POP, JB_POP_UP, JB_TURN off the way it was going), a loose ball none of them can grab for JB_HOLD s.
+# Shots (a person's at the hole too), the tip-off and goaltending are as ever; so is a catch nobody contests.
+const JB_SLACK := 0.45          # m past GRAB_REACH
+const JB_AIR := 35.0            # points
+const JB_TIME := 45.0
+const JB_SIZE := 50.0
+const JB_MARGIN := 8.0          # points (Settings: jb_margin)
+const JB_WINDOW := 0.25         # s from the top of the jump (Settings: jb_window)
+const JB_POP := 3.0             # m/s, flat
+const JB_POP_UP := 5.0
+const JB_TURN := 1.2            # rad either side
+const JB_HOLD := 0.3            # s
 const TACKLE_AOE_R := 2.6      # a heavy's tackle goes off as soon as anyone is this close, and hits everyone this close
 const AOE_SHARE := 0.65        # ...each at least this share of his speed, whichever way they stand
 const TACKLE_REACH := 0.5     # on top of both bodies' radii
@@ -153,7 +181,8 @@ const ACCEL_RAMP := Athlete.RAMP_TIME
 # Directional passing and tackles: each person's own try-out modes (Intent.dir_pass / dir_tackle, from Settings'
 # Developer page; bots never use them, and off is the game as it always played).
 # The hoop wedge decides a press of throw with the ball: the crosshair's heading (flat) within it stays a shot, exactly
-# as ever; outside it the throw is a directional pass, its way read off the stick when it's let go. The wedge's point
+# as ever; outside it the throw is a directional pass, its way read off the stick when it's let go (or the firm push it
+# was let go from, up to DIR_STICK_GRACE before: pass_stick). The wedge's point
 # is the robot and it opens toward the hole they attack (the user's sketch: narrow at the player, widening up to the
 # hoop): +-Intent.wedge degrees of the line to the hole (HOOP_WEDGE, 20), and close in wide enough to take in the hole
 # itself as seen from there plus WEDGE_MARGIN (10 m out: +-17.4, so 20; 4 m out: +-28; on the deck at 2 m: +-43).
@@ -162,6 +191,7 @@ const WEDGE_MARGIN := 10.0
 const PASS_CONE := 30.0         # degrees: a teammate within this of the stick's way gets the directional pass (led)
 const DIR_PASS_NEAR := 8.0      # m: with nobody that way, a flat pass along the stick reaches this far at no power...
 const DIR_PASS_FAR := 26.0      # ...and this far at full power (chest high where it gets to)
+const DIR_STICK_GRACE := 0.15   # s: a stick let go up to this long before the throw is still read as pushed (pass_stick)
 const CONTACT_ARC := 90.0       # degrees: a directional lunge's path reaches a ball this far round either side of it
 # Contact rules from football (the user's "do the rest of your ideas too"), each a rule of the match (Settings'
 # Developer page; online the host's, Net's START), each on to start; off, the game plays exactly as before them.
@@ -191,10 +221,33 @@ const BURST_SPEED := 1.3
 ## The contact rules' settings, by name: the Match var, the Settings key and START's (Net) are all the same word.
 const RULES := ["sacks", "sack_stagger", "lead_blocks", "block_lock", "pancake_ratio", "pick_burst", "burst_time",
 		"burst_speed"]
-# The kickoff after a score: football's, the ball thrown (see "the kickoff" near the end). kick_rule, kick_time and
-# kick_onside are the match's (Settings' Developer page: kickoff, kick_time, kick_onside; online the host's, like Shot
-# power); off, a score is followed by kickoff()'s old restart.
-const KICK_RULE := true
+## The jump-ball rule's (JB_SLACK) the same way: rules() / set_rules() carry them with the contact rules.
+const JUMP_RULES := ["jump_balls", "jb_margin", "jb_window"]
+# The restart after a score (`restart`, one of RESTARTS; Settings' Developer page, its RESTART tab; online the host's):
+#   inbound: the ball comes up out of a chute in the floor at the top of the paint the team that let it in defends,
+#     theirs to pick up, and the one who does is invincible for a moment; nobody is moved (see "the inbound chute").
+#   kickoff: football's, the scorers throw it deep (see "the kickoff").
+#   classic: kickoff()'s restart, everyone back on their spots and the ball in the hand of the team that let it in.
+const RESTARTS := ["inbound", "kickoff", "classic"]
+const RESTART := "inbound"
+# The inbound chute (see "the inbound chute" near the end). The user (12 Dec): "after scoring, let's have the ball come
+# up from a hole that opens in front of the hoop, near the top of the paint. the inbounding team can pick it up and
+# becomes invincible for one second, which prevents the defense from overplaying but still allows a 'press'."
+const CHUTE_OUT := 10.0         # m out from the hole's centre, along the centre line: the hatch (the top of the paint)
+const CHUTE_RISE := 1.0         # s the ball takes to come up out of it
+const CHUTE_Y := 1.25           # m it comes up to and waits at (chest high, in any robot's reach)
+const CHUTE_DEEP := 0.6         # m under the floor it starts from
+const CHUTE_WAIT := 3.0         # s it waits up there for the inbounding team; then it drops, a loose ball (the safety valve)
+const CHUTE_RING := 2.2         # m: the hatch's ring. The defence is kept out of it (it can't stand on the ball), and
+                                # nobody of the inbounding team in it can be hit, or hit anyone, while the ball's there
+const RING_PUSH := 6.0          # m/s a defender inside the ring is pushed back out at
+const INV_TIME := 1.0           # s the robot that picks it up is invincible (0: not at all)
+const INV_PASS_ENDS := true     # its throw (a pass) ends that early: the protection is for the pick-up
+## The restart's settings, by name (like RULES): the Match var, the Settings key and START's are the same word.
+const RESTART_RULES := ["restart", "inv_time", "inv_pass_ends", "chute_wait", "chute_rise", "chute_out", "kick_time",
+		"kick_onside"]
+# The kickoff after a score: football's, the ball thrown (see "the kickoff" near the end). kick_time and kick_onside are
+# the match's (Settings' Developer page; online the host's, like Shot power).
 const KICK_TIME := 5.0          # s the kicker has to kick; then the game kicks deep for them
 const KICK_ONSIDE := 10.0       # m past the kick line a kick must go before the kicking team may take it
 const KICK_NEUTRAL := 10.0      # m: lined up, the receivers keep at least this far back from the line
@@ -243,6 +296,12 @@ var mound_fix := 1.0:
 		mound_fix = v
 		_pace()
 var mirror := false            # an online client's copy of the host's match (never stepped): no plays answered here
+var jump_balls := true         # the jump-ball rule (JB_SLACK above; Game sets these from Settings, online the host's)
+var jb_margin := JB_MARGIN
+var jb_window := JB_WINDOW
+var defence := ["", ""]        # each team's called defence (DEF_CALLS' values; "" none), who called it and when
+var defence_by := [-1, -1]
+var defence_t := [0.0, 0.0]
 # The contact rules (see SACK_STAGGER): Game sets them from the Developer page as a match starts (online the host's).
 var sacks := true
 var sack_stagger := SACK_STAGGER
@@ -252,7 +311,12 @@ var pancake_ratio := PANCAKE_RATIO
 var pick_burst := true
 var burst_time := BURST_TIME
 var burst_speed := BURST_SPEED
-var kick_rule := KICK_RULE     # the kickoff after a score (see "the kickoff"); off: kickoff()'s old restart
+var restart := RESTART         # the restart after a score (RESTARTS); Game sets it as a match starts (online the host's)
+var inv_time := INV_TIME       # the inbound chute's (see CHUTE_OUT)
+var inv_pass_ends := INV_PASS_ENDS
+var chute_wait := CHUTE_WAIT
+var chute_rise := CHUTE_RISE
+var chute_out := CHUTE_OUT
 var kick_time := KICK_TIME
 var kick_onside := KICK_ONSIDE
 var _ret := {}                 # the receivers' return under way: {who, team, from (z), t, shot (its end waits on it)}
@@ -465,13 +529,15 @@ func step(dt: float) -> void:
 			if phase_t <= 0.0:
 				if overtime or (clock <= 0.0 and score[0] != score[1]):
 					_end()
-				elif kick_rule:
+				elif restart == "inbound":
+					_chute_open()    # the ball comes up out of the floor, nobody moved (see "the inbound chute")
+				elif restart == "kickoff":
 					_kick_lineup()   # the kickoff after a score (see "the kickoff")
 				else:
 					kickoff()
 				return
 		Phase.PLAY:
-			if not overtime:
+			if not overtime and ball.chute == "":   # (the clock waits while the ball is in the chute)
 				clock = maxf(clock - dt, 0.0)
 				if clock <= 0.0:
 					if score[0] == score[1]:
@@ -499,8 +565,10 @@ func step(dt: float) -> void:
 	_contacts()
 	_lead_blocks(dt)
 	_kick_step(dt)   # the kickoff after a score: the lines, the kick, the return (see "the kickoff")
+	_chute_step(dt)  # the inbound chute: the ring, the ball's wait, the picker's invincibility (see "the inbound chute")
 	_swats()
 	_ball_step(dt)
+	_def_tick()
 
 
 func _end() -> void:
@@ -535,13 +603,19 @@ func _actions(dt: float) -> void:
 		var shoot_press := it.shoot and not a.shoot_was
 		a.shoot_was = it.shoot
 		if a.dunk_lock >= 0.0:
-			# A dunk locked in mid-air: it goes as soon as the dunk can start, or is off once it can't come.
-			if a.grounded or not a.has_ball or a.state != Athlete.State.RUN or not ball_live:
+			# A dunk locked in mid-air: it goes as soon as the flight gets where the lock-in said it would (DUNK_REACH
+			# and the hole's height give or take DUNK_LOCK_SLACK, as dunk_path), or as it comes down on the lip by the
+			# hole; it's off when it can't come (landed short, the ball lost, knocked about). Once it starts the
+			# defence can still stuff it (a hit, a tackle, a swipe or a swat), and until then sack it.
+			# (12 Dec: a flight the lock-in passed went by 3.53 m up, under the 3.6 can_dunk wants, and fizzled.)
+			if not a.has_ball or a.state != Athlete.State.RUN or not ball_live:
 				a.dunk_lock = -1.0
 			else:
 				a.dunk_lock += dt
-				if can_dunk(a):
+				if can_dunk(a, DUNK_LOCK_SLACK, true):
 					start_dunk(a)
+				elif a.grounded:
+					a.dunk_lock = -1.0
 		if a.state != Athlete.State.RUN:
 			if a.charge >= 0.0 and not a.has_ball:
 				a.charge = -1.0
@@ -553,7 +627,8 @@ func _actions(dt: float) -> void:
 			_event({"type": "jump", "who": a.id})
 		if it.ability and a.ability_cd <= 0.0:
 			use_ability(a)
-		if it.tackle and a.tackle_cd <= 0.0 and (_offence(a) if a.has_ball else _defence(a)):
+		# (shielded: invincible, or in the chute's ring: it can't be hit, and it can't hit or barge anyone either)
+		if it.tackle and a.tackle_cd <= 0.0 and not shielded(a) and (_offence(a) if a.has_ball else _defence(a)):
 			continue
 		if not a.has_ball or not ball_live:
 			a.charge = -1.0
@@ -609,6 +684,8 @@ func _call(a: Athlete, call: String) -> void:
 	if ball.kick == "set":
 		_kick_call(a, call)   # lined up for a kickoff: the calls pick the formations (see "the kickoff")
 		return
+	if _def_call(a, call):
+		return
 	var h := ball.holder
 	if phase != Phase.PLAY or h == null or h.team != a.team or not (call in CALLS):
 		return
@@ -622,6 +699,57 @@ func _call(a: Athlete, call: String) -> void:
 func note(e: Dictionary) -> void:
 	if not mirror:
 		_event(e)
+
+
+# --- defensive calls (DEF_CALLS) ---
+
+## A person's call key without the ball, as a defence (their Defensive calls setting on, in play and not a kickoff's
+## kick, their team without the ball and not their own pass in the air). True when it counted that way ("def_call" {who, team, call, key, ball});
+## false leaves it to the play calls (which want the ball: on defence, nothing, as ever).
+func _def_call(a: Athlete, key: String) -> bool:
+	if not a.intent.def_calls or phase != Phase.PLAY or ball.kick != "" or not DEF_CALLS.has(key):
+		return false   # (lined up for a kickoff the keys pick formations, _kick_call; a kick in the air: nothing)
+	var h := ball.holder
+	if h != null and h.team == a.team:
+		return false
+	if ball.chute != "" and ball.chute_team == a.team:
+		return false   # (the ball coming up out of the chute is theirs: the inbound)
+	if h == null and ball.kind == "pass" and ball.thrower != null and ball.thrower.team == a.team:
+		return false
+	set_defence(a.team, DEF_CALLS[key], a.id)
+	_count("def_calls")
+	_event({"type": "def_call", "who": a.id, "team": a.team, "call": DEF_CALLS[key], "key": key,
+			"ball": h.id if h != null else -1})
+	return true
+
+
+## Team t defends with `call` (DEF_CALLS' values), called by athlete `by` (-1: nobody, a tool's), replacing any.
+func set_defence(t: int, call: String, by: int) -> void:
+	if defence[t] != "":
+		_end_defence(t, "called")
+	defence[t] = call
+	defence_by[t] = by
+	defence_t[t] = time
+
+
+## Team t's defence is over: "def_end" {who, team, call, why (ball: they got it / restart: a score or a restart /
+## called: another call), secs}.
+func _end_defence(t: int, why: String) -> void:
+	_event({"type": "def_end", "who": defence_by[t], "team": t, "call": defence[t], "why": why,
+			"secs": time - float(defence_t[t])})
+	defence[t] = ""
+	defence_by[t] = -1
+
+
+## After every step: a called defence ends once its team has the ball, or play stops (a score, a restart).
+func _def_tick() -> void:
+	for t in 2:
+		if defence[t] == "":
+			continue
+		if phase != Phase.PLAY:
+			_end_defence(t, "restart")
+		elif ball.holder != null and ball.holder.team == t:
+			_end_defence(t, "ball")
 
 
 ## What a person's aim (a.intent.aim / aim_from) points at right now, for their crosshair and for their throws.
@@ -1105,16 +1233,31 @@ static func in_hoop_wedge(at: Vector3, aim: Vector3, hole: Vector3, wedge: float
 ## is the crosshair's heading: the stick 45 degrees left is 45 degrees left of where they aim); ZERO when it's centred.
 static func stick_dir(a: Athlete) -> Vector3:
 	var d := Vector3(a.intent.move.x, 0, a.intent.move.z)
-	return d.normalized() if d.length_squared() >= 0.04 else Vector3.ZERO
+	return d.normalized() if d.length() >= Athlete.STICK_MIN else Vector3.ZERO
+
+
+## The way the stick says a directional pass goes if it's let go now (flat, unit; ZERO: the middle): the stick as it
+## is, unless it's back in the middle, or only weakly pushed, within DIR_STICK_GRACE of a firmer push (Athlete
+## note_stick): then that push. People let the stick go as they let go of the throw, and it springs back to the
+## middle (the user's 12 Dec log: every throw but one went to the crosshair) or a little past it, the other way (the
+## one that didn't went 90 degrees left for a push to the right).
+static func pass_stick(a: Athlete) -> Vector3:
+	var now := Vector3(a.intent.move.x, 0, a.intent.move.z)
+	var l := minf(now.length(), 1.0)
+	var kept := a.stick_age < DIR_STICK_GRACE and a.stick_firm > 0.0
+	if l >= Athlete.STICK_MIN and not (kept and l < a.stick_firm - Athlete.STICK_EASE):
+		return now.normalized()
+	return a.stick_way if kept else Vector3.ZERO
 
 
 ## The teammate a directional pass the way `way` (flat, unit) goes to: of those on their feet within `cone` degrees of
 ## it, the best lined up (a degree counts as 4 m nearer, so of two about as well lined up the nearer); null for none.
+## Never one practice keeps out of play (Athlete.benched: they never catch).
 func dir_receiver(a: Athlete, way: Vector3, cone: float = PASS_CONE) -> Athlete:
 	var best: Athlete = null
 	var best_score := INF
 	for t in athletes:
-		if t == a or t.team != a.team or t.is_down():
+		if t == a or t.team != a.team or t.is_down() or t.benched:
 			continue
 		var to := Vector3(t.pos.x - a.pos.x, 0, t.pos.z - a.pos.z)
 		if to.length() < 0.5:
@@ -1129,16 +1272,18 @@ func dir_receiver(a: Athlete, way: Vector3, cone: float = PASS_CONE) -> Athlete:
 	return best
 
 
-## A person's directional pass if they let go now: {way: the stick's way (flat, unit), to: the teammate it goes to (or
-## null: a flat pass along the way)}. Empty when it isn't one: directional passing off, a wind-up that started with
-## the crosshair in the hoop wedge (a shot), or the stick centred (the crosshair decides, as ever).
+## A person's directional pass if they let go now: {way: the stick's way (flat, unit: pass_stick), to: the teammate it
+## goes to (or null: a flat pass along the way), late: s since the stick was pushed that way, as of the last tick (0:
+## it still is)}. Empty when it isn't one: directional passing off, a wind-up that started with the crosshair in the
+## hoop wedge (a shot), or the stick in the middle (and not just let go: the crosshair decides, as ever).
 func dir_pass_of(a: Athlete) -> Dictionary:
 	if not (a.throw_pass and a.intent.dir_pass and a.has_ball and a.charge >= 0.0 and aiming(a)):
 		return {}
-	var way := stick_dir(a)
+	var way := pass_stick(a)
 	if way == Vector3.ZERO:
 		return {}
-	return {"way": way, "to": dir_receiver(a, way, a.intent.pass_cone)}
+	var late := 0.0 if way.is_equal_approx(stick_dir(a)) else a.stick_age
+	return {"way": way, "to": dir_receiver(a, way, a.intent.pass_cone), "late": late}
 
 
 ## Where a's directional pass would go if let go now (flat, unit: at the teammate it reaches, else along the stick):
@@ -1154,41 +1299,97 @@ func dir_pass_way(a: Athlete) -> Vector3:
 	return to.normalized()
 
 
-## A directional pass: to teammate r the way an aimed pass at them goes from the bots and called plays (_lead_pass: led
-## to where they'll be, homing in; their called play's own pass if r is who it's for), or with nobody that way a flat
-## pass along `way` that reaches DIR_PASS_NEAR up to DIR_PASS_FAR m by the held power, chest high, at passing pace.
-func _dir_pass(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> void:
+## What a's directional pass would be if let go now from `from`, without throwing it (the guides arc's, and the throw's
+## own): dir_pass_of's {way, to, late} and v (the launch, the run-up's share included), target (where it's thrown to:
+## where the teammate will be, or the flat pass's end), inherit, power, play (a called play's pass to that teammate:
+## pass_to_point's). Empty when it isn't one.
+func dir_pass_throw(a: Athlete, from: Vector3) -> Dictionary:
+	var dp := dir_pass_of(a)
+	if dp.is_empty():
+		return {}
+	var out := dp.duplicate()
+	out.merge(_dir_launch(a, from, dp.way, dp.to))
+	return out
+
+
+## The launch of a directional pass from `from` along `way` (flat, unit) or to teammate r: {v, target, inherit, power,
+## play}. To r: their called play's pass if r is who it's for (pass_to_point's: through pass_at at pass_time), else
+## led to where they'll be the way the bots' passes are (_lead_pass's lead, the same sums). Nobody: flat along `way`
+## from the hand, so it leaves exactly that way, reaching DIR_PASS_NEAR up to DIR_PASS_FAR m by the held power (no
+## further than the glass that way), chest high, at passing pace.
+func _dir_launch(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> Dictionary:
+	var w := inherited(a)
+	var pace := pace_of(a)
 	var power := throw_power(a)
+	var target: Vector3
+	var v: Vector3
+	var play := false
+	if r != null and r.id == a.intent.play_to and a.intent.pass_time > 0.0:
+		play = true
+		target = a.intent.pass_at
+		var d0 := target - from
+		var t0 := maxf(a.intent.pass_time, 0.25 / pace)
+		v = within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
+				a.arm * pace, w)
+	elif r != null:
+		var c := r.center()
+		target = c
+		for i in 4:
+			var d0 := target - from
+			var hd0 := Vector2(d0.x, d0.z).length()
+			var t0 := clampf(hd0 / (PASS_SPEED * pace), 0.25 / pace, 1.6)
+			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
+					a.arm * pace, w)
+			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
+			target = c + r.run_ahead(est)
+		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
+		var d := target - from
+		var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * pace), 0.25 / pace, 1.6)
+		v = within_arm(from, target, Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t), a.arm * pace, w)
+	else:
+		var dist := lerpf(DIR_PASS_NEAR, DIR_PASS_FAR, power)
+		if absf(way.x) > 0.001:
+			dist = minf(dist, ((Arena.HALF_WID - 0.5) * signf(way.x) - from.x) / way.x)
+		if absf(way.z) > 0.001:
+			dist = minf(dist, ((Arena.BACK_Z - 0.5) * signf(way.z) - from.z) / way.z)
+		var p := from + way * maxf(dist, 1.0)
+		target = Vector3(p.x, Arena.ground_y(p.x, p.z) + 1.1, p.z)
+		v = within_arm(from, target, through(from, target, pace), a.arm * pace, w)
+	return {"v": v, "target": target, "inherit": w, "power": power, "play": play}
+
+
+## Degrees round from +z (atan2(x, z): the play log's and the cameras' yaw) of a flat direction.
+static func heading(v: Vector3) -> float:
+	return rad_to_deg(atan2(v.x, v.z))
+
+
+## A directional pass (dir_pass_throw's): to teammate r led to where they'll be, homing in (their called play's own
+## pass if r is who it's for), or with nobody that way a flat pass along `way`. The pass event carries dir, power,
+## from, stick_hd (the stick's way), aim_hd (the crosshair's), hd (the ball's as it leaves) and late (s since the stick
+## was pushed that way: 0, it still was).
+func _dir_pass(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> void:
+	var dp := dir_pass_of(a)
+	var ln := _dir_launch(a, from, way, r)
+	var v: Vector3 = ln.v
+	var extra := {"dir": true, "power": ln.power, "from": from, "stick_hd": heading(way),
+			"aim_hd": heading(a.intent.aim), "hd": heading(v), "late": dp.get("late", 0.0)}
+	_count("dir_passes")
+	if r != null and r.id == a.intent.play_to:
+		_count("play_passes")
+		extra["play"] = true
+	if ln.play:
+		pass_to_point(a, r, a.intent.pass_at, a.intent.pass_time, extra, a.intent.pass_exact)
+	else:
+		_release(a, from, v, "pass")
+		ball.pass_target = r
+		_count("passes")
+		var e := {"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": ln.inherit, "v": v,
+				"point": ln.target}
+		e.merge(extra)
+		_event(e)
 	var face := way if r == null else Vector3(r.pos.x - a.pos.x, 0, r.pos.z - a.pos.z).normalized()
 	if face.length_squared() > 0.0001:
 		a.facing = face
-	_count("dir_passes")
-	var extra := {"dir": true, "power": power, "from": from}
-	if r != null:
-		if r.id == a.intent.play_to:
-			_count("play_passes")
-			extra["play"] = true
-			if a.intent.pass_time > 0.0:
-				pass_to_point(a, r, a.intent.pass_at, a.intent.pass_time, extra, a.intent.pass_exact)
-				return
-		_lead_pass(a, r, extra)
-		return
-	var dist := lerpf(DIR_PASS_NEAR, DIR_PASS_FAR, power)
-	# (no further than the glass that way)
-	if absf(way.x) > 0.001:
-		dist = minf(dist, ((Arena.HALF_WID - 0.5) * signf(way.x) - a.pos.x) / way.x)
-	if absf(way.z) > 0.001:
-		dist = minf(dist, ((Arena.BACK_Z - 0.5) * signf(way.z) - a.pos.z) / way.z)
-	var p := a.pos + way * maxf(dist, 1.0)
-	var target := Vector3(p.x, Arena.ground_y(p.x, p.z) + 1.1, p.z)
-	var w := inherited(a)
-	var pace := pace_of(a)
-	var v := within_arm(from, target, through(from, target, pace), a.arm * pace, w)
-	_release(a, from, v, "pass")
-	_count("passes")
-	var e := {"type": "pass", "who": a.id, "to": -1, "inherit": w, "v": v, "point": target}
-	e.merge(extra)
-	_event(e)
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
@@ -1421,12 +1622,15 @@ func shoot(a: Athlete) -> void:
 	_event({"type": "shot", "who": a.id, "quality": q, "dist": hd, "inherit": w})
 
 
-func can_dunk(a: Athlete) -> bool:
-	if a.grounded or not a.has_ball:
+## Whether a dunk can start now: in the air within DUNK_REACH of the hole and up near its height. A locked-in dunk
+## (Athlete.dunk_lock) passes slack, the lock-in's own (DUNK_LOCK_SLACK, as dunk_path), and landing: coming down on
+## the lip by the hole counts too.
+func can_dunk(a: Athlete, slack := 0.0, landing := false) -> bool:
+	if not a.has_ball or (a.grounded and not landing):
 		return false
 	var c := Arena.hole_center(attack_side(a.team))
 	var hd := Vector2(a.pos.x - c.x, a.pos.z - c.z).length()
-	return hd < DUNK_REACH and a.pos.y > Arena.HOLE_Y - 0.4
+	return hd < DUNK_REACH + slack and a.pos.y > Arena.HOLE_Y - 0.4 - slack
 
 
 ## Whether a's flight from here, as it goes now with no more input, passes where a dunk can start (DUNK_REACH, give
@@ -1534,7 +1738,7 @@ func use_ability(a: Athlete) -> void:
 			a.jet_used = true
 			a.ability_t = 0.35
 		"slam":
-			if not a.grounded:
+			if not a.grounded or shielded(a):
 				return
 			a.ability_t = 0.4
 			for o in athletes:
@@ -1542,6 +1746,9 @@ func use_ability(a: Athlete) -> void:
 					continue
 				var off := Vector3(o.pos.x - a.pos.x, 0, o.pos.z - a.pos.z)
 				if off.length() > SLAM_R or o.pos.y - Arena.ground_y(o.pos.x, o.pos.z) > 1.2:
+					continue
+				if shielded(o):
+					_shielded(a, o, "slam")   # invincible (the inbound's pick-up, or in the chute's ring): untouched
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
@@ -1643,6 +1850,8 @@ func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
 	ball.rimmed = false
 	ball.at_hole = false
 	a.grab_cd = maxf(a.grab_cd, 0.35)
+	if a.inv_t > 0.0 and inv_pass_ends:
+		_inv_end(a, "pass")   # the inbound's invincibility is for the pick-up: letting go of the ball ends it
 
 
 # --- contact ---
@@ -1650,6 +1859,7 @@ func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
 func _contacts() -> void:
 	# Find every tackle that connects first, then apply them, so neither team wins ties by going first.
 	var hits := []
+	var bounced := {}   # tackler id -> the invincible robot its lunge ran into (shielded: it bounces off)
 	for a in athletes:
 		if a.state != Athlete.State.TACKLE:
 			continue
@@ -1663,6 +1873,10 @@ func _contacts() -> void:
 			elif d.length() > a.radius() + b.radius() + TACKLE_REACH:
 				continue
 			if not b.can_be_hit():
+				continue
+			if shielded(b):
+				if not bounced.has(a.id):
+					bounced[a.id] = b
 				continue
 			hits.append([a, b, d.normalized() if d.length() > 0.01 else a.facing])
 			if not a.aoe_tackle:
@@ -1739,6 +1953,18 @@ func _contacts() -> void:
 				dir = fd.normalized() if fd.length() > 0.01 else dir
 			any_hard = _land(a, h[1], dir, impact[_pair(a, h[1])], a.aoe_tackle) or any_hard
 		a.after_hit(any_hard)
+	# A lunge that ran into an invincible robot and nobody else: it bounces off the shield (the target untouched).
+	for id in bounced:
+		if by.has(id) or clashed.has(id):
+			continue
+		var a := athletes[id]
+		if a.state != Athlete.State.TACKLE:
+			continue
+		if a.defence == "shoulder" and not a.aoe_tackle:
+			a.after_bump(false)
+		else:
+			a.after_hit(false)
+		_shielded(a, bounced[id], a.defence)
 	_swipes()
 	_trucks()
 	# Bodies push each other apart (lying bodies and dunkers don't).
@@ -1780,6 +2006,13 @@ static func hit_impact(a: Athlete, b: Athlete, n: Vector3) -> float:
 	return impact
 
 
+## Whether a's hit on b (impact as hit_impact) is a heavier robot's at full tilt: a outweighs b (power), was sprinting,
+## and hit hard enough for FULL_HIT of HARD_HIT. It blows b apart. (A jog, a glancing hit or a chase from behind still
+## only bumps: the impact counts the angle and the target's getting away.)
+static func full_speed_hit(a: Athlete, b: Athlete, impact: float) -> bool:
+	return a.power > b.power and a.intent.sprint and impact >= FULL_HIT * HARD_HIT
+
+
 ## A key for "a hits b".
 static func _pair(a: Athlete, b: Athlete) -> int:
 	return a.id * 100 + b.id
@@ -1791,7 +2024,7 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var paint_hit := anchored(a) and (had_ball or b.state == Athlete.State.DUNK)
 	if paint_hit:
 		impact = maxf(impact, HARD_HIT)   # in his paint he flattens a carrier or a dunker, however he gets there
-	var hard := impact >= HARD_HIT
+	var hard := impact >= HARD_HIT or full_speed_hit(a, b, impact)
 	var wall := anchored(b)
 	if wall:
 		hard = false                      # and nothing flattens him there
@@ -1905,6 +2138,16 @@ func _swipes() -> void:
 			if b.team == a.team or not b.has_ball or b.is_down():
 				continue
 			var near := held_ball(b).distance_to(a.center()) <= SWIPE_REACH
+			if shielded(b):
+				if near or (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
+					# Invincible (the inbound's pick-up): the hand comes off the shield, the ball stays put.
+					a.state = Athlete.State.RUN
+					a.timer = 0.0
+					a.stagger = Athlete.SWIPE_MISS
+					a.vel *= 0.5
+					_shielded(a, b, "swipe")
+					break
+				continue
 			# Not from a trucking heavy, a heavy in his paint, or a dashing medium (too big for a guard to reach in on).
 			# A bigger carrier (HOLDS_ON x the swiper's power: the light on the medium or the heavy) keeps the ball
 			# tucked: the swipe has to find it held well toward it (too big for the guards).
@@ -1954,7 +2197,7 @@ func _steal(a: Athlete, b: Athlete) -> void:
 ## heavier (SWAT_FREE) only if he's off the ground: the block has to be timed.
 func _swats() -> void:
 	for d in athletes:
-		if d.state != Athlete.State.DUNK or not d.has_ball or d.dunk_t >= 0.95:
+		if d.state != Athlete.State.DUNK or not d.has_ball or d.dunk_t >= 0.95 or shielded(d):
 			continue
 		var c := Arena.hole_center(d.dunk_side)
 		for h in athletes:
@@ -1991,7 +2234,8 @@ func _trucks() -> void:
 			continue
 		var fwd := a.move_dir
 		for b in athletes:
-			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or a.truck_hits.has(b.id):
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or a.truck_hits.has(b.id) \
+					or shielded(b):
 				continue
 			var d := b.center() - a.center()
 			var flat := Vector3(d.x, 0, d.z)
@@ -2030,18 +2274,18 @@ func _fumble(b: Athlete, dir: Vector3) -> void:
 
 # --- contact rules: sacks, lead blocks, pick-six bursts (see SACK_STAGGER) ---
 
-## The match's contact rules as {name: value} (RULES): Net's START, the play log.
+## The match's contact rules and jump-ball rule as {name: value} (RULES, JUMP_RULES): Net's START, the play log.
 func rules() -> Dictionary:
 	var out := {}
-	for k in RULES:
+	for k in RULES + JUMP_RULES:
 		out[k] = get(k)
 	return out
 
 
-## Sets the contact rules from {name: value} (RULES; a missing one keeps its value): Game, from the Developer page's
-## settings or, online, the host's START.
+## Sets the contact rules and jump-ball rule from {name: value} (RULES, JUMP_RULES; a missing one keeps its value):
+## Game, from the Developer page's settings or, online, the host's START.
 func set_rules(d: Dictionary) -> void:
-	for k in RULES:
+	for k in RULES + JUMP_RULES:
 		if d.has(k):
 			var v: Variant = d[k]
 			set(k, bool(v) if get(k) is bool else float(v))
@@ -2054,9 +2298,9 @@ static func winding_up(b: Athlete) -> bool:
 
 
 ## A defensive hit landing on b now is a sack: sacks on, in play (never the kicker lined up for a kickoff, Ball.kick
-## "set"), b winding up, and not a heavy in the paint (he keeps that).
+## "set"), b winding up, and not a heavy in the paint (he keeps that) or invincible (shielded).
 func sackable(b: Athlete) -> bool:
-	return sacks and phase == Phase.PLAY and ball.kick != "set" and winding_up(b) and not anchored(b)
+	return sacks and phase == Phase.PLAY and ball.kick != "set" and winding_up(b) and not anchored(b) and not shielded(b)
 
 
 ## A sacked carrier still on its feet (bumped by a tackle, a shoulder or a slam): the ball pops loose along the hit,
@@ -2131,7 +2375,8 @@ func _lead_blocks(dt: float) -> void:
 		var best: Athlete = null
 		var best_d := INF
 		for b in athletes:
-			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or b.lock_t > 0.0 or b.has_ball:
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or b.lock_t > 0.0 or b.has_ball \
+					or shielded(b):
 				continue
 			var d := b.center() - a.center()
 			var flat := Vector2(d.x, d.z).length()
@@ -2289,6 +2534,9 @@ func _ball_step(dt: float) -> void:
 		ball.pos = held_ball(h)
 		ball.vel = h.vel
 		return
+	if ball.chute != "":
+		_chute_ball(dt)   # coming up out of the floor, or waiting there for the inbounding team (see "the inbound chute")
+		return
 	var side := ball.fly(dt)
 	if ball.kick == "air" and _kick_dead(side):
 		return   # a kick never scores: into a hole, onto a deck or the rim it's a touchback (see "the kickoff")
@@ -2327,9 +2575,12 @@ func _try_grab() -> void:
 		return
 	var best: Athlete = null
 	var best_d := GRAB_REACH
+	var near := []   # [athlete, d] for everyone near enough to contest it (jump balls)
 	for a in athletes:
 		if not a.can_grab():
 			continue
+		if ball.chute != "" and a.team != ball.chute_team:
+			continue   # in the chute: the inbounding team's alone
 		if ball.kick == "air" and a.team == ball.kick_team and not ball.kick_far:
 			continue   # a kick: its kicking team may take it only once it's gone kick_onside past the line (onside)
 		if ball.kind == "shot" and a.team == ball.shot_team:
@@ -2341,12 +2592,19 @@ func _try_grab() -> void:
 		if anchored(a) and (ball.kind == "shot" or ball.kind == "pass") and ball.thrower != null \
 				and ball.thrower.team != a.team:
 			d /= PAINT_REACH   # his long arms: an opponent's shot or pass in reach that much further
+		if d <= GRAB_REACH + JB_SLACK:
+			near.append([a, d])
 		# A dead heat (two robots reaching it on the same tick) is a coin toss, not whoever is listed first.
 		if d < best_d - 0.001 or (best != null and absf(d - best_d) <= 0.001 and rng.randf() < 0.5):
 			best_d = d
 			best = a
 	if best == null:
 		return
+	var jb := _jump_ball(near) if jump_balls else {}
+	if jb.has("tipped"):
+		return
+	if not jb.is_empty():
+		best = jb.winner
 	var how := "pickup"
 	if ball.kind == "pass" and ball.thrower != null:
 		how = "catch" if ball.thrower.team == best.team else ("block" if ball.at_hole else "intercept")
@@ -2355,6 +2613,7 @@ func _try_grab() -> void:
 	var kicked := ball.kick == "air"   # (a kick caught or recovered is never a pick-six burst)
 	if kicked:
 		_kick_touched(best)   # the first hand on a kick (see "the kickoff")
+	var inbound := ball.chute != ""
 	ball.holder = best
 	best.has_ball = true
 	best.charge = -1.0
@@ -2364,14 +2623,91 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
+	if inbound:
+		_inbound(best)   # out of the chute: invincible for a moment (see "the inbound chute")
+	if not jb.is_empty():
+		_event(jb.event)   # (after the catch: the HUD's JUMP BALL! over PICKED OFF!)
 	if how == "intercept" and pick_burst and not kicked:
-		_pick_burst(best)
+		_pick_burst(best)   # (a jump ball the defence wins is an interception: it bursts too)
 	if ball.tipoff:
 		# The first hand on the tip-off: caught on its way down, before it ever hit the floor.
 		ball.tipoff = false
 		_count("tipoff_catches")
 		_event({"type": "tipoff_touch", "how": "catch", "who": best.id, "team": best.team, "air": not best.grounded,
 				"height": ball.pos.y, "pos": ball.pos})
+
+
+## Jump balls (JB_SLACK above): `near` is everyone who can reach the ball as the first of them gets a hand to it. Not a
+## contest ({}): it isn't a pass on its way down (or it's a person's throw at the hole), they're all one team's, or
+## they're all standing.
+## Else every one of them scores (jump_score), the event {type "jump_ball", who (the winner, -1 tipped), team,
+## tipped, by (the passer), to (who it was meant for, -1 none), won ("att": the passer's team, "def", "" tipped), pos,
+## scores [{who, team, score, air, timing, size}], best first} and stats jump_balls, jump_balls_att / _def /
+## jump_ball_tips. Tipped: the ball pops up and away and {tipped: true}; won: {winner, event} (the caller catches it).
+func _jump_ball(near: Array) -> Dictionary:
+	if ball.kind != "pass" or ball.at_hole or ball.tipoff or ball.kick == "air" or ball.vel.y >= 0.0 \
+			or ball.thrower == null:
+		return {}   # (a kickoff's kick in the air is never one: its kind is "kick" anyway)
+	var teams := {}
+	var up := false
+	for n in near:
+		teams[(n[0] as Athlete).team] = true
+		up = up or not (n[0] as Athlete).grounded
+	if teams.size() < 2 or not up:
+		return {}
+	var bids := []
+	for n in near:
+		var s := jump_score(n[0])
+		s["d"] = n[1]
+		bids.append(s)
+	bids.sort_custom(func(x, y):
+		if absf(x.score - y.score) > 0.0001:
+			return x.score > y.score
+		return x.d < y.d if absf(x.d - y.d) > 0.0001 else x.who < y.who)
+	var top: Dictionary = bids[0]
+	var rival := {}
+	for s in bids:
+		if s.team != top.team:
+			rival = s
+			break
+	var winner := athletes[top.who]
+	var tipped := float(top.score) - float(rival.score) < jb_margin
+	var att := ball.thrower.team
+	var scores := []
+	for s in bids:
+		scores.append({"who": s.who, "team": s.team, "score": snappedf(s.score, 0.01), "air": s.air,
+				"timing": snappedf(s.timing, 0.001), "size": snappedf(s.size, 0.001)})
+	var e := {"type": "jump_ball", "who": -1 if tipped else winner.id, "team": -1 if tipped else winner.team,
+			"tipped": tipped, "by": ball.thrower.id, "to": ball.pass_target.id if ball.pass_target != null else -1,
+			"won": "" if tipped else ("att" if winner.team == att else "def"), "pos": ball.pos, "scores": scores}
+	_count("jump_balls")
+	if not tipped:
+		_count("jump_balls_" + String(e.won))
+		return {"winner": winner, "event": e}
+	_count("jump_ball_tips")
+	var flat := Vector3(ball.vel.x, 0, ball.vel.z)
+	var way := flat.normalized() if flat.length() > 0.5 else Vector3(0, 0, attack_side(att))
+	way = way.rotated(Vector3.UP, rng.randf_range(-JB_TURN, JB_TURN))
+	ball.vel = way * JB_POP + Vector3.UP * JB_POP_UP
+	ball.kind = "fumble"
+	ball.pass_target = null
+	for n in near:
+		(n[0] as Athlete).grab_cd = maxf((n[0] as Athlete).grab_cd, JB_HOLD)
+	_event(e)
+	return {"tipped": true}
+
+
+## A robot's bid for a jump ball (JB_SLACK above): {who, team, score, air (off the ground), timing (1 at the top of
+## its jump, 0 from jb_window s either side of it: how long gravity takes to bring it to the top, or has since),
+## size (its height over the medium's, as a share)}.
+func jump_score(a: Athlete) -> Dictionary:
+	var air := not a.grounded
+	var timing := 0.0
+	if air:
+		timing = clampf(1.0 - absf(a.vel.y) / Athlete.GRAVITY / maxf(jb_window, 0.01), 0.0, 1.0)
+	var size := a.size - 1.0   # (height is 1.9 m x size: the medium's is 1)
+	return {"who": a.id, "team": a.team, "score": (JB_AIR if air else 0.0) + JB_TIME * timing + JB_SIZE * size,
+			"air": air, "timing": timing, "size": size}
 
 
 func _dist_to_body(a: Athlete, p: Vector3) -> float:
@@ -2383,7 +2719,7 @@ func _dist_to_body(a: Athlete, p: Vector3) -> float:
 
 
 # --- the kickoff (after a score) ---
-# The user (12 Dec): "i like the kickoff! ... let the player who scored launch the ball like a shot." With kick_rule on,
+# The user (12 Dec): "i like the kickoff! ... let the player who scored launch the ball like a shot." With restart "kickoff",
 # the restart after a goal is football's kickoff with the ball thrown, instead of kickoff()'s reset with the ball in
 # hand (the tip-off still opens a match):
 #   The line-up (_kick_lineup, after the goal pause and any replay; Phase.KICKOFF with Ball.kick "set", the clock
@@ -2750,7 +3086,7 @@ func _return_end(why: String, how: String = "") -> void:
 	ball.kick_ret = -1
 
 
-## No kickoff under way (a tip-off, the old restart, practice's hand-back).
+## No kickoff under way, and no ball in the chute (every restart: a tip-off, the old restart, practice's hand-back).
 func _kick_clear() -> void:
 	ball.kick = ""
 	ball.kick_team = -1
@@ -2761,6 +3097,190 @@ func _kick_clear() -> void:
 	ball.kick_call1 = ""
 	_ret = {}
 	_kick_note = {}
+	ball.chute = ""   # (every restart comes through here: no ball in the chute either; see "the inbound chute")
+	ball.chute_t = 0.0
+
+
+# --- the inbound chute (after a score) ---
+# With restart "inbound" (the default) nobody is moved after a score: once the goal pause (and any replay) is over, play
+# just goes on, as in basketball. A hatch opens in the floor at the end the team that let it in defends, chute_out m
+# out from that hole on the centre line (the top of the paint; chute_spot), and the ball comes up out of it over
+# chute_rise s to CHUTE_Y, chest high, and waits there (Ball.chute "rise", then "up").
+#   It's the inbounding team's alone to take: a robot of theirs in reach picks it up (_try_grab), and nobody else can
+#   touch it. Until then the defence is kept out of the hatch's ring (CHUTE_RING: it can't stand on the ball; one
+#   inside is pushed back out at RING_PUSH), and the inbounding team's robots inside the ring can't be hit by anything
+#   (shielded) or hit anyone (no melee, no SLAM): the ring is neutral ground. The clock waits while the ball is in the
+#   chute (a basketball inbound's starts on the touch).
+#   The safety valve: not picked up within chute_wait s of coming up, it drops where it is, a loose ball like any other.
+#   Whoever picks it up is invincible for inv_time s (Athlete.inv_t): no tackle, shoulder, swipe, SLAM, truck, sack,
+#   swat, lead block or pancake knocks it down or takes the ball (shielded); a lunge into it bounces off and a swipe
+#   comes off it. Nor can it hit anyone (no melee, no SLAM, no truck or lead block of its own), so a heavy can't bully
+#   through the press with it. The defence can stand as close as it likes (bodies still push) and hit the moment it's
+#   over. With
+#   inv_pass_ends (on to start) letting go of the ball ends it early: the protection is for the pick-up.
+# Events: "kickoff" {team (inbounding), inbound: true, at} and "chute_open" {team, at, rise, wait, inv, near (flat m
+# from the hatch to each inbounding robot, by id)} as the hatch opens, then "play"; "chute_up" {team, secs} when the
+# ball is up and live; "inbound" {who, team, secs (since the hatch opened), pos, inv} as it's picked up (after its
+# "pickup"); "chute_loose" {team, pos, secs} when nobody took it in time; "inv_end" {who, why: time / pass, held (s it
+# lasted)}; "shielded" {by, on, move (tackle / shoulder / swipe / slam), ring (the ring's, not a pick-up's)}: a hit
+# that came off.
+
+## The hatch at the end `side` (+1 the +z end): chute_out m out from that hole's centre along the centre line, on the
+## floor.
+func chute_spot(side: int) -> Vector3:
+	return Arena.ground_point(0.0, side * (Arena.HOLE_Q - chute_out))
+
+
+## a is on the inbounding team, inside the open chute's ring (CHUTE_RING of the hatch, flat) while the ball's in it.
+func in_chute_ring(a: Athlete) -> bool:
+	return ball.chute != "" and a.team == ball.chute_team \
+			and Vector2(a.pos.x - ball.chute_at.x, a.pos.z - ball.chute_at.z).length() < CHUTE_RING
+
+
+## Nothing can hit b now: invincible after picking the ball up out of the chute, or inside its ring before that.
+func shielded(b: Athlete) -> bool:
+	return b.inv_t > 0.0 or in_chute_ring(b)
+
+
+## After the goal pause: the hatch opens at the end the team that let it in defends, and the ball starts up.
+func _chute_open() -> void:
+	var t := restart_team
+	var at := chute_spot(-attack_side(t))
+	_kick_clear()
+	ball.holder = null
+	ball.pos = at + Vector3(0, -CHUTE_DEEP, 0)
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	ball.tipoff = false
+	ball.chute = "rise"
+	ball.chute_team = t
+	ball.chute_t = 0.0
+	ball.chute_at = at
+	phase = Phase.PLAY
+	phase_t = 0.0
+	var near := {}
+	for a in athletes:
+		if a.team == t:
+			near[a.id] = snappedf(Vector2(a.pos.x - at.x, a.pos.z - at.z).length(), 0.01)
+	_count("chutes")
+	_event({"type": "kickoff", "team": t, "inbound": true, "at": at})
+	_event({"type": "chute_open", "team": t, "at": at, "rise": chute_rise, "wait": chute_wait, "inv": inv_time,
+			"near": near})
+	_event({"type": "play"})
+
+
+## The chute, every tick after the moves and contacts: the picker's invincibility running out; and while the ball is
+## in the chute, the ring (the defence pushed out, the inbounding team in it marked: Athlete.in_ring), the ball coming
+## up, and the safety valve.
+func _chute_step(dt: float) -> void:
+	for a in athletes:
+		if a.inv_t > 0.0:
+			a.inv_t = maxf(a.inv_t - dt, 0.0)
+			if a.inv_t <= 0.0:
+				_inv_end(a, "time")
+		a.in_ring = in_chute_ring(a)
+	if ball.chute == "":
+		return
+	ball.chute_t += dt
+	var c := Vector2(ball.chute_at.x, ball.chute_at.z)
+	for a in athletes:
+		if a.team == ball.chute_team:
+			continue
+		var off := Vector2(a.pos.x, a.pos.z) - c
+		var d := off.length()
+		var want := CHUTE_RING + a.radius()
+		if d >= want:
+			continue
+		var n := off / d if d > 0.01 else Vector2(0.0, float(attack_side(ball.chute_team)))
+		a.nudge(Vector3(n.x, 0, n.y) * minf(want - d, RING_PUSH * dt))
+		var inward := -(a.vel.x * n.x + a.vel.z * n.y)
+		if inward > 0.0:
+			a.vel.x += n.x * inward   # its run into the ring stops at the edge
+			a.vel.z += n.y * inward
+	if ball.chute == "rise" and ball.chute_t >= chute_rise - 0.0001:
+		ball.chute = "up"
+		_event({"type": "chute_up", "team": ball.chute_team, "secs": ball.chute_t})
+	elif ball.chute == "up" and ball.chute_t >= chute_rise + chute_wait - 0.0001:
+		_chute_loose()
+
+
+## Where the ball is in the chute: coming up (easing to a stop at CHUTE_Y), then waiting there; live once it's up.
+func _chute_ball(dt: float) -> void:
+	var k := clampf(ball.chute_t / maxf(chute_rise, 0.01), 0.0, 1.0)
+	var e := 1.0 - (1.0 - k) * (1.0 - k)
+	var p := ball.chute_at + Vector3(0, lerpf(-CHUTE_DEEP, CHUTE_Y, e), 0)
+	ball.vel = (p - ball.pos) / maxf(dt, 0.0001)
+	ball.pos = p
+	if ball.chute == "up" and phase == Phase.PLAY:
+		_try_grab()
+
+
+## Nobody took it in time: it drops where it is, a loose ball (and the clock goes again).
+func _chute_loose() -> void:
+	var secs := ball.chute_t
+	ball.chute = ""
+	ball.vel = Vector3.ZERO
+	ball.flight = 0.0
+	ball.kind = ""
+	_count("chute_loose")
+	_event({"type": "chute_loose", "team": ball.chute_team, "pos": ball.pos, "secs": secs})
+
+
+## a picked it up out of the chute: invincible for inv_time s.
+func _inbound(a: Athlete) -> void:
+	var secs := ball.chute_t
+	ball.chute = ""
+	a.in_ring = false
+	if inv_time > 0.0:
+		a.inv_t = inv_time
+		a.inv_max = inv_time
+	_count("inbounds")
+	_event({"type": "inbound", "who": a.id, "team": a.team, "secs": secs, "pos": a.pos, "inv": inv_time})
+
+
+## a's invincibility is over: its time ran out, or it let go of the ball (inv_pass_ends).
+func _inv_end(a: Athlete, why: String) -> void:
+	var held := a.inv_max - a.inv_t
+	a.inv_t = 0.0
+	_count("inv_ends_" + why)
+	_event({"type": "inv_end", "who": a.id, "why": why, "held": held})
+
+
+## A hit by a came off b's shield (shielded): b untouched.
+func _shielded(a: Athlete, b: Athlete, move: String) -> void:
+	_count("shielded")
+	_event({"type": "shielded", "by": a.id, "on": b.id, "move": move, "ring": b.inv_t <= 0.0})
+
+
+## The restart's settings as {name: value} (RESTART_RULES): Net's START, the play log.
+func restart_rules() -> Dictionary:
+	var out := {}
+	for k in RESTART_RULES:
+		out[k] = get(k)
+	return out
+
+
+## Sets the restart's settings from {name: value} (RESTART_RULES; a missing one keeps its value; a restart that isn't
+## one of RESTARTS is the default): Game, from the Developer page's settings or, online, the host's START.
+func set_restart_rules(d: Dictionary) -> void:
+	for k in RESTART_RULES:
+		if not d.has(k):
+			continue
+		var v: Variant = d[k]
+		var cur: Variant = get(k)
+		if cur is bool:
+			set(k, bool(v))
+		elif cur is String:
+			set(k, String(v) if String(v) in RESTARTS else RESTART)
+		else:
+			set(k, float(v))
 
 
 # --- sandbox support (scripts/sandbox.gd) ---

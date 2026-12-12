@@ -23,7 +23,10 @@ extends SceneTree
 ## a gamepad, with the keyboard and with clicks, and from How to play. Settings > DEVELOPER with a gamepad (the rows,
 ## A and left / right, RESET TO DEFAULTS, back), and its two try-outs through real key presses: directional passing (W +
 ## A and Q pass 45 degrees left of the crosshair) and directional tackles (D and E swipe to the right and take the
-## ball). Prints PASS/FAIL lines and ALL PASS.
+## ball). Directional passing in practice as the user played it (a gamepad: turned on from the pause menu, the ball
+## back with Back, the stick pushed right while LT winds up and let go with it: 90 degrees right, the guides arc and the
+## HUD arrow showing it first; the stick left, a picked-up ball, the hoop wedge, the keyboard, the play log's fields).
+## Prints PASS/FAIL lines and ALL PASS.
 ##   Godot_console.exe --headless --path . --script res://tools/view_check.gd -- --check [--seconds=30]
 
 const DT := 1.0 / 60.0
@@ -77,6 +80,8 @@ func _main() -> void:
 	await _check_settings()
 	await _check_developer()
 	await _check_directional()
+	await _check_def_call()
+	await _check_dir_practice()
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
 			"%d errors, first: %s" % [_log.count, _log.first])
 	print("ALL PASS" if _fails == 0 else "FAILED: %d check(s)" % _fails)
@@ -1834,19 +1839,40 @@ func _check_developer() -> void:
 	_report("developer: the CONTACT tab (tab %d, %d rows, from %s): A flips, right steps, and the match on takes them (match: %s)" % [
 			c_tab, c_rows.size(), c_first, Net.rules_text(game.m.rules()) if game.m != null else "none"], c_ok
 			and c_rows.size() == Match.RULES.size())
-	for i in c_rows.size() - 1:
-		await _pad(JOY_BUTTON_DPAD_DOWN)      # on down the tab to the buttons
+	# The DEFENCE tab (the last, one on from CONTACT): A flips Defensive calls off (this PC's own: its devices) and Jump
+	# balls off, right steps the tip margin up one, left the timing down a step; the jump-ball rule is the match's
+	# (Game.contact_rules, with the contact rules: the host's online).
+	await _pad(JOY_BUTTON_RIGHT_SHOULDER)    # DEFENCE
+	var d_tab: int = menus.state().dev_tab
+	var d_first: String = menus.state().focus
+	await _pad(JOY_BUTTON_A)                 # defensive calls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_A)                 # jump balls: off
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)        # jump ball tip margin: 8 -> 9
+	await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_LEFT)         # jump ball timing: 0.25 -> 0.20 s
+	var jr: Dictionary = game.jump_rules()
+	var d_ok: bool = d_tab == menus._dev_rows.size() - 1 and d_first == "set_def_calls" \
+			and Settings.val("def_calls") == false and not kb.def_calls and jr.jump_balls == false \
+			and is_equal_approx(float(jr.jb_margin), 9.0) and is_equal_approx(float(jr.jb_window), 0.2) \
+			and (menus._setting_rows["jump_balls"] as UiOption).value_text() == "Off"
+	if game.m != null:
+		d_ok = d_ok and not game.m.jump_balls and is_equal_approx(game.m.jb_margin, 9.0)
+	_report("developer: the DEFENCE tab (tab %d, the last, from %s): A flips, left / right step; kb1's defence %s, the match rule %s" % [
+			d_tab, d_first, kb.def_calls, jr], d_ok)
+	await _pad(JOY_BUTTON_DPAD_DOWN)         # on down to the buttons
 	var f_btn: String = menus.state().focus
 	await _pad(JOY_BUTTON_A)                 # RESET TO DEFAULTS
 	var reset_ok := true
 	for k in Settings.keys_in("developer"):
 		reset_ok = reset_ok and Settings.val(k) == Settings.SPEC[k].def
 	if game.m != null:
-		reset_ok = reset_ok and game.m.sacks and game.m.sack_stagger == Match.SACK_STAGGER
+		reset_ok = reset_ok and game.m.sacks and game.m.sack_stagger == Match.SACK_STAGGER and game.m.jump_balls
 	_report("developer: RESET TO DEFAULTS (%s) puts just these back (field of view still %s; kb1 pass %s, wedge %.0f; speed %s; the match's contact rules too)" % [
 			f_btn, Settings.text_of("fov"), kb.dir_pass, kb.wedge, Settings.text_of("speed_scale")], f_btn == "dev_reset"
 			and reset_ok and Settings.val("fov") != Settings.SPEC.fov.def and not kb.dir_pass and kb.wedge == Match.HOOP_WEDGE
-			and Settings.saves == 0)
+			and kb.def_calls and Settings.saves == 0)
 	var b1: bool = menus.back()
 	var s1: String = menus.state().screen
 	var b2: bool = menus.back()
@@ -1952,6 +1978,343 @@ func _check_directional() -> void:
 			dir, a.has_ball], a.has_ball and dir.dot(Vector3(-1, 0, 0)) > 0.95)
 	game.queue_free()
 	await process_frame
+	Settings.begin()
+
+
+## A defensive call through the real input layer: the keyboard player's team without the ball, 1 pressed: BLITZ for
+## its bot teammates (Match.defence, the bots rushing the carrier), "DEF BLITZ" under the caller's crosshair; then with
+## the ball the same key is the LOB play as ever. And with the Developer page's Defensive calls off, 1 on defence does
+## nothing.
+func _check_def_call() -> void:
+	for on in [true, false]:
+		root.size = Vector2i(1600, 900)
+		await process_frame
+		var game = GAME.new()
+		game._join("kb1")
+		root.add_child(game)
+		game.set_process(false)
+		game.set_physics_process(false)
+		game._start_match()
+		await process_frame
+		Settings.put("def_calls", on)
+		game.apply_settings()
+		var m: Match = game.m
+		var id: int = game.players[0].id
+		var a := m.athletes[id]
+		for i in int(Match.TIPOFF_HOLD / DT) + 10:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		var foe: Athlete = null
+		for o in m.athletes:
+			if o.team != a.team and foe == null:
+				foe = o
+		# Theirs stand still with the ball (no bot passing it on), ours play.
+		var keep := []
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				keep.append(b)
+			else:
+				(b as Bot).me.intent.clear()
+		game.bots.clear()
+		game.bots.append_array(keep)
+		var tm: int = Match.attack_side(a.team)
+		foe.spawn(0.0, 6.0 * tm, Vector3(0, 0, -tm))
+		a.spawn(4.0, -4.0 * tm, Vector3(0, 0, tm))
+		if m.ball.holder != null:
+			m.ball.holder.has_ball = false
+			m.ball.holder = null
+		m.give_ball(foe)
+		for i in 2:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		_key(KEY_1, true)
+		game.step_tick(DT)
+		_key(KEY_1, false)
+		game.step_frame(DT)
+		var word: String = (game.split.hairs[id] as CrossHair)._call.text
+		var mates := []
+		for i in 5:
+			game.step_tick(DT)
+			game.step_frame(DT)
+		for b in game.bots:
+			if (b as Bot).me.team == a.team:
+				mates.append((b as Bot).doing)
+		var defence: String = m.defence[a.team]
+		if on:
+			_report("defensive call, real keys: without the ball 1 calls BLITZ (the team's defence %s, \"%s\" under the crosshair, its bots %s)" % [
+					defence, word, mates], defence == "blitz" and word == "DEF BLITZ" and mates.size() == 2
+					and mates.count("blitz") == 2 and m.stats.get("def_calls", 0.0) == 1.0)
+			# With the ball, the same key is the play.
+			if m.ball.holder != null:
+				m.ball.holder.has_ball = false
+				m.ball.holder = null
+			m.give_ball(a)
+			for i in 2:
+				game.step_tick(DT)
+				game.step_frame(DT)
+			_key(KEY_1, true)
+			game.step_tick(DT)
+			_key(KEY_1, false)
+			game.step_frame(DT)
+			var w2: String = (game.split.hairs[id] as CrossHair)._call.text
+			_report("defensive call, real keys: with the ball the same 1 is the LOB play, as ever (\"%s\", plays called %d)" % [
+					w2, a.play_calls], w2 == "LOB" and a.play_calls == 1 and m.defence[a.team] == "")
+		else:
+			_report("defensive call, real keys: Defensive calls off, 1 without the ball does nothing (defence \"%s\", word \"%s\")" % [
+					defence, word], defence == "" and word != "DEF BLITZ" and m.stats.get("def_calls", 0.0) == 0.0)
+		game.queue_free()
+		await process_frame
+	Settings.begin()
+
+
+# --- directional passing in practice with a gamepad (the user's play log of 12 Dec) ---
+
+## A gamepad's stick or trigger moved, as a real pad sends it (device 0), through Input (Controls reads it).
+func _axis(axis: JoyAxis, value: float) -> void:
+	var e := InputEventJoypadMotion.new()
+	e.axis = axis
+	e.axis_value = value
+	e.device = 0
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _stick_to(st: Vector2) -> void:
+	_axis(JOY_AXIS_LEFT_X, st.x)
+	_axis(JOY_AXIS_LEFT_Y, st.y)
+
+
+func _ticks(game, n: int = 1) -> void:
+	for i in n:
+		game.step_tick(DT)
+		game.step_frame(DT)
+
+
+## Degrees a flat direction is round from the camera's heading (yaw): + to the left, - to the right (the stick right
+## is -90). NAN for no direction.
+static func _off_cam(v: Vector3, yaw: float) -> float:
+	if Vector2(v.x, v.z).length() < 0.01:
+		return NAN
+	return wrapf(rad_to_deg(atan2(v.x, v.z) - yaw), -180.0, 180.0)
+
+
+## One throw in practice the way the user threw it (their 12 Dec log), from where the robot and its camera are now:
+## the throw pressed with the stick in the middle, the stick pushed `st` while it winds up (the robot runs that way, the
+## guides arc and the HUD arrow showing the throw), then let go as `release` says: "together" (the stick back in the
+## middle on the tick the throw is let go), "bounce" (the stick springing back past the middle on that tick: -0.45 of
+## the push), "early" (the stick let go 0.05 s before) or "held" (let go the tick after). `kb`: the keyboard (WASD,
+## Q) instead of the pad. Returns {went (the ball's heading off the camera's: + left, - right; NAN: no throw), dir (it
+## was a directional pass), shot, arc (the guides arc's launch heading the tick before the release, the same
+## reckoning), arc_shown, arrow (the HUD arrow drawn then), way (Match.dir_pass_way then)}.
+func _practice_throw(game, st: Vector2, release: String, kb := false) -> Dictionary:
+	var m: Match = game.m
+	var sb: Sandbox = game.sandbox
+	var me: Athlete = sb.me
+	var pc: PlayerCam = game.split.cams[me.id]
+	var hair: CrossHair = game.split.hairs[me.id]
+	var dirs0: float = m.stats.get("dir_passes", 0.0)
+	var shots0: float = m.stats.get("shots", 0.0)
+	var keys: Array[Key] = []
+	if kb:
+		if st.x > 0.5: keys.append(KEY_D)
+		if st.x < -0.5: keys.append(KEY_A)
+		if st.y < -0.5: keys.append(KEY_W)
+		if st.y > 0.5: keys.append(KEY_S)
+	var let_go := func(bounce: bool) -> void:
+		if kb:
+			for k in keys:
+				_key(k, false)
+		else:
+			_stick_to(-0.45 * st if bounce else Vector2.ZERO)
+	if kb:
+		_key(KEY_Q, true)
+	else:
+		_axis(JOY_AXIS_TRIGGER_LEFT, 1.0)
+	_ticks(game, 6)
+	if kb:
+		for k in keys:
+			_key(k, true)
+	else:
+		_stick_to(st)
+	_ticks(game, 18)
+	if release == "early":
+		let_go.call(false)
+		_ticks(game, 3)
+	var arc: Dictionary = sb.arc_now()
+	var arc_pts: Array = arc.points
+	var arc_v := (arc_pts[1] as Vector3) - (arc_pts[0] as Vector3) if arc_pts.size() > 1 else Vector3.ZERO
+	var out := {"arc": _off_cam(arc_v, pc.yaw), "arrow": hair.pass_arrow.size() == 2,
+			"way": _off_cam(m.dir_pass_way(me), pc.yaw), "arc_shown": sb.arc_state().get("visible", false)}
+	if release == "together" or release == "bounce":
+		let_go.call(release == "bounce")
+	if kb:
+		_key(KEY_Q, false)
+	else:
+		_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	var yaw := pc.yaw
+	_ticks(game)
+	var flying: bool = m.ball.holder == null and m.ball.thrower == me
+	out["went"] = _off_cam(m.ball.vel, yaw) if flying else NAN
+	if release != "early":
+		let_go.call(false)
+	_ticks(game, 3)
+	out["dir"] = float(m.stats.get("dir_passes", 0.0)) > dirs0
+	out["shot"] = float(m.stats.get("shots", 0.0)) > shots0
+	_ticks(game, 60)
+	return out
+
+
+## Pause with the pad's Start, Settings > DEVELOPER, on to the tab with `key`'s switch, A, back out and Start again:
+## the way the user turned directional passing on mid-practice.
+func _dev_switch_by_pad(game, key: String) -> void:
+	var menus: Menus = game.menus
+	_pad_tap(game, JOY_BUTTON_START)
+	menus.press("settings")
+	for i in Menus.SETTING_ROWS.size():
+		await _pad(JOY_BUTTON_DPAD_DOWN)
+	await _pad(JOY_BUTTON_DPAD_RIGHT)
+	await _pad(JOY_BUTTON_A)
+	for i in menus._dev_rows.size():
+		if menus.state().focus == "set_" + key:
+			break
+		await _pad(JOY_BUTTON_RIGHT_SHOULDER)
+	await _pad(JOY_BUTTON_A)
+	menus.back()
+	menus.back()
+	game.step_tick(DT)   # (the tick after a menu press is swallowed)
+	_pad_tap(game, JOY_BUTTON_START)
+
+
+## Directional passing as the user played it (12 Dec): practice with a gamepad, the light (Relay), dummies, no spot;
+## directional passing turned on from the pause menu; standing near their own end with the camera facing the side
+## glass (the crosshair on it), the ball handed back with the pad's Back; LT pressed, the stick pushed right while it
+## winds up, and both let go together. The pass goes 90 degrees right of the crosshair's heading, however the stick
+## comes back as it's let go (in the middle, springing back past it, a moment before), not to the crosshair (the stick
+## read on the one tick it's let go: back in the middle) nor to the left (springing back past the middle), nor to the
+## teammates practice keeps on the far deck (they never catch). The guides arc and the HUD arrow show that pass while
+## it winds up. Also: the stick to the left, a ball picked up off the floor, the crosshair on the hoop (a shot), the
+## keyboard, and the play log's stick, modes and headings.
+func _check_dir_practice() -> void:
+	root.size = Vector2i(1600, 900)
+	await process_frame
+	var game = GAME.new()
+	root.add_child(game)
+	game.set_process(false)
+	game.set_physics_process(false)
+	await process_frame
+	var log_dir := ProjectSettings.globalize_path("user://view_check_dir_practice")
+	game.play_log.log_dir = log_dir
+	game.controls["pad0"] = Controls.new("pad0")
+	game.apply_settings()
+	game._start_sandbox("pad0", "hopper", Sandbox.Foes.DUMMIES, Sandbox.spots().size())
+	await process_frame
+	var m: Match = game.m
+	var sb: Sandbox = game.sandbox
+	var me: Athlete = sb.me
+	_ticks(game, 30)
+	await _dev_switch_by_pad(game, "dir_pass")
+	var pad: Controls = game.controls["pad0"]
+	_report("directional passing in practice: turned on with the pad from the pause menu (setting %s, pad0 %s, playing again %s)" % [
+			Settings.val("dir_pass"), pad.dir_pass, game.mode == GAME.Mode.MATCH], Settings.val("dir_pass") == true
+			and pad.dir_pass and game.mode == GAME.Mode.MATCH)
+	var pc: PlayerCam = game.split.cams[me.id]
+	# Near their own end, the camera facing the -x glass, and the ball back with the pad's Back where they stand.
+	var glass := func() -> void:
+		me.spawn(-15.5, -33.0, Vector3(-1, 0, 0))
+		_pad_tap(game, JOY_BUTTON_BACK)
+		pc.set_look(-PI / 2.0, -0.15)
+		_ticks(game, 2)
+	var right := Vector2(1, 0)
+	var rows := []
+	var ok := true
+	var near := func(deg: float, want: float, tol: float = 3.0) -> bool:
+		return not is_nan(deg) and absf(wrapf(deg - want, -180.0, 180.0)) <= tol
+	for release in ["together", "bounce", "early", "held"]:
+		glass.call()
+		var r := _practice_throw(game, right, release)
+		var good: bool = r.dir and near.call(r.went, -90.0) and near.call(r.arc, r.went) and r.arrow \
+				and near.call(r.way, -90.0) and r.arc_shown
+		ok = ok and good
+		rows.append("%s: pass %.1f, arc %.1f, arrow %s %.1f%s" % [release, r.went, r.arc, r.arrow, r.way,
+				"" if good else " (WRONG)"])
+	_report("directional passing in practice, pad: the stick right and LT let go with it goes 90 degrees right of the crosshair, and the guides arc and HUD arrow show it first (%s)" % [
+			"; ".join(rows)], ok)
+	# The stick left: the other way.
+	glass.call()
+	var lf := _practice_throw(game, Vector2(-1, 0), "together")
+	_report("directional passing in practice, pad: the stick left goes 90 degrees left (pass %.1f, arc %.1f)" % [lf.went,
+			lf.arc], lf.dir and near.call(lf.went, 90.0) and near.call(lf.arc, lf.went))
+	# A ball picked up off the floor (not handed back): walk onto it, then the same throw.
+	glass.call()
+	m.ball.holder = null
+	me.has_ball = false
+	m.ball.pos = me.pos + Vector3(0, Ball.RADIUS, -2.0)
+	m.ball.vel = Vector3.ZERO
+	m.ball.kind = ""
+	_stick_to(right)
+	for i in 60:
+		_ticks(game)
+		if me.has_ball:
+			break
+	_stick_to(Vector2.ZERO)
+	var picked := me.has_ball
+	_ticks(game, 20)
+	var pk := _practice_throw(game, right, "together")
+	_report("directional passing in practice, pad: a ball picked up off the floor (%s) goes right too (pass %.1f)" % [picked,
+			pk.went], picked and pk.dir and near.call(pk.went, -90.0))
+	# The crosshair on the hoop: still a shot, whatever the stick says.
+	var spot: Dictionary = Sandbox.spots()[0]
+	me.spawn(spot.x, spot.z, Vector3(0, 0, 1))
+	_pad_tap(game, JOY_BUTTON_BACK)
+	Sandbox.look_at_hole(pc, me, 0.35)
+	_ticks(game, 2)
+	var sh := _practice_throw(game, right, "together")
+	_report("directional passing in practice, pad: the crosshair on the hoop as LT is pressed is still a shot (shot %s, directional %s)" % [
+			sh.shot, sh.dir], sh.shot and not sh.dir)
+	# The keyboard takes the robot over (Space): D held while Q winds up, both let go together.
+	_sb_tap(game, KEY_SPACE)
+	var kb_on: bool = sb.device == "kb1"
+	me.spawn(-15.5, -33.0, Vector3(-1, 0, 0))
+	_sb_tap(game, KEY_R)
+	pc.set_look(-PI / 2.0, -0.15)
+	_ticks(game, 2)
+	var kr := _practice_throw(game, right, "together", true)
+	_report("directional passing in practice, keyboard (took over: %s): D and Q let go together goes 90 degrees right (pass %.1f, arc %.1f)" % [
+			kb_on, kr.went, kr.arc], kb_on and kr.dir and near.call(kr.went, -90.0) and near.call(kr.arc, kr.went))
+	# The play log: every throw's input line carries the stick (flat, world) and the person's try-out modes; a
+	# directional pass's event its stick heading and pass heading.
+	var path: String = String(game.play_log.dir).path_join("log.jsonl")
+	game._enter_lobby()
+	game.step_tick(DT)
+	game.play_log.flush()
+	var ins := 0
+	var ins_ok := 0
+	var evs := 0
+	var evs_ok := 0
+	for line in FileAccess.get_file_as_string(path).split("\n", false):
+		var d = JSON.parse_string(line)
+		if not (d is Dictionary):
+			continue
+		if d.get("log") == "in" and d.get("k") == "throw":
+			ins += 1
+			var modes = d.get("modes", null)
+			if d.get("stick") is Array and modes is Dictionary and modes.has("dir_pass") and modes.has("dir_tackle"):
+				ins_ok += 1
+		elif d.get("log") == "ev" and d.get("type") == "pass" and d.get("dir", false):
+			evs += 1
+			if d.has("stick_hd") and d.has("hd") and d.has("aim_hd"):
+				evs_ok += 1
+	_report("directional passing in practice: the play log's throws carry the stick and the modes (%d of %d), directional passes their headings (%d of %d)" % [
+			ins_ok, ins, evs_ok, evs], ins > 10 and ins_ok == ins and evs >= 6 and evs_ok == evs, path)
+	_stick_to(Vector2.ZERO)
+	_axis(JOY_AXIS_TRIGGER_LEFT, 0.0)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	for f in DirAccess.get_directories_at(log_dir):
+		DirAccess.remove_absolute(log_dir.path_join(f).path_join("log.jsonl"))
+		DirAccess.remove_absolute(log_dir.path_join(f))
+	DirAccess.remove_absolute(log_dir)
 	Settings.begin()
 
 

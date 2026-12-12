@@ -13,6 +13,10 @@ extends Node3D
 ## A heavy's tackle that lands hits everyone round him: a ground ring races out to the radius it reached, with dust
 ## rolling out behind it (shockwave()).
 ##
+## Invincible (Athlete.inv_t: just picked the ball up out of the inbound chute) the robot is in a shield in its team's
+## glow: a see-through shell with three bright bands sliding up and down it, fading out over the second as it runs
+## out (and flickering in its last moments). Standing in the open chute's ring (Athlete.in_ring) a faint one.
+##
 ## Carrying, one arm holds the ball where the sim has it (Athlete.ball_side's hand: on a model, the palm laid on the
 ## ball's surface each frame, HOLD; the Sentinel's tuck drawn a little in from the sim's spot so its arm wraps it,
 ## CarryDraw) and the other runs free; winding up a throw both arms go round it and the right winds back. The melee
@@ -230,6 +234,11 @@ var _trail_pts: Array[Vector3] = []      # where they stand, newest first
 var _trail_dirs: Array[Vector3] = []     # which way it was going there
 var _trail_t := 0.0
 var _flash_t := -1.0
+var _shield: Node3D             # the inbound's shield (built the first time it's needed)
+var _shield_shell: StandardMaterial3D
+var _shield_band: StandardMaterial3D
+var _shield_bands: Array[MeshInstance3D] = []
+var _shield_k := 0.0            # how much of it shows now, eased
 
 var _wave: Node3D               # tackle shockwave, built on first use; world space, flat on the ground
 var _wave_ring: MeshInstance3D
@@ -1999,6 +2008,7 @@ func _update_fx(a: Athlete, p: Vector3, dt: float) -> void:
 	# Heavy tackle shockwave.
 	_update_wave(dt)
 	_update_trail(a, p, dt)
+	_update_shield(a, p, dt)
 	# The jet's puff (the medium's).
 	if _puff_t >= 0.0:
 		_puff_t += dt
@@ -2116,3 +2126,67 @@ func _build_trail() -> void:
 		g.name = "Trail%d" % i
 		add_child(g)
 		_trail.append(g)
+
+
+## The inbound's shield (see the top): full on the pick-up, fading with the time left; faint in the chute's ring.
+func _update_shield(a: Athlete, p: Vector3, dt: float) -> void:
+	var want := 0.0
+	if not _exploded:
+		if a.inv_t > 0.0:
+			want = 0.35 + 0.65 * clampf(a.inv_t / maxf(a.inv_max, 0.01), 0.0, 1.0)
+			if a.inv_t < 0.25:
+				want *= 0.55 + 0.45 * absf(sin(_clock * 40.0))   # about to go: it flickers
+		elif a.in_ring:
+			want = 0.22
+	_shield_k = want if want > _shield_k else move_toward(_shield_k, want, dt * 4.0)
+	if _shield_k <= 0.001:
+		if _shield != null:
+			_shield.visible = false
+		return
+	if _shield == null:
+		_build_shield()
+	_shield.visible = true
+	_shield.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * _size), p)
+	var k := _shield_k
+	_shield_shell.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, 0.22 * k)
+	_shield_band.albedo_color = Color(_glow_c.r, _glow_c.g, _glow_c.b, 0.85 * k)
+	for i in _shield_bands.size():
+		var ph := _clock * 2.6 + i * TAU / 3.0
+		var y := 1.05 + 0.75 * sin(ph)
+		var r := sqrt(maxf(1.0 - pow((y - 1.05) / 1.25, 2.0), 0.15))   # follows the shell's curve
+		var b := _shield_bands[i]
+		b.position = Vector3(0, y, 0)
+		b.scale = Vector3(r, 1.0, r)
+		b.rotation = Vector3(0.12 * sin(ph * 0.7), _clock * (1.5 + i), 0.0)
+
+
+func _build_shield() -> void:
+	_shield = Node3D.new()
+	_shield.name = "Shield"
+	_shield.top_level = true
+	add_child(_shield)
+	_shield_shell = _fx_mat(Color(_glow_c.r, _glow_c.g, _glow_c.b, 0.2))
+	_shield_band = _fx_mat(Color(_glow_c.r, _glow_c.g, _glow_c.b, 0.8))
+	var shell := MeshInstance3D.new()
+	shell.name = "ShieldShell"
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.8
+	cap.height = 2.5
+	cap.radial_segments = 24
+	cap.rings = 8
+	shell.mesh = _fx_mesh(cap, _shield_shell)
+	shell.position = Vector3(0, 1.05, 0)
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_shield.add_child(shell)
+	for i in 3:
+		var band := MeshInstance3D.new()
+		band.name = "ShieldBand%d" % i
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.78
+		tm.outer_radius = 0.84
+		tm.rings = 32
+		tm.ring_segments = 4
+		band.mesh = _fx_mesh(tm, _shield_band)
+		band.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shield.add_child(band)
+		_shield_bands.append(band)

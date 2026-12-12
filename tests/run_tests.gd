@@ -38,6 +38,7 @@ func _init() -> void:
 	_truck()
 	_dash()
 	_contact_speed_and_angle()
+	_full_speed_hit()
 	_class_speeds()
 	_class_contact()
 	_people_get_the_ball()
@@ -49,6 +50,7 @@ func _init() -> void:
 	_guard_and_wing()
 	_jet_dunk()
 	_dunk_lock()
+	_dunk_lock_kept()
 	_own_goal()
 	_clock_and_overtime()
 	_aimed_shots()
@@ -77,6 +79,16 @@ func _init() -> void:
 	_kickoff_return()
 	_kickoff_off()
 	_contact_kickoff()
+	_def_calls()
+	_jump_balls()
+	_team_play_with_master()
+	_inbound_chute()
+	_inbound_valve()
+	_inbound_shield()
+	_inbound_ring()
+	_inbound_bots()
+	_inbound_def_call()
+	_restart_modes()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -1186,6 +1198,38 @@ func _dunk_lock() -> void:
 				"dunked" if dunked else "no dunk", ", wound up" if box.charged else ""])
 
 
+## A lock-in is kept (12 Dec, from a play log): the medium's flight at 177.75 s, 5.4 m out and 3.1 m up at 11.5 m/s,
+## passed 2.5 m from the hole at 3.53 m, under can_dunk's 3.6, and came down on the lip with the ball. Locked, it
+## dunks; the same flight with no lock-in doesn't; and a locked flight that comes down short on the ramp is off.
+func _dunk_lock_kept() -> void:
+	var c := Arena.hole_center(1)
+	for spec in [[true, Vector3(-0.24, 3.11, c.z - 5.35), "locked, the flight from the log dunks"],
+			[false, Vector3(-0.24, 3.11, c.z - 5.35), "the same flight with no lock-in comes down on the lip, no dunk"],
+			[true, Vector3(-0.24, 2.0, c.z - 9.5), "locked, a flight that comes down short on the ramp: off, no dunk"]]:
+		var m := fresh()
+		m.phase = Match.Phase.PLAY
+		var a := m.athletes[1]
+		a.spawn(spec[1].x, spec[1].z, Vector3(0, 0, 1))
+		give(m, a)
+		a.pos = spec[1]
+		a.prev_pos = a.pos
+		a.grounded = false
+		var vy := (0.42 + 0.5 * Athlete.GRAVITY * 0.0625) / 0.25   # 3.11 -> 3.53 m in the next 0.25 s, as logged
+		a.vel = Vector3(2.08, vy, 11.28)
+		if spec[0]:
+			a.dunk_lock = 0.0
+		var evs := run(m, 1.5, func(_i):
+			a.intent.move = Vector3(c.x - a.pos.x, 0, c.z - a.pos.z).normalized()
+			a.intent.aim = (c + Vector3(0, 2, 0) - a.pos).normalized()
+			a.intent.shoot = false
+			a.intent.sprint = false)
+		var dunked: bool = find(evs, "goal").get("kind", "") == "dunk"
+		var started := not find(evs, "dunk_start").is_empty()
+		var want: bool = spec[0] and spec[1].y > 3.0
+		ok(dunked == want and started == want, "%s (%s, %s)" % [spec[2], "dunk started" if started else "no dunk start",
+				"scored" if dunked else "no goal"])
+
+
 func _own_goal() -> void:
 	var m := fresh()
 	var a := m.athletes[4]   # teal, attacks -z; this goes into the +z hole
@@ -1908,6 +1952,39 @@ func _contact_speed_and_angle() -> void:
 			ok(carrier.has_ball and carrier.state == Athlete.State.RUN, "%s: the carrier keeps the ball, on their feet" % c[0])
 
 
+## A heavier robot's sprinting hit blows a lighter one apart (Match.FULL_HIT; 12 Dec, from a play log: the heavy's
+## sprinting tackles square into a medium only bumped it, while the same blew a light apart). Not at a jog, not on a
+## robot as heavy, and the medium on a medium stays a bump as before.
+func _full_speed_hit() -> void:
+	# [what, tackler, target, run-up as a share of the tackler's top speed, sprinting, blown apart]
+	var cases := [
+		["the heavy sprinting at 60% of top speed into a medium's side", 0, 4, 0.60, true, true],
+		["the heavy jogging at 45% into a medium's side", 0, 4, 0.45, false, false],
+		["the heavy sprinting at 60% into the other heavy", 0, 3, 0.60, true, false],
+		["a medium sprinting at 75% into a medium", 1, 4, 0.75, true, false],
+	]
+	for c in cases:
+		var m := fresh()
+		var tackler := m.athletes[c[1]]
+		var target := m.athletes[c[2]]
+		target.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		target.vel = Vector3.ZERO
+		give(m, target)
+		var top := Athlete.SPRINT_SPEED * tackler.sprint_mult * tackler.speed_mult
+		tackler.spawn(0.0, -2.4, Vector3(0, 0, 1))
+		tackler.vel = Vector3(0, 0, 1) * top * c[3]
+		var evs := run(m, 0.5, func(i):
+			tackler.intent.move = Vector3(0, 0, 1)
+			tackler.intent.sprint = c[4]
+			tackler.intent.tackle = i == 0)
+		var h := find(evs, "hit")
+		if h.is_empty():
+			h = find(evs, "bump")   # the medium's shoulder: a bump
+			h["hard"] = false
+		ok(not h.is_empty() and h.hard == c[5], "%s %s (impact %.1f, HARD_HIT %.1f)" % [c[0],
+				"blows it apart" if c[5] else "only bumps", h.get("impact", 0.0), Match.HARD_HIT])
+
+
 func _class_speeds() -> void:
 	var tops := {}
 	for i in 3:
@@ -2184,10 +2261,10 @@ func _tipoff() -> void:
 	ok(c5.get("who", -1) == 3 and c6.get("who", -1) == 3,
 			"not jumping, or jumping far too early, the light loses it to the heavy (caught by %d and %d)"
 			% [c5.get("who", -1), c6.get("who", -1)])
-	# After a goal with the kickoff off (the Developer page's Kickoff row): the restart is as it was (the team that
+	# After a goal with the restart Classic (the Developer page's RESTART tab): the restart is as it was (the team that
 	# let it in, ball in hand at the front of its half, 1.2 s).
 	var g := Match.new(14)
-	g.kick_rule = false
+	g.restart = "classic"
 	g.take_events()
 	g.phase = Match.Phase.PLAY
 	g.ball.tipoff = false
@@ -3222,6 +3299,33 @@ func _dir_passes() -> void:
 	var late := dir_throw(true, func(i): return stick_at(45.0) if i >= 12 else stick_at(-45.0))
 	ok((late.left as Athlete).has_ball and not (late.right as Athlete).has_ball,
 			"the stick is read at the release: right while winding up, left as it's let go: the left teammate")
+	# The stick let go with the throw (the user's 12 Dec log): pushed 90 degrees right (+z here, nobody that way) while
+	# it winds up, then back in the middle a moment before it's let go, or springing back past the middle as it is:
+	# still the push (Match.pass_stick), the ball leaving exactly that way. Let go well before: the crosshair, as ever.
+	var right90 := Vector3(0, 0, 1)
+	var cases := [["back in the middle 0.1 s before", func(i): return stick_at(-90.0) if i < 7 else Vector2.ZERO, true],
+			["springing back past the middle as it's let go", func(i): return stick_at(-90.0) if i < 13 else stick_at(90.0) * 0.45, true],
+			["springing back on its way, a tick in the middle first", func(i): return stick_at(-90.0) if i < 11 else (Vector2.ZERO if i == 11 else stick_at(90.0) * 0.4), true],
+			["let go 0.2 s before", func(i): return stick_at(-90.0) if i < 1 else Vector2.ZERO, false]]
+	for c in cases:
+		var g := dir_throw(true, c[1], {"setup": func(_m, a: Athlete, _l, _r): a.stick_age = 9.0})
+		var ge := dir_pass_event(g.events)
+		var gv: Vector3 = ge.get("v", Vector3.ZERO)
+		var g_off := rad_to_deg(Vector3(gv.x, 0, gv.z).angle_to(right90)) if not ge.is_empty() else -1.0
+		if c[2]:
+			ok(not ge.is_empty() and g_off < 0.5 and absf(float(ge.get("stick_hd", 99.0)) - 0.0) < 0.5
+					and absf(float(ge.get("hd", 99.0)) - 0.0) < 0.5 and float(ge.get("late", -1.0)) >= 0.0,
+					"the stick %s: still a directional pass the way it was pushed (%.2f degrees off; late %.3f s)" % [c[0], g_off,
+					ge.get("late", -1.0)])
+		else:
+			ok(ge.is_empty() and not find(g.events, "pass").is_empty(),
+					"the stick %s: the crosshair decides, as ever (no directional pass)" % c[0])
+	# A teammate practice keeps out of play (Athlete.benched: on the far deck, never catching) isn't a mark: the stick
+	# right at them is a flat pass along it.
+	var bench := dir_throw(true, left45, {"setup": func(_m, _a, l: Athlete, _r): l.benched = true})
+	var be := dir_pass_event(bench.events)
+	ok(not be.is_empty() and int(be.get("to", 0)) == -1,
+			"a benched teammate (practice) that way isn't passed to: a flat pass along the stick (%s)" % str(be.get("to")))
 	# Nobody that way (90 degrees right of the crosshair is +z here): a flat pass along the stick, further the longer
 	# it's held, chest high DIR_PASS_NEAR to DIR_PASS_FAR m out.
 	var reach := {}
@@ -3345,6 +3449,464 @@ func _dir_tackles() -> void:
 	var sh_far := dir_melee(true, 1, 4, -1.6, 1.0, right)
 	ok(find(sh_far.events, "strip").is_empty() and not find(sh_far.events, "bump").is_empty() and (sh_far.c as Athlete).has_ball,
 			"on, into the carrier with the ball on the far side: a bump, the ball kept (contact with the body, not the ball)")
+
+
+# --- defensive calls (Match.DEF_CALLS, Bot "defensive calls") ---
+
+## Orange defends its own (-z) hole: teal's guard (5) has the ball 10 m out from centre court, its heavy (3) and Vector
+## (4) up the floor; orange's person (the guard, 2) stands, its heavy (0) and Vector (1) are bots. `call` (a key:
+## lob / screen / spread / long, "" none) is pressed on the first tick; teal's robots do what `teal` says (i: the
+## tick). {m, bots, events, near: each orange bot's nearest flat distance to the carrier over the run}.
+## ball_on: the caller (orange's guard, a person) stays on the ball, 2.5 m goal-side of whoever of teal's has it, as the
+## scheme expects (MAN, ZONE: else the nearest bot picks the carrier up).
+func def_scene(call: String, seconds: float, teal: Callable = Callable(), def_on: bool = true,
+		ball_on: bool = false) -> Dictionary:
+	var m := fresh()
+	var me := m.athletes[2]
+	me.human = true
+	me.spawn(0.0, -16.0, Vector3(0, 0, 1))
+	var car := m.athletes[5]
+	car.spawn(0.0, -10.0, Vector3(0, 0, -1))
+	give(m, car)
+	m.athletes[3].spawn(7.0, -30.0, Vector3(0, 0, -1))
+	m.athletes[4].spawn(-11.0, -24.0, Vector3(0, 0, -1))
+	m.athletes[0].spawn(1.0, -36.0, Vector3(0, 0, 1))
+	m.athletes[1].spawn(9.0, -20.0, Vector3(0, 0, 1))
+	var bots: Array[Bot] = [Bot.new(m.athletes[0], m, 1.0, 301), Bot.new(m.athletes[1], m, 1.0, 302)]
+	for b in bots:
+		b.playbook = false
+	var near := {0: INF, 1: INF}
+	var on := {"ticks": 0, "near0": INF, "start0": flat_d(m.athletes[0].pos, car.pos), "out0": false, 0: {}, 1: {}}
+	var own := Arena.hole_center(-1)
+	var evs := play_with(m, bots, seconds, func(i):
+		if m.defence[0] != "" and i > 1 and m.ball.holder != null and m.ball.holder.team == 1:
+			on.ticks += 1
+			on.near0 = minf(on.near0, flat_d(m.athletes[0].pos, car.pos))
+			on.out0 = on.out0 or flat_d(m.athletes[0].pos, own) > Match.PAINT_R
+			for k in [0, 1]:
+				var dg := (bots[k] as Bot).doing
+				on[k][dg] = int(on[k].get(dg, 0)) + 1
+		me.intent.clear()
+		me.intent.def_calls = def_on
+		me.intent.call = call if i == 0 else ""
+		for t in [3, 4, 5]:
+			m.athletes[t].intent.clear()
+		if ball_on and m.ball.holder != null and m.ball.holder.team == 1:
+			me.pos = m.ball.holder.pos + Vector3(0, 0, -2.5)
+			me.vel = Vector3.ZERO
+		if teal.is_valid():
+			teal.call(m, i)
+		for k in [0, 1]:
+			near[k] = minf(near[k], Vector2(m.athletes[k].pos.x - car.pos.x, m.athletes[k].pos.z - car.pos.z).length()))
+	return {"m": m, "bots": bots, "events": evs, "near": near, "on": on}
+
+
+func flat_d(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+func _def_calls() -> void:
+	var own := Arena.hole_center(-1)   # orange's own hole
+	# The keys: the same four presses; the person's setting goes with them (Controls.def_calls -> Intent.def_calls).
+	var c := Controls.new("kb1")
+	var it := Intent.new()
+	var pr: Array[String] = ["call_lob"]
+	c.fill(it, pr, Vector3.RIGHT, Vector3.FORWARD)
+	var on_fill := it.def_calls and it.call == "lob"
+	c.def_calls = false
+	c.fill(it, pr, Vector3.RIGHT, Vector3.FORWARD)
+	ok(on_fill and not it.def_calls and it.call == "lob", "Defensive calls: on to start, each person's own (Controls -> Intent)")
+	ok(not Intent.new().def_calls, "a bot's intent never calls a defence (Intent.def_calls off)")
+
+	# Without the ball the four keys are the four defences, for the caller's team; with the ball they're the plays.
+	var got := []
+	for k in Match.CALLS:
+		var m := fresh()
+		var p := m.athletes[2]
+		give(m, m.athletes[5])
+		p.intent.def_calls = true
+		p.intent.call = k
+		var e := find(run(m, 0.05), "def_call")
+		got.append(String(e.get("call", "")))
+		if k == "lob":
+			ok(e.get("who", -1) == 2 and e.get("team", -1) == 0 and e.get("key", "") == "lob" and e.get("ball", -1) == 5
+					and m.defence[0] == "blitz" and m.defence_by[0] == 2 and p.play_calls == 0
+					and m.stats.get("def_calls", 0) == 1, "a defence: the def_call event, the team's defence (%s)" % e)
+	ok(got == ["blitz", "man", "zone", "spy"], "1 / up BLITZ, 2 / left MAN, 3 / right ZONE, 4 / down SPY (%s)" % [got])
+	var mo := fresh()
+	var po := mo.athletes[2]
+	give(mo, mo.athletes[1])
+	po.intent.def_calls = true
+	po.intent.call = "spread"
+	var eo := run(mo, 0.05)
+	ok(count(eo, "play_call") == 1 and count(eo, "def_call") == 0 and po.play_calls == 1 and mo.defence[0] == "",
+			"with the ball the same key is the play, as ever (SPREAD)")
+	# Our own pass in the air: still ours, no defence (and no play either, as ever).
+	var mp := fresh()
+	var pp := mp.athletes[2]
+	pp.spawn(0.0, 0.0, Vector3(0, 0, 1))
+	mp.athletes[1].spawn(0.0, 14.0, Vector3(0, 0, -1))
+	give(mp, pp)
+	var ep := run(mp, 0.5, func(i):
+		pp.intent.pass_ball = i == 1
+		pp.intent.def_calls = true
+		pp.intent.call = "lob" if i == 6 else "")
+	ok(count(ep, "pass") == 1 and count(ep, "def_call") == 0 and mp.defence[0] == "", "our own pass in the air: not a defence")
+	# A loose ball (theirs dropped): a defence.
+	var ml := fresh()
+	ml.athletes[2].intent.def_calls = true
+	ml.athletes[2].intent.call = "long"
+	ok(count(run(ml, 0.05), "def_call") == 1 and ml.defence[0] == "spy", "a loose ball: a defence")
+	# Off: a press without the ball does nothing, as it always did.
+	var mf := fresh()
+	give(mf, mf.athletes[5])
+	mf.athletes[2].intent.call = "lob"
+	var ef := run(mf, 0.05)
+	ok(count(ef, "def_call") == 0 and count(ef, "play_call") == 0 and mf.defence[0] == "",
+			"Defensive calls off: a press on defence does nothing (as before)")
+
+	# It lasts until the team gets the ball, a score or restart, or another call.
+	var mr := fresh()
+	var pr2 := mr.athletes[2]
+	give(mr, mr.athletes[5])
+	pr2.intent.def_calls = true
+	pr2.intent.call = "lob"
+	run(mr, 0.5)
+	var held: bool = mr.defence[0] == "blitz"
+	pr2.intent.call = "screen"
+	var er := run(mr, 0.05)
+	var swapped := find(er, "def_end")
+	ok(held and swapped.get("why", "") == "called" and swapped.get("call", "") == "blitz" and mr.defence[0] == "man",
+			"another call replaces it (def_end %s)" % swapped)
+	mr.ball.holder.has_ball = false
+	give(mr, mr.athletes[1])
+	var eb := find(run(mr, 0.05), "def_end")
+	ok(eb.get("why", "") == "ball" and eb.get("call", "") == "man" and mr.defence[0] == "" and mr.defence_by[0] == -1,
+			"our team gets the ball: the defence is over (def_end %s)" % eb)
+	mr.ball.holder.has_ball = false
+	give(mr, mr.athletes[4])
+	pr2.intent.call = "spread"
+	run(mr, 0.05)
+	var zone_on: bool = mr.defence[0] == "zone"
+	mr.phase = Match.Phase.GOAL
+	mr.phase_t = 1.0
+	var eg := find(run(mr, 0.05), "def_end")
+	ok(zone_on and eg.get("why", "") == "restart" and mr.defence[0] == "", "a score or restart ends it (def_end %s)" % eg)
+
+	# No call: today's defence. The heavy stays home in the paint; the Vector takes the carrier or the lane.
+	var none := def_scene("", 2.5)
+	var nm: Match = none.m
+	ok(flat_d(nm.athletes[0].pos, own) < Match.PAINT_R and none.near[0] > 12.0,
+			"no call: the heavy keeps the paint (%.1f m from the hole, nearest the carrier %.1f m)"
+			% [flat_d(nm.athletes[0].pos, own), none.near[0]])
+	# BLITZ: both bots at the carrier, the heavy out of the paint too (while it's on: the Vector may well take the
+	# ball, and that ends it).
+	var bl := def_scene("lob", 2.5)
+	var blo: Dictionary = bl.on
+	ok(blo.ticks > 20 and int(blo[0].get("blitz", 0)) == blo.ticks and int(blo[1].get("blitz", 0)) == blo.ticks
+			and bl.near[1] < 2.6 and blo.near0 < blo.start0 - 6.0 and blo.out0,
+			"BLITZ: both bots rush the carrier, the heavy out of its paint too (%d ticks with theirs on the ball; the Vector to %.1f m, the heavy "
+			% [blo.ticks, bl.near[1]] + "%.1f -> %.1f m; %s)" % [blo.start0, blo.near0, str(blo[0])])
+	# MAN: heavy on heavy, Vector on Vector, tight and goal-side; he runs, his man goes with him.
+	var mn := def_scene("screen", 3.0, func(mm: Match, _i):
+		mm.athletes[4].intent.move = Vector3(1, 0, 0)
+		mm.athletes[4].intent.sprint = true, true, true)
+	var mm2: Match = mn.m
+	var d0 := flat_d(mm2.athletes[0].pos, mm2.athletes[3].pos)
+	var d1 := flat_d(mm2.athletes[1].pos, mm2.athletes[4].pos)
+	ok(d0 < 2.6 and d1 < 3.0, "MAN: each bot marks its man tight (heavy on heavy %.1f m, Vector on the running Vector %.1f m)"
+			% [d0, d1])
+	ok(flat_d(mm2.athletes[0].pos, own) < flat_d(mm2.athletes[3].pos, own)
+			and flat_d(mm2.athletes[1].pos, own) < flat_d(mm2.athletes[4].pos, own) + 0.5,
+			"MAN: ... goal-side of them")
+	ok(mn.near[0] > 10.0, "MAN: the heavy leaves the carrier to the others (%.1f m)" % mn.near[0])
+	# ZONE: the two bots hold the lanes from the carrier to its two receivers ...
+	var zn := def_scene("spread", 3.0, Callable(), true, true)
+	var zm: Match = zn.m
+	var car: Athlete = zm.athletes[5]
+	var lanes := [car.pos.lerp(zm.athletes[3].pos, Bot.ZONE_K), car.pos.lerp(zm.athletes[4].pos, Bot.ZONE_K)]
+	var on_lane := 0
+	for l in lanes:
+		for k in [0, 1]:
+			if flat_d(zm.athletes[k].pos, l) < 2.0:
+				on_lane += 1
+				break
+	ok(on_lane == 2, "ZONE: the bots hold both passing lanes (%d of 2; %s %s)"
+			% [on_lane, (zn.bots[0] as Bot).doing, (zn.bots[1] as Bot).doing])
+	# ... and go for the pass: thrown to the Vector across a held lane, it's picked off more often than with no call.
+	var picks := [0, 0]
+	for with_zone in [false, true]:
+		for k in 4:
+			var r := def_scene("spread" if with_zone else "", 4.0, func(mm: Match, i):
+				var cc: Athlete = mm.athletes[5]
+				var to: Vector3 = mm.athletes[4].pos + Vector3(0.3 * k, 0, 0)
+				if cc.has_ball and i >= 150:
+					cc.facing = Vector3(to.x - cc.pos.x, 0, to.z - cc.pos.z).normalized()
+					aim_at(cc, mm.athletes[4].center())
+					cc.intent.pass_ball = i == 150, true, true)
+			picks[1 if with_zone else 0] += count(r.events, "intercept")
+	ok(picks[1] > picks[0], "ZONE: the pass across the lane is picked off (%d of 4; no call %d of 4)" % [picks[1], picks[0]])
+	# Nobody on the ball (the caller off it): the nearest bot but the heavy picks the carrier up, in MAN and ZONE alike.
+	for kc in ["screen", "spread"]:
+		var pu := def_scene(kc, 2.5)
+		var pd: Dictionary = pu.on[1]
+		ok(int(pd.get("pick_up", 0)) + int(pd.get("help", 0)) > (pu.on.ticks as int) / 2 and pu.near[1] < 6.5,
+				"%s, nobody on the ball: our Vector picks the carrier up (%s; to %.1f m)"
+				% [Match.DEF_CALLS[kc].to_upper(), pd, pu.near[1]])
+	# SPY: the Vector shadows theirs, goal-side; the heavy guards the paint.
+	var sp := def_scene("long", 3.0, func(mm: Match, _i):
+		mm.athletes[4].intent.move = Vector3(1.0, 0, -0.3).normalized())
+	var sm: Match = sp.m
+	var v: Athlete = sm.athletes[4]
+	var spy_d := flat_d(sm.athletes[1].pos, v.pos)
+	ok(spy_d < Bot.SPY_GAP + 1.5 and flat_d(sm.athletes[1].pos, own) < flat_d(v.pos, own),
+			"SPY: our Vector shadows theirs, goal-side (%.1f m off; %s)" % [spy_d, (sp.bots[1] as Bot).doing])
+	ok(flat_d(sm.athletes[0].pos, own) < Match.PAINT_R and String((sp.bots[0] as Bot).doing).begins_with("paint"),
+			"SPY: the heavy protects the paint (%.1f m from the hole; %s)" % [flat_d(sm.athletes[0].pos, own),
+			(sp.bots[0] as Bot).doing])
+	# Off, the same press leaves today's defence.
+	var off := def_scene("lob", 2.5, Callable(), false)
+	ok(off.near[0] > 12.0 and (off.m as Match).defence[0] == "", "Defensive calls off: the same press, today's defence")
+
+
+# --- jump balls (Match.jump_balls) ---
+
+## A pass coming straight down from 11 m onto centre court between orange's robot `a` and teal's `b` (0.45 m either
+## side, both standing still) as from orange's guard far off. Each jumps `ea` / `eb` s before its jump's top would meet
+## the ball (0: perfect; INF: never). on: the jump-ball rule. The events.
+func jump_drop(ia: int, ib: int, ea: float, eb: float, on: bool = true, kind: String = "pass", gap: float = 0.45) -> Dictionary:
+	var m := fresh()
+	m.jump_balls = on
+	var a := m.athletes[ia]
+	var b := m.athletes[ib]
+	a.spawn(-0.45, 0.0, Vector3(1, 0, 0))
+	b.spawn(gap, 0.0, Vector3(-1, 0, 0))
+	var by := m.athletes[2] if ia != 2 else m.athletes[1]
+	by.spawn(0.0, -25.0, Vector3(0, 0, 1))
+	m.ball.pos = Vector3(0.0, 11.0, 0.0)
+	m.ball.prev_pos = m.ball.pos
+	m.ball.vel = Vector3(0, -2.0, 0)
+	m.ball.kind = kind
+	m.ball.thrower = by
+	m.ball.flight = 1.0
+	m.ball.shot_team = by.team if kind == "shot" else -1
+	var evs := run(m, 1.6, func(_i):
+		for x in [[a, ea], [b, eb]]:
+			var r: Athlete = x[0]
+			r.intent.jump = r.grounded and r.air_time == 0.0 and jump_due(m, r) <= x[1])
+	return {"m": m, "events": evs, "a": a, "b": b, "jb": find(evs, "jump_ball")}
+
+
+## Seconds until the top of r's jump would be late for the ball (the bots' own sum: Bot._jump_ball_jump): jump when
+## this is down to the error.
+func jump_due(m: Match, r: Athlete) -> float:
+	var jv := Athlete.JUMP_V * r.jump_mult
+	var apex_t := jv / Athlete.GRAVITY
+	var reach := r.pos.y + jv * jv / (2.0 * Athlete.GRAVITY) + r.height() + 0.3 + 0.8
+	var bl := m.ball
+	var disc := bl.vel.y * bl.vel.y + 2.0 * Ball.GRAVITY * (bl.pos.y - reach)
+	if disc < 0.0:
+		return INF
+	return maxf((bl.vel.y + sqrt(disc)) / Ball.GRAVITY, 0.0) - apex_t
+
+
+func _jump_balls() -> void:
+	# The better-timed jump wins it: orange's Vector on time, teal's 0.15 s early, and the other way round.
+	var r1 := jump_drop(1, 4, 0.0, 0.15)
+	var j1: Dictionary = r1.jb
+	var sc: Array = j1.get("scores", [])
+	ok(not j1.is_empty() and j1.who == 1 and not j1.tipped and j1.won == "att" and (r1.a as Athlete).has_ball
+			and count(r1.events, "catch") == 1, "a contested pass coming down: the better-timed jump catches it (%s)" % j1)
+	ok(sc.size() == 2 and sc[0].who == 1 and sc[0].air and sc[1].air and sc[0].timing > sc[1].timing
+			and sc[0].score - sc[1].score >= Match.JB_MARGIN, "... both in the air, on time scored over early (%s)" % [sc])
+	var r2 := jump_drop(1, 4, 0.15, 0.0)
+	var j2: Dictionary = r2.jb
+	ok(not j2.is_empty() and j2.who == 4 and j2.won == "def" and (r2.b as Athlete).has_ball and count(r2.events, "intercept") == 1,
+			"... the defender's better jump picks it off (%s)" % j2)
+	ok(find(r2.events, "intercept").get("who", -1) == 4 and r2.events.find(find(r2.events, "intercept")) < r2.events.find(j2),
+			"... the intercept, then the jump_ball event (the HUD's JUMP BALL!)")
+	# Level: both on time, the same size: tipped up and away, a short loose ball nobody holds at once.
+	var r3 := jump_drop(1, 4, 0.0, 0.0)
+	var j3: Dictionary = r3.jb
+	var m3: Match = r3.m
+	var tip_i: int = r3.events.find(j3)
+	var first_grab := -1
+	for i in r3.events.size():
+		if r3.events[i].type in ["catch", "intercept", "pickup"]:
+			first_grab = i
+			break
+	ok(not j3.is_empty() and j3.tipped and j3.who == -1 and j3.won == "" and (first_grab < 0 or first_grab > tip_i)
+			and m3.stats.get("jump_ball_tips", 0) == 1, "a near tie is tipped, not caught (%s)" % j3)
+	var m3b := fresh()
+	m3b.athletes[1].spawn(-0.45, 0.0, Vector3(1, 0, 0))
+	m3b.athletes[4].spawn(0.45, 0.0, Vector3(-1, 0, 0))
+	m3b.ball.pos = Vector3(0, 4.6, 0)
+	m3b.ball.vel = Vector3(0, -3.0, 0)
+	m3b.ball.kind = "pass"
+	m3b.ball.thrower = m3b.athletes[2]
+	m3b.ball.flight = 1.0
+	m3b.athletes[1].pos.y = 1.9
+	m3b.athletes[1].grounded = false
+	m3b.athletes[4].pos.y = 1.9
+	m3b.athletes[4].grounded = false
+	m3b._try_grab()
+	var tb := m3b.take_events()
+	ok(tb.size() == 1 and tb[0].type == "jump_ball" and tb[0].tipped and m3b.ball.holder == null and m3b.ball.kind == "fumble"
+			and m3b.ball.vel.y > 0.0 and Vector2(m3b.ball.vel.x, m3b.ball.vel.z).length() > 1.0
+			and m3b.athletes[1].grab_cd >= Match.JB_HOLD - 0.001 and m3b.athletes[4].grab_cd >= Match.JB_HOLD - 0.001,
+			"... the tip: the ball pops up and away, a loose ball, neither can grab it for %.1f s" % Match.JB_HOLD)
+	# The margin is the setting's: at 0 the same near tie is somebody's.
+	var m4 := fresh()
+	m4.jb_margin = 0.0
+	m4.athletes[1].spawn(-0.45, 0.0, Vector3(1, 0, 0))
+	m4.athletes[4].spawn(0.5, 0.0, Vector3(-1, 0, 0))
+	m4.athletes[4].vel.y = 1.0
+	m4.athletes[4].grounded = false
+	m4.athletes[4].pos.y = 1.9
+	m4.athletes[1].grounded = false
+	m4.athletes[1].pos.y = 1.9
+	m4.ball.pos = Vector3(0, 4.6, 0)
+	m4.ball.vel = Vector3(0, -3.0, 0)
+	m4.ball.kind = "pass"
+	m4.ball.thrower = m4.athletes[2]
+	m4.ball.flight = 1.0
+	m4._try_grab()
+	var e4 := m4.take_events()
+	ok(m4.ball.holder == m4.athletes[1] and e4.size() == 2 and e4[1].type == "jump_ball" and not e4[1].tipped,
+			"Tip margin 0: the higher score takes even a near tie")
+	# Size: both standing, a flat pass coming in between them: the heavy beats the light (a ball dropped on them both is
+	# simply his: he reaches it first). A well-timed jump beats the heavy standing.
+	var r5 := jump_drop(0, 5, INF, INF)
+	ok(r5.jb.is_empty() and (r5.a as Athlete).has_ball, "size: a ball dropped on them, the heavy reaches it first")
+	var m5 := fresh()
+	m5.athletes[0].spawn(-0.45, 0.0, Vector3(0, 0, -1))
+	m5.athletes[5].spawn(0.45, 0.0, Vector3(0, 0, -1))
+	m5.athletes[2].spawn(0.0, -25.0, Vector3(0, 0, 1))
+	var m5b := fresh()
+	for m_ in [m5, m5b]:
+		m_.ball.pos = Vector3(0.0, 1.7, -1.5)
+		m_.ball.prev_pos = m_.ball.pos
+		m_.ball.vel = Vector3(0, -1.0, 12.0)   # (a flat pass coming down through their hands)
+		m_.ball.kind = "pass"
+		m_.ball.thrower = m_.athletes[2]
+		m_.ball.flight = 1.0
+	m5b.athletes[0].spawn(-0.45, 0.0, Vector3(0, 0, -1))
+	m5b.athletes[5].spawn(0.45, 0.0, Vector3(0, 0, -1))
+	m5b.athletes[2].spawn(0.0, -25.0, Vector3(0, 0, 1))
+	var e5b := run(m5b, 1.0)
+	ok(find(e5b, "jump_ball").is_empty() and count(e5b, "catch") + count(e5b, "intercept") == 1,
+			"both standing: no jump ball, the nearest hand's as before")
+	for i in [0, 5]:
+		m5.athletes[i].pos.y = 0.6   # (both at the top of their jumps)
+		m5.athletes[i].grounded = false
+	var j5 := find(run(m5, 1.0), "jump_ball")
+	ok(j5.get("who", -1) == 0 and not j5.get("tipped", true) and m5.athletes[0].has_ball,
+			"size: both at the top of their jumps, a flat pass between them: the heavy takes it from the light (%s)" % j5)
+	var r6 := jump_drop(0, 5, INF, 0.0)
+	ok(r6.jb.get("who", -1) == 5 and (r6.b as Athlete).has_ball, "... the light out-jumps the standing heavy (%s)" % r6.jb)
+	# Uncontested: exactly as before, on or off.
+	var u_on := jump_drop(1, 4, 0.0, INF, true, "pass", 12.0)
+	var u_off := jump_drop(1, 4, 0.0, INF, false, "pass", 12.0)
+	ok(u_on.jb.is_empty() and str(u_on.events) == str(u_off.events) and (u_on.a as Athlete).has_ball,
+			"a catch nobody contests: no jump ball, the same with the rule on or off")
+	# Off: today's rule, the nearest hand (no contest, no tip).
+	var o3 := jump_drop(1, 4, 0.0, 0.0, false)
+	ok(o3.jb.is_empty() and count(o3.events, "catch") + count(o3.events, "intercept") == 1,
+			"Jump balls off: the same level contest is the nearest's catch, as before")
+	var o1 := jump_drop(1, 4, 0.0, 0.15, false)
+	ok(o1.jb.is_empty() and (o1.a as Athlete).has_ball, "Jump balls off: no jump_ball event")
+	# Shots and a person's throw at the hole stay as they are: no contest.
+	var sh := jump_drop(1, 4, 0.0, 0.0, true, "shot")
+	ok(sh.jb.is_empty(), "a shot coming down among both teams isn't a jump ball")
+	var mh := fresh()
+	mh.athletes[1].spawn(-0.45, 0.0, Vector3(1, 0, 0))
+	mh.athletes[4].spawn(0.45, 0.0, Vector3(-1, 0, 0))
+	mh.ball.pos = Vector3(0, 2.6, 0)
+	mh.ball.vel = Vector3(0, -3.0, 0)
+	mh.ball.kind = "pass"
+	mh.ball.at_hole = true
+	mh.ball.thrower = mh.athletes[2]
+	mh.ball.flight = 1.0
+	mh._try_grab()
+	ok(find(mh.take_events(), "jump_ball").is_empty() and mh.ball.holder != null, "nor a person's throw at the hole")
+	# A bot goes up for a contested pass, on time by its skill, and comes down with it (above the standing robot's
+	# reach, or winning the contest).
+	var bot_air := 0
+	var bot_won := 0
+	for k in 4:
+		var mb := fresh()
+		var a := mb.athletes[1]
+		var o := mb.athletes[4]
+		a.spawn(-0.45 - 0.3 * k, 0.6, Vector3(1, 0, 0))
+		o.spawn(0.45, 0.0, Vector3(-1, 0, 0))
+		mb.athletes[2].spawn(0.0, -25.0, Vector3(0, 0, 1))
+		mb.ball.pos = Vector3(0.0, 11.0, 0.0)
+		mb.ball.vel = Vector3(0, -2.0, 0)
+		mb.ball.kind = "pass"
+		mb.ball.thrower = mb.athletes[2]
+		mb.ball.flight = 1.0
+		var bots: Array[Bot] = [Bot.new(a, mb, 1.0, 400 + k)]
+		var eb := play_with(mb, bots, 1.6, func(_i):
+			o.intent.jump = false)
+		var got := find(eb, "catch")
+		if got.get("who", -1) == 1:
+			bot_won += 1
+			if got.get("air", false):
+				bot_air += 1
+	ok(bot_air >= 3 and bot_won >= 3, "a bot jumps for a contested pass and beats a robot standing (caught %d of 4, %d in "
+			% [bot_won, bot_air] + "the air)")
+	ok(Settings.SPEC.has("jump_balls") and Settings.SPEC.has("def_calls") and Settings.SPEC.jb_margin.def == Match.JB_MARGIN
+			and Settings.SPEC.jb_window.def == Match.JB_WINDOW, "the settings: jump balls and defensive calls on, the numbers Match's")
+
+
+# --- defensive calls and jump balls with the kickoff and the contact rules ---
+
+func _team_play_with_master() -> void:
+	# Lined up for a kickoff the keys pick formations (Match._kick_call), never a defence, even without the ball.
+	var m := kick_match(31, 1)
+	var rc := m.athletes[4]   # teal, receiving: without the ball
+	rc.intent.clear()
+	rc.intent.def_calls = true
+	rc.intent.call = "lob"
+	m.step(DT)
+	var evs := m.take_events()
+	ok(find(evs, "def_call").is_empty() and find(evs, "kick_call").get("form", "") == "wedge" and m.defence[1] == "",
+			"lined up for a kickoff, 1 / up picks a formation, not a defence (%s)" % str(find(evs, "kick_call")))
+	# ... and with the kick in the air, a press is nothing.
+	m.ball.kick = "air"
+	m.ball.holder = null
+	m.phase = Match.Phase.PLAY
+	rc.intent.clear()
+	rc.intent.def_calls = true
+	rc.intent.call = "lob"
+	m._call(rc, "lob")
+	evs = m.take_events()
+	ok(find(evs, "def_call").is_empty() and m.defence[1] == "", "the kick in the air: a press calls no defence")
+	# A jump ball the defence wins is an interception: PICKED OFF! and its pick-six burst.
+	var r2 := jump_drop(1, 4, 0.15, 0.0)
+	var pb := find(r2.events, "pick_burst")
+	ok(r2.jb.get("won", "") == "def" and pb.get("who", -1) == 4 and r2.events.find(pb) > r2.events.find(r2.jb),
+			"a jump ball the defence wins is an interception: it bursts (%s)" % str(pb))
+	# BLITZ meets the lead blocks: theirs blocks our blitzing Vector, it's tied up a while, then back at the carrier.
+	var blk := {"locked": 0, "after": 0}
+	var bb := def_scene("lob", 3.5, func(mm: Match, i):
+		var v: Athlete = mm.athletes[4]
+		var o: Athlete = mm.athletes[1]
+		if i == 0:
+			v.spawn(5.0, -14.0, Vector3(1, 0, -1).normalized())   # (in the Vector's way to the carrier)
+		var d := Vector3(o.pos.x - v.pos.x, 0, o.pos.z - v.pos.z)
+		v.intent.move = d.normalized()
+		v.intent.sprint = true
+		if d.length() > 0.1:
+			v.facing = d.normalized()
+		v.intent.tackle = d.length() < 2.5 and int(blk.locked) == 0
+		if o.lock_t > 0.0:
+			blk.locked = int(blk.locked) + 1
+		elif int(blk.locked) > 0 and mm.defence[0] == "blitz":
+			blk.after = int(blk.after) + 1)
+	var bd: Dictionary = bb.on[1]
+	ok(int(blk.locked) > 0 and int(bd.get("locked", 0)) > 0 and int(bd.get("blitz", 0)) > 0,
+			"BLITZ: a lead block ties our blitzing Vector up (%d ticks), and it blitzes again (%s)" % [int(blk.locked), bd])
 
 
 # --- the contact rules (Match: sacks, lead blocks, pick-six bursts) ---
@@ -3726,7 +4288,7 @@ func _contact_off() -> void:
 				bad.append(e.type)
 	ok(bad.is_empty() and odd == 0, "all three off: 90 s of bots with none of their events (%s) or states (%d)" % [bad, odd])
 	var r := m.rules()
-	ok(r.size() == Match.RULES.size() and r.sacks == false and r.lead_blocks == false and r.pick_burst == false
+	ok(r.size() == Match.RULES.size() + Match.JUMP_RULES.size() and r.sacks == false and r.lead_blocks == false and r.pick_burst == false
 			and is_equal_approx(float(r.block_lock), Match.BLOCK_LOCK), "rules(): every rule by name (%s)" % r)
 	var m2 := Match.new(12)
 	m2.set_rules({"sacks": 0, "block_lock": 1.5, "burst_speed": "1.2"})
@@ -3741,6 +4303,7 @@ func _contact_off() -> void:
 ## line-up. Its events in .evs.
 func kick_match(seed: int, by: int = 1) -> Match:
 	var m := Match.new(seed)
+	m.restart = "kickoff"
 	m.take_events()
 	m.phase = Match.Phase.PLAY
 	m.ball.tipoff = false
@@ -3770,7 +4333,7 @@ func _kickoff_lineup() -> void:
 	var ko := find(evs, "kickoff")
 	var lu := find(evs, "kick_lineup")
 	var kicker := m.athletes[1]
-	ok(m.kick_rule and ko.get("kick", false) and ko.get("team", -1) == 0 and lu.get("kicker", -1) == 1
+	ok(m.restart == "kickoff" and ko.get("kick", false) and ko.get("team", -1) == 0 and lu.get("kicker", -1) == 1
 			and lu.get("scorer", -1) == 1 and m.phase == Match.Phase.KICKOFF and m.ball.kick == "set"
 			and m.ball.kick_team == 0 and m.ball.holder == kicker,
 			"after a score the scorers line up to kick off, the scorer with the ball (%s)" % str(lu))
@@ -3821,6 +4384,7 @@ func _kickoff_lineup() -> void:
 			"Left on the d-pad calls the return wall left, Up for the kickers the onside set-up (%s)" % str(calls))
 	# An own goal: a person on the kicking team kicks, else the strongest arm.
 	var own := Match.new(32)
+	own.restart = "kickoff"
 	own.athletes[5].human = true
 	own.take_events()
 	own.phase = Match.Phase.PLAY
@@ -3855,6 +4419,7 @@ func _kickoff_kicks() -> void:
 	ok(land.z > Match.KICK_DEEP.x - 3.0, "it comes down deep (%.1f m past the line)" % land.z)
 	# A shorter kick_time is the match's.
 	var m2 := Match.new(34)
+	m2.restart = "kickoff"
 	m2.kick_time = 2.5
 	m2.take_events()
 	m2.phase = Match.Phase.PLAY
@@ -4003,9 +4568,9 @@ func _kickoff_return() -> void:
 
 
 func _kickoff_off() -> void:
-	# Off (the Developer page): the old restart, nothing of the kickoff.
+	# Classic (the Developer page): the old restart, nothing of the kickoff.
 	var m := Match.new(71)
-	m.kick_rule = false
+	m.restart = "classic"
 	m.take_events()
 	m.phase = Match.Phase.PLAY
 	m.ball.tipoff = false
@@ -4016,12 +4581,12 @@ func _kickoff_off() -> void:
 	var ko := find(evs, "kickoff")
 	ok(not ko.is_empty() and not ko.get("kick", false) and find(evs, "kick_lineup").is_empty()
 			and find(evs, "kick").is_empty() and m.ball.kick == "" and m.ball.kick_team == -1,
-			"kickoff off: a score is followed by the old restart, no kick (%s)" % str(ko))
-	# The tip-off still opens a match, kickoff on or off.
+			"restart classic: a score is followed by the old restart, no kick (%s)" % str(ko))
+	# The tip-off still opens a match, whatever the restart.
 	var t := Match.new(72)
 	var tevs := run(t, 0.1)
-	ok(find(tevs, "kick_lineup").is_empty() and t.ball.kick == "" and t.kick_rule,
-			"the match still opens with the tip-off")
+	ok(find(tevs, "kick_lineup").is_empty() and t.ball.kick == "" and t.ball.chute == "" and t.restart == "inbound"
+			and find(tevs, "kickoff").get("tipoff", false), "the match still opens with the tip-off (the restart Inbound to start)")
 
 
 ## The contact rules round the kickoff: a kick caught or taken back onside is no interception (no pick-six burst), the
@@ -4066,3 +4631,420 @@ func _contact_kickoff() -> void:
 	var lb := find(e4, "lead_block")
 	ok(ret and lb.get("by", -1) == 4 and lb.get("on", -1) == 2,
 			"on a kick return the returner's teammate's melee is a lead block (%s)" % str(lb))
+
+
+# --- the inbound chute after a score (Match: "the inbound chute") ---
+
+## A match (restart Inbound, the default) where orange (attacking +z) has just put it in, run on until the hatch opens
+## at teal's end. Everyone stands where the test put them (or where they were); the events on the way in .evs and
+## where everyone stood the tick before it opened in .before.
+func chute_match(seed: int, place: Callable = Callable()) -> Match:
+	var m := Match.new(seed)
+	m.take_events()
+	m.phase = Match.Phase.PLAY
+	m.ball.tipoff = false
+	m.ball.holder = null
+	for a in m.athletes:
+		a.spawn(-12.0 + a.id * 4.0, 4.0 + a.id, Vector3(0, 0, 1))
+	if place.is_valid():
+		place.call(m)
+	m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+	m.ball.vel = Vector3.ZERO
+	m.ball.kind = ""
+	m.ball.thrower = m.athletes[1]
+	var got: Array[Dictionary] = []
+	var before := []
+	for i in int((Match.GOAL_TIME + 2.0) / DT):
+		before = m.athletes.map(func(a): return a.pos)
+		m.step(DT)
+		got.append_array(m.take_events())
+		if m.ball.chute != "":
+			break
+	m.set_meta("evs", got)
+	m.set_meta("before", before)
+	return m
+
+
+func _inbound_chute() -> void:
+	var m := chute_match(81)
+	var evs: Array[Dictionary] = m.get_meta("evs")
+	var before: Array = m.get_meta("before")
+	var ko := find(evs, "kickoff")
+	var co := find(evs, "chute_open")
+	var at := m.chute_spot(1)
+	var hole := Arena.hole_center(1)
+	ok(m.restart == "inbound" and find(evs, "goal").get("team", -1) == 0 and ko.get("inbound", false)
+			and ko.get("team", -1) == 1 and co.get("team", -1) == 1 and m.phase == Match.Phase.PLAY
+			and m.ball.chute == "rise" and m.ball.chute_team == 1 and find(evs, "kick_lineup").is_empty(),
+			"restart Inbound: after the goal pause the hatch opens at the end of the team that let it in (%s)" % str(co))
+	ok(absf(Vector2(at.x - hole.x, at.z - hole.z).length() - Match.CHUTE_OUT) < 0.01 and absf(at.x) < 0.01
+			and not Arena.on_mound(at.x, at.z) and absf(at.y) < 0.001 and (co.get("at", Vector3.INF) as Vector3).distance_to(at) < 0.01,
+			"the hatch is on the flat floor, %.0f m out from the hole on the centre line, the top of the paint (z %.2f)" % [
+			Match.CHUTE_OUT, at.z])
+	var moved := 0.0
+	for a in m.athletes:
+		moved = maxf(moved, (a.pos - (before[a.id] as Vector3)).length())
+	ok(moved < 0.05 and m.ball.holder == null, "nobody is moved for it (furthest %.3f m in the tick it opened)" % moved)
+	var clock := m.clock
+	var ys := []
+	var e1 := run(m, Match.CHUTE_RISE * 0.5)
+	ys.append(m.ball.pos.y)
+	var mid_ok := m.ball.chute == "rise" and m.ball.pos.y > -Match.CHUTE_DEEP and m.ball.pos.y < Match.CHUTE_Y \
+			and Vector2(m.ball.pos.x - at.x, m.ball.pos.z - at.z).length() < 0.01
+	var e2 := run(m, Match.CHUTE_RISE * 0.5 + 0.1)
+	ys.append(m.ball.pos.y)
+	var up := find(e2, "chute_up")
+	ok(mid_ok and m.ball.chute == "up" and absf(m.ball.pos.y - Match.CHUTE_Y) < 0.01 and not up.is_empty()
+			and absf(float(up.get("secs", 0.0)) - Match.CHUTE_RISE) < 2.5 * DT and find(e1, "chute_up").is_empty(),
+			"the ball comes up out of it over %.1f s to %.2f m and waits there (heights %s)" % [Match.CHUTE_RISE,
+			Match.CHUTE_Y, str(ys)])
+	ok(absf(m.clock - clock) < 0.001, "the clock waits while the ball is in the chute (%.2f -> %.2f)" % [clock, m.clock])
+	# An orange robot right on the hatch can't take it (and is moved out of the ring); a teal one walks in and does.
+	var o := m.athletes[2]
+	o.spawn(at.x + 0.3, at.z, Vector3(-1, 0, 0))
+	var e3 := run(m, 0.5, func(i): o.intent.move = Vector3(-1, 0, 0))
+	var od := Vector2(o.pos.x - at.x, o.pos.z - at.z).length()
+	ok(find(e3, "pickup").is_empty() and m.ball.holder == null and od >= Match.CHUTE_RING + o.radius() - 0.05,
+			"the defence can't touch it: an orange robot walking onto the hatch is kept outside the ring (%.2f m)" % od)
+	var t := m.athletes[4]
+	t.spawn(at.x, at.z + 1.5, Vector3(0, 0, -1))
+	var e4 := run(m, 1.0, func(i): t.intent.move = Vector3(0, 0, -1) if not t.has_ball else Vector3.ZERO)
+	var ib := find(e4, "inbound")
+	ok(t.has_ball and ib.get("who", -1) == 4 and ib.get("team", -1) == 1 and is_equal_approx(float(ib.get("inv", 0.0)),
+			Match.INV_TIME) and m.ball.chute == "" and t.inv_max == Match.INV_TIME and t.inv_t > 0.0
+			and find(e4, "pickup").get("who", -1) == 4,
+			"a teal robot walks in and picks it up: INBOUND, invincible for %.1f s (%s)" % [Match.INV_TIME, str(ib)])
+	var c0 := m.clock
+	var e5 := run(m, Match.INV_TIME + 0.1)
+	var ie := find(e5, "inv_end")
+	ok(m.clock < c0 - 0.5 and ie.get("why", "") == "time" and ie.get("who", -1) == 4 and t.inv_t == 0.0
+			and absf(float(ie.get("held", 0.0)) - Match.INV_TIME) < 2.5 * DT,
+			"then the clock runs again and the invincibility runs out after %.1f s (%s)" % [Match.INV_TIME, str(ie)])
+	# A pass ends it early (inv_pass_ends, on to start); off, it runs its time.
+	for ends in [true, false]:
+		var mp := chute_match(82)
+		mp.inv_pass_ends = ends
+		var tp := mp.athletes[5]
+		var mate := mp.athletes[3]
+		mate.spawn(at.x + 6.0, at.z - 6.0, Vector3(0, 0, -1))
+		tp.spawn(at.x, at.z + 1.2, Vector3(0, 0, -1))
+		run(mp, Match.CHUTE_RISE + 0.6, func(i):
+			var to := Vector3(at.x - tp.pos.x, 0, at.z - tp.pos.z)
+			tp.intent.move = to.normalized() * clampf(to.length(), 0.0, 1.0) if not tp.has_ball and to.length() > 0.2 else Vector3.ZERO)
+		var had := tp.has_ball and tp.inv_t > 0.0
+		var ep := run(mp, 0.1, func(i):
+			tp.intent.pass_ball = i == 0
+			tp.intent.pass_at = mate.pos)
+		var pe := find(ep, "inv_end")
+		if ends:
+			ok(had and not find(ep, "pass").is_empty() and pe.get("why", "") == "pass" and tp.inv_t == 0.0,
+					"passing ends the invincibility at once (%s)" % str(pe))
+		else:
+			ok(had and not find(ep, "pass").is_empty() and pe.is_empty() and tp.inv_t > 0.0,
+					"with 'a pass ends it' off, it runs its time after the pass (%.2f s left)" % tp.inv_t)
+
+
+## The safety valve: nobody takes it within chute_wait s of coming up: it drops, a loose ball anyone can take.
+func _inbound_valve() -> void:
+	var m := chute_match(83)
+	m.chute_wait = 2.0
+	var at := m.ball.chute_at
+	var evs := run(m, m.chute_rise + 1.9)
+	var still := m.ball.chute == "up" and find(evs, "chute_loose").is_empty()
+	var e2 := run(m, 0.2)
+	var lo := find(e2, "chute_loose")
+	ok(still and not lo.is_empty() and lo.get("team", -1) == 1 and m.ball.chute == ""
+			and absf(float(lo.get("secs", 0.0)) - (m.chute_rise + m.chute_wait)) < 2.5 * DT,
+			"not picked up within %.1f s of coming up, it drops: a loose ball (%s)" % [m.chute_wait, str(lo)])
+	var clock := m.clock
+	var e3 := run(m, 1.0)
+	ok(m.ball.pos.y < 0.5 and m.ball.holder == null and m.clock < clock - 0.9 and find(e3, "pickup").is_empty(),
+			"it falls to the floor and the clock runs (ball %.2f m up)" % m.ball.pos.y)
+	var o := m.athletes[2]
+	o.spawn(m.ball.pos.x + 1.0, m.ball.pos.z, Vector3(-1, 0, 0))
+	var e4 := run(m, 0.6, func(i): o.intent.move = (m.ball.pos - o.pos).normalized() if not o.has_ball else Vector3.ZERO)
+	ok(o.has_ball and find(e4, "inbound").is_empty() and o.inv_t == 0.0,
+			"then the other team can take it, and nobody's invincible for that (%s)" % str(find(e4, "pickup")))
+	ok(Vector2(at.x, at.z).distance_to(Vector2(m.ball.pos.x, m.ball.pos.z)) < 3.0, "(near the hatch)")
+
+
+## A carrier invincible for t s (as if just out of the chute), at the middle of the floor facing +x, the ball in its
+## right hand (+z side).
+func shield_carrier(m: Match, c: Athlete, t: float) -> void:
+	c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	m.give_ball(c)
+	c.ball_side = 1.0
+	c.inv_t = t
+	c.inv_max = t
+	m.step(DT)
+	m.take_events()
+
+
+## Every hit there is, on a robot that's invincible, then the same with it gone: nothing lands while it's on (a
+## "shielded" event says it came off), and the same hit lands the moment it's over.
+func _inbound_shield() -> void:
+	var landed := ["hit", "strip", "bump", "steal", "sack", "lead_block", "pancake"]
+	# The three melee moves at a carrier: the heavy's tackle, the medium's shoulder and the light's swipe, at its ball.
+	for spec in [[0, "tackle"], [1, "shoulder"], [2, "swipe"]]:
+		for safe in [true, false]:
+			var m := fresh()
+			var c := m.athletes[4]
+			var a := m.athletes[spec[0]]
+			shield_carrier(m, c, 1.0 if safe else 0.0)
+			var bp := m.held_ball(c)
+			a.spawn(bp.x - 0.2, bp.z + 1.6, Vector3(0, 0, -1))
+			var dir := Vector3(bp.x - a.pos.x, 0, bp.z - a.pos.z).normalized()
+			a.vel = dir * 6.0
+			a.facing = dir
+			var evs := run(m, 0.5, func(i):
+				a.intent.move = dir
+				a.intent.tackle = i == 0)
+			var got := []
+			for e in evs:
+				if e.type in landed and int(e.get("on", -1)) == c.id:
+					got.append(e.type)
+			var sh := find(evs, "shielded")
+			if safe:
+				ok(got.is_empty() and c.has_ball and c.state == Athlete.State.RUN and c.stagger == 0.0
+						and sh.get("by", -1) == a.id and sh.get("on", -1) == c.id and not sh.get("ring", true),
+						"invincible: the %s's %s comes off it, the ball kept (%s)" % [a.role, spec[1], str(sh)])
+			else:
+				ok(not got.is_empty() and sh.is_empty(), "with it gone the same %s lands (%s)" % [spec[1], str(got)])
+	# The heavy's SLAM round him.
+	for safe in [true, false]:
+		var m := fresh()
+		var c := m.athletes[4]
+		var h := m.athletes[0]
+		shield_carrier(m, c, 1.0 if safe else 0.0)
+		h.spawn(c.pos.x - 2.0, c.pos.z, Vector3(1, 0, 0))
+		var evs := run(m, 0.4, func(i): h.intent.ability = i == 0)
+		var hit := find(evs, "hit")
+		if safe:
+			ok(hit.is_empty() and c.has_ball and c.state == Athlete.State.RUN and find(evs, "shielded").get("move", "") == "slam",
+					"invincible: a SLAM next to it doesn't touch it")
+		else:
+			ok(hit.get("on", -1) == c.id, "with it gone the same SLAM hits it (%s)" % str(hit))
+	# A sack: winding up a throw, tackled.
+	for safe in [true, false]:
+		var m := fresh()
+		var c := m.athletes[4]
+		var h := m.athletes[0]
+		shield_carrier(m, c, 1.0 if safe else 0.0)
+		c.charge = 0.3
+		h.spawn(c.pos.x - 1.6, c.pos.z, Vector3(1, 0, 0))
+		var evs := run(m, 0.4, func(i):
+			c.intent.shoot = true
+			h.intent.move = Vector3(1, 0, 0)
+			h.intent.tackle = i == 0)
+		if safe:
+			ok(find(evs, "sack").is_empty() and find(evs, "hit").is_empty() and not m.sackable(c) and c.state != Athlete.State.DOWN,
+					"invincible: winding up a throw it can't be sacked")
+		else:
+			ok(not find(evs, "sack").is_empty(), "with it gone the same tackle is a sack")
+	# Without the ball (a pass made with 'a pass ends it' off): the truck through it, the lead block on it, the pancake.
+	for safe in [true, false]:
+		var m := fresh()
+		var d := m.athletes[5]   # teal's light
+		var h := m.athletes[0]   # orange's heavy, the carrier: trucks
+		h.spawn(0.0, -12.0, Vector3(0, 0, 1))
+		m.give_ball(h)
+		d.spawn(0.3, -9.5, Vector3(0, 0, -1))
+		d.inv_t = 1.0 if safe else 0.0
+		var evs := run(m, 0.7, func(i):
+			h.intent.move = Vector3(0, 0, 1)
+			h.intent.tackle = i == 0)
+		var hit := find(evs, "hit")
+		if safe:
+			ok(hit.is_empty() and d.state == Athlete.State.RUN, "invincible: the heavy's truck goes by without hitting it")
+		else:
+			ok(hit.get("on", -1) == d.id and hit.get("truck", false), "with it gone the truck hits it")
+	for safe in [true, false]:
+		var m := fresh()
+		var cr := m.athletes[2]   # orange's light has the ball, well away
+		cr.spawn(10.0, 10.0, Vector3(0, 0, 1))
+		m.give_ball(cr)
+		var bl := m.athletes[0]   # orange's heavy blocks ...
+		var d := m.athletes[5]    # ... teal's light (a pancake, sprinting in)
+		bl.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		d.spawn(0.0, 1.8, Vector3(0, 0, -1))
+		bl.vel = Vector3(0, 0, Athlete.SPRINT_SPEED)
+		d.inv_t = 1.0 if safe else 0.0
+		var evs := run(m, 0.5, func(i):
+			bl.intent.move = Vector3(0, 0, 1)
+			bl.intent.sprint = true
+			bl.intent.tackle = i == 0)
+		var got := []
+		for e in evs:
+			if e.type in landed and int(e.get("on", -1)) == d.id:
+				got.append(e.type)
+		if safe:
+			ok(got.is_empty() and d.lock_t <= 0.0 and d.state == Athlete.State.RUN,
+					"invincible: a lead block can't tie it up or pancake it")
+		else:
+			ok(not got.is_empty(), "with it gone the same block lands (%s)" % str(got))
+	# It can't hit anyone itself either: the invincible heavy's tackle and SLAM do nothing.
+	var m2 := fresh()
+	var ih := m2.athletes[3]
+	var foe := m2.athletes[1]
+	ih.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	ih.inv_t = 1.0
+	foe.spawn(1.5, 0.0, Vector3(-1, 0, 0))
+	var e2 := run(m2, 0.5, func(i):
+		ih.intent.move = Vector3(1, 0, 0)
+		ih.intent.tackle = i == 0
+		ih.intent.ability = i == 2)
+	ok(find(e2, "hit").is_empty() and find(e2, "tackle").is_empty() and foe.state == Athlete.State.RUN
+			and ih.ability_cd <= 0.0, "invincible, it can't hit anyone either (no tackle, no SLAM)")
+	# The moment it's over they can hit: a tackle thrown as it ends lands.
+	var m3 := fresh()
+	var c3 := m3.athletes[4]
+	var h3 := m3.athletes[0]
+	shield_carrier(m3, c3, 0.2)
+	h3.spawn(c3.pos.x - 1.6, c3.pos.z, Vector3(1, 0, 0))
+	var first := {"t": -1.0}
+	var e3 := run(m3, 0.6, func(i):
+		h3.intent.move = Vector3(1, 0, 0)
+		h3.intent.tackle = c3.inv_t <= 0.0 and h3.tackle_cd <= 0.0
+		if c3.inv_t <= 0.0 and first.t < 0.0:
+			first.t = m3.time)
+	var h := find(e3, "hit")
+	ok(h.get("on", -1) == 4 and float(h.get("t", 9.0)) - float(first.t) < 0.3,
+			"the moment it's over, the press can hit (%.2f s after)" % (float(h.get("t", 9.0)) - float(first.t)))
+
+
+## The ring round the open hatch: the inbounding team inside it can't be hit (nor hit anyone); the defence can't stand
+## in it.
+func _inbound_ring() -> void:
+	var m := chute_match(84)
+	var at := m.ball.chute_at
+	var t := m.athletes[3]    # teal's heavy, in the ring
+	var o := m.athletes[0]    # orange's heavy, at its edge
+	t.spawn(at.x, at.z + 1.0, Vector3(0, 0, -1))
+	o.spawn(at.x + Match.CHUTE_RING + o.radius() + 0.2, at.z + 1.0, Vector3(-1, 0, 0))
+	run(m, DT)
+	var evs := run(m, 0.5, func(i):
+		o.intent.move = Vector3(-1, 0, 0)
+		o.intent.tackle = i == 0
+		o.intent.ability = i == 1)
+	ok(t.in_ring and m.shielded(t) and find(evs, "hit").is_empty() and t.state == Athlete.State.RUN
+			and not find(evs, "shielded").is_empty() and find(evs, "shielded").get("ring", false),
+			"a teal robot inside the ring can't be tackled or SLAMmed (%s)" % str(find(evs, "shielded")))
+	var e2 := run(m, 0.5, func(i):
+		t.intent.move = Vector3(1, 0, 0)
+		t.intent.tackle = i == 0)
+	ok(find(e2, "hit").is_empty() and find(e2, "tackle").is_empty(), "nor can it hit anyone from in there")
+	t.spawn(at.x, at.z + Match.CHUTE_RING + 3.0, Vector3(0, 0, -1))
+	run(m, DT)
+	ok(not t.in_ring and not m.shielded(t), "outside the ring it's fair game")
+
+
+## Bots after a goal: the inbounding team's bots take it out of the chute (quickly), the defence picks press or back
+## and leaves the shielded carrier alone.
+func _inbound_bots() -> void:
+	var picked := 0
+	var times := []
+	var shielded := 0
+	var plans := []
+	var tries := 8
+	for k in tries:
+		var m := chute_match(90 + k)
+		var bots: Array[Bot] = []
+		for a in m.athletes:
+			bots.append(Bot.new(a, m, 0.6, 90 + k))
+		for i in int((m.chute_rise + m.chute_wait + 3.0) / DT):
+			for b in bots:
+				b.update(DT)
+			m.step(DT)
+			for e in m.take_events():
+				if e.type == "inbound":
+					picked += 1
+					times.append(snappedf(e.secs, 0.01))
+				elif e.type == "shielded":
+					shielded += 1
+			if m.ball.holder != null and m.ball.holder.inv_t <= 0.0 and m.ball.chute == "":
+				break
+		var p: Dictionary = Bot.book(m).get("inbound", {})
+		plans.append("press" if p.get("press", false) else "back")
+	var slow := 0
+	for t in times:
+		if t > Match.CHUTE_RISE + 1.0:
+			slow += 1
+	ok(picked == tries and slow <= 1, "bots: the inbounding team takes it out of the chute every time, soon after it's up (%s s)" % str(times))
+	ok(shielded <= 1, "bots: nobody throws hits at a shielded robot (%d came off)" % shielded)
+	ok(plans.size() == tries, "bots: the defence picks press or back (%s)" % ", ".join(plans))
+	# The scorers standing round the hatch (two of them near), trailing late: they press.
+	var m2 := chute_match(99, func(mm: Match):
+		mm.clock = 30.0
+		mm.score = [0, 4]
+		var at := mm.chute_spot(1)
+		mm.athletes[1].spawn(at.x + 5.0, at.z - 4.0, Vector3(0, 0, 1))
+		mm.athletes[2].spawn(at.x - 5.0, at.z - 4.0, Vector3(0, 0, 1)))
+	var b2 := Bot.new(m2.athletes[1], m2, 0.6, 5)
+	b2.update(DT)
+	var p2: Dictionary = Bot.book(m2).get("inbound", {})
+	ok(p2.get("press", false) and p2.roles.values().has("press") and p2.roles.values().has("deny")
+			and p2.roles.values().has("pick"), "bots: trailing late with two near the hatch, the defence presses (%s)" % str(p2.roles))
+
+
+## The restart setting: Inbound (the chute), Kickoff and Classic, each the restart it says; the rules as a dictionary
+## and back (Net's START), a bad name the default; Settings' choice row steps round them.
+func _restart_modes() -> void:
+	var seen := {}
+	for r in Match.RESTARTS:
+		var m := Match.new(85)
+		m.restart = r
+		m.take_events()
+		m.phase = Match.Phase.PLAY
+		m.ball.tipoff = false
+		m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+		m.ball.vel = Vector3.ZERO
+		m.ball.thrower = m.athletes[1]
+		var evs := run(m, Match.GOAL_TIME + 1.2)
+		seen[r] = "chute" if not find(evs, "chute_open").is_empty() else ("kick" if not find(evs, "kick_lineup").is_empty()
+				else ("classic" if m.phase == Match.Phase.KICKOFF and m.ball.holder != null and m.ball.holder.team == 1 else "?"))
+	ok(seen == {"inbound": "chute", "kickoff": "kick", "classic": "classic"}, "each restart is its own (%s)" % str(seen))
+	var m2 := Match.new(86)
+	var want := {"restart": "classic", "inv_time": 2.5, "inv_pass_ends": false, "chute_wait": 5.0, "chute_rise": 0.5,
+			"chute_out": 12.0, "kick_time": 7.0, "kick_onside": 15.0}
+	m2.set_restart_rules(want)
+	ok(m2.restart_rules() == want, "the restart's rules go out and come back whole (%s)" % str(m2.restart_rules()))
+	m2.set_restart_rules({"restart": "nonsense"})
+	ok(m2.restart == Match.RESTART and m2.inv_time == 2.5, "a restart that isn't one is the default; the rest stay")
+	var keep: Variant = Settings.val("restart")
+	var steps := []
+	for i in 3:
+		Settings.put("restart", Settings.stepped("restart", 1))
+		steps.append(Settings.text_of("restart"))
+	var bad := Settings.put("restart", "nonsense")
+	ok(steps == ["Kickoff", "Classic", "Inbound"] and not bad and Settings.val("restart") == "inbound"
+			and Settings.about("restart").contains("Inbound to start") and Settings.fraction("restart") < 0.0,
+			"Settings: the restart row steps Inbound > %s, a bad value is refused" % " > ".join(steps))
+	Settings.put("restart", keep)
+
+
+## The d-pad's defensive calls during an inbound: the team defending it calls one as the ball comes up (and its bots
+## play it from the hatch), the team whose ball is in the chute can't (its keys do nothing there).
+func _inbound_def_call() -> void:
+	var m := chute_match(87)
+	var o := m.athletes[2]
+	var t := m.athletes[5]
+	o.intent.def_calls = true
+	t.intent.def_calls = true
+	o.intent.call = "lob"
+	t.intent.call = "spread"
+	var evs := run(m, DT)
+	var dc := find(evs, "def_call")
+	ok(m.ball.chute != "" and dc.get("team", -1) == 0 and dc.get("call", "") == "blitz" and count_type(evs, "def_call") == 1
+			and m.defence[0] == "blitz" and m.defence[1] == "", "during an inbound the defence's d-pad calls BLITZ (%s); the inbounding team's key does nothing" % str(dc))
+	var b := Bot.new(m.athletes[1], m, 0.6, 3)
+	m.athletes[1].spawn(m.ball.chute_at.x + 8.0, m.ball.chute_at.z - 8.0, Vector3(0, 0, 1))
+	b.update(DT)
+	ok(b.doing == "blitz", "and its bots play it from the hatch on (doing %s)" % b.doing)
+
+
+func count_type(evs: Array[Dictionary], type: String) -> int:
+	var n := 0
+	for e in evs:
+		if e.type == type:
+			n += 1
+	return n

@@ -15,9 +15,11 @@ extends Node
 ##   match    a match starts: n, wall, date, mode ("match", or "sandbox": practice alone, scripts/sandbox.gd), seed,
 ##            bot_skill, skill_i, length, shot_power / pass_speed (the match's: Match.shot_power, 1 = the robots' own),
 ##            speed_scale / accel_ramp / accel_curve / mound_fix (the match's pace: Match.speed_scale),
-##            kickoff / kick_time / kick_onside (the match's kickoff rules: Match.kick_rule, kick_time, kick_onside),
+##            restart (the match's restart after a score, Match.restart_rules(): restart inbound / kickoff / classic,
+##            inv_time, inv_pass_ends, chute_wait, chute_rise, chute_out, kick_time, kick_onside),
 ##            rules (the contact rules, Match.rules(): sacks, sack_stagger, lead_blocks, block_lock, pancake_ratio,
-##            pick_burst, burst_time, burst_speed),
+##            pick_burst, burst_time, burst_speed; and the jump-ball rule: jump_balls, jb_margin, jb_window),
+##            def_calls (this PC's Defensive calls setting: Controls.def_calls),
 ##            music_vol / sfx_vol (the volume settings, 0..1), pads [{dev, name}], robots [{id, team,
 ##            role (the robot it plays: the team's line-up from the join screen, people's picks and the bots' fill),
 ##            ability, tag (P1..), ctrl (keyboard / pad / bot), dev (kb1, pad0, fake0..), cam (has a third-person
@@ -39,6 +41,9 @@ extends Node
 ##              carrier whose body it hit; -1: it ran out at nothing)}.
 ##              spin {who, dir (where the run swings to), side (the hand the ball went to)}, dash {who, dir}, truck
 ##              {who, dir}: a press with the ball.
+##            A directional pass (Match.dir_pass_of) is a "pass" with dir: true, stick_hd (the stick's way), aim_hd
+##            (the crosshair's), hd (the ball's as it left; degrees like cam yaw) and late (s since the stick was
+##            pushed that way: let go a moment before the throw; 0: still pushed).
 ##            The contact rules (Match.sacks, lead_blocks, pick_burst; each on to start, on the Developer page):
 ##              "sack" {by, on, move (tackle / shoulder / swipe / slam), hard, by_role, on_role, at}: a hit on a
 ##              carrier winding up a throw knocked the ball loose (after its own "hit" / "strip", which carry sack:
@@ -59,6 +64,13 @@ extends Node
 ##            call replaced it), nobody (no bot teammates to run it), landed, cutter_down, short, pressed, no_help,
 ##            stopped), secs}; "call_scored" {who, team, call, points}: a goal within Bot.SCORE_WINDOW of it doing
 ##            its job. A pass that was a called play's carries play: true.
+##            Defences a person called (the same keys without the ball; Match.DEF_CALLS, bot.gd "defensive calls"):
+##            "def_call" {who, team, call (blitz / man / zone / spy), key (lob / screen / spread / long: the key's
+##            play), ball (who had it, -1 loose)}; "def_end" {who, team, call, why (ball: the team got it / restart: a
+##            score or a restart / called: another call), secs}.
+##            Jump balls (Match.jump_balls): "jump_ball" {who (the winner, -1 tipped), team, tipped, by (the passer),
+##            to (who it was meant for, -1 none), won (att: the passer's side / def / "" tipped), pos, scores [{who,
+##            team, score, air, timing (0..1), size}], best first}, right after the winner's catch / intercept.
 ##            The kickoff after a score (scripts/sim/match.gd "the kickoff"; the Developer page's kickoff rows):
 ##              "kickoff" {team (kicking), kick: true, kicker} and "kick_lineup" {team (kicking), receivers, kicker,
 ##              scorer (-1: an own goal), forms [orange's, teal's formation], time (the kicker's), onside (m)}: both
@@ -70,6 +82,14 @@ extends Node
 ##              top of that paint), onside, air, pos, secs (since the kick), past}: the first hand on the kick;
 ##              "return_end" {who, team, why (tackled, with how: hit / strip / steal; passed; shot; scored), gain (m
 ##              up the floor from the catch: the yards gained), secs, from, to (z)}: the receivers' return is over.
+##            The inbound chute after a score (scripts/sim/match.gd "the inbound chute"; restart inbound, the default):
+##              "kickoff" {team (inbounding), inbound: true, at} and "chute_open" {team, at (the hatch), rise, wait,
+##              inv (the invincible time), near (flat m from the hatch to each inbounding robot, by id)} as the hatch
+##              opens (nobody moved); "chute_up" {team, secs}: the ball is up and live; "inbound" {who, team, secs
+##              (since the hatch opened), pos, inv}: picked up (after its "pickup"), the picker invincible for inv s;
+##              "chute_loose" {team, pos, secs}: nobody took it in time, a loose ball; "inv_end" {who, why (time /
+##              pass), held (s it lasted)}; "shielded" {by, on, move (tackle / shoulder / swipe / slam), ring (in the
+##              hatch's ring, not a pick-up's)}: a hit that came off an invincible robot.
 ##   snap     every SNAP_EVERY s of match time: ph (phase: kickoff / play / goal / over), clk (clock left), sc (score),
 ##            r: per robot {i (id), p, v (flat speed), s (state: run / tackle / spin / down / getup / dunk / swipe
 ##            / dash / truck / block: a lead block's lunge), b (has the ball), bh (the ball's hand: left / right, carriers only), e (stamina 0..1), c (charge in s, -1 when not winding up), g (on the ground), spr (sprinting:
@@ -80,7 +100,10 @@ extends Node
 ##            carry ball / air (carrying / off the ground then). Throws and tackles carry aim (Match.aim_info: hole,
 ##            on_target, mate, who, point, surface, miss) and cam {yaw, pitch} in degrees (yaw 0 looks down +z, pitch
 ##            up positive); a release carries power (0..1, -1: no wind-up running: after a fake, say), falling (the
-##            power was on its way back down) and held (seconds since the press).
+##            power was on its way back down) and held (seconds since the press). Throws also carry stick ([x, z]: the
+##            stick as a way on the floor, world space, the camera's turn in it; [0, 0] centred) and modes (the
+##            person's try-outs: dir_pass, dir_tackle, wedge, cone, arc); with dir_pass on, a press in_wedge (a
+##            shot) and a release dir_hd (the directional pass's heading, null: none, the crosshair's throw).
 ##   menu     start / back pressed in a match, the pause menu or the end screen: dev, press, mode, wall
 ##   mode     the game's screen changed: from, to (menu / lobby / match / pause / over), wall
 ##   ui       a menu pick (do "menu": screen, pick, dev) or a settings change (do "setting": key, value); "early":
@@ -97,7 +120,7 @@ extends Node
 ##              result {what: throw / dunk, word: IN / SHORT / LONG / WIDE / RIM / BLOCKED, role, spot, foes,
 ##                dist (m from the hole at the release), from, down (where it came down), along / side (m long + /
 ##                short -, right + / left - of the hole as seen from the throw), power, real, rim, reach (an aimed
-##                throw past the arm's reach), by (who took it, BLOCKED)}
+##                throw past the arm's reach), by (who took it, BLOCKED), dir (a directional pass)}
 ##            Ball hand-backs show as "give" events too.
 ##   quit     the game closed: how (window closed / exit), wall, date
 ## "wall" is real seconds since the log began.
@@ -194,7 +217,8 @@ func match_start(g: Node) -> void:
 	write({"log": "match", "t": m.time, "wall": _wall(), "n": _n, "date": _date(), "mode": mode, "seed": m.rng.seed, "bot_skill": skill,
 			"skill_i": g.skill_i, "length": Match.LENGTH, "shot_power": m.shot_power, "pass_speed": m.pass_speed,
 			"speed_scale": m.speed_scale, "accel_ramp": m.accel_ramp, "accel_curve": m.accel_curve, "mound_fix": m.mound_fix,
-			"kickoff": m.kick_rule, "kick_time": m.kick_time, "kick_onside": m.kick_onside, "rules": m.rules(),
+			"restart": m.restart_rules(), "rules": m.rules(),
+			"def_calls": bool(Settings.val("def_calls")),
 			"music_vol": Settings.val("music_vol"), "sfx_vol": Settings.val("sfx_vol"),
 			"pads": pads, "robots": robots})
 	flush()
@@ -240,6 +264,7 @@ func before_step(g: Node) -> void:
 			else:
 				was.shoot_t = t
 			_add_aim(d, a)
+			_add_stick(d, a, it.shoot)
 			_pending.append(d)
 		if it.sprint != was.sprint and _person.has(id):
 			_pending.append({"log": "in", "t": 0.0, "who": id, "k": "sprint", "on": it.sprint, "ball": a.has_ball})
@@ -356,6 +381,24 @@ func _snap(m: Match) -> void:
 	var b := m.ball
 	write({"log": "snap", "t": m.time, "ph": _phase_name(m.phase), "clk": _num(m.clock), "sc": m.score, "r": r,
 			"ball": {"p": b.pos, "v": _num(b.vel.length()), "h": b.holder.id if b.holder != null else -1, "k": b.kind}})
+
+
+## A throw's input line: the stick (Intent.move: flat, world, the camera's turn in it) and the person's try-out modes;
+## with directional passing on, a press says whether it was in the hoop wedge (in_wedge: a shot), a release which way
+## the directional pass goes (dir_hd: Match.dir_pass_of's way, the stick let go a moment before included; null: it's
+## no directional pass, the crosshair decides).
+func _add_stick(d: Dictionary, a: Athlete, press: bool) -> void:
+	var it := a.intent
+	d["stick"] = [_num(it.move.x), _num(it.move.z)]
+	d["modes"] = {"dir_pass": it.dir_pass, "dir_tackle": it.dir_tackle, "wedge": it.wedge, "cone": it.pass_cone,
+			"arc": it.contact_arc}
+	if not it.dir_pass or not a.has_ball:
+		return
+	if press:
+		d["in_wedge"] = Match.in_hoop_wedge(a.pos, it.aim, Arena.hole_center(Match.attack_side(a.team)), it.wedge)
+	else:
+		var dp := _m.dir_pass_of(a)
+		d["dir_hd"] = _num(Match.heading(dp.way)) if not dp.is_empty() else null
 
 
 func _add_aim(d: Dictionary, a: Athlete) -> void:

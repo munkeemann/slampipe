@@ -51,6 +51,7 @@ func _main() -> void:
 	_check_shockwave()
 	_check_ball_hand()
 	_check_carry_draw()
+	_check_inbound_draw()
 	if glb != "":
 		_export(glb)
 	_report("no engine or script errors (%d warnings)" % _log.warnings, _log.count == 0,
@@ -655,6 +656,79 @@ func _check_carry_draw() -> void:
 	step.call(Vector3.ZERO, false)
 	print("INFO  %s: a throw with no wind-up: the drawn ball jumps %.2f m to where the sim throws from " % [a.role,
 			held.distance_to(bv.global_position)] + "(%.2f m without the shift)" % (held - shift).distance_to(bv.global_position))
+	for rv in views:
+		rv.queue_free()
+	bv.queue_free()
+
+
+## The same shift taking the ball out of the inbound chute (picked up at chest height, Match.CHUTE_Y): it fades in from
+## nothing there too. Also prints how far the drawn ball moves on the pick-up frame, with the shift and without.
+func _check_inbound_draw() -> void:
+	var m := Match.new(3)
+	var pk: Athlete = null
+	for o in m.athletes:
+		o.spawn(-15.0 + o.id * 1.5, -Arena.HALF_LEN, Vector3(0, 0, 1))
+		if pk == null and o.team == 1 and CarryDraw.SHIFT.has(o.carry):
+			pk = o
+	if pk == null:
+		return
+	var at := m.chute_spot(1)   # teal defends +z: its inbound comes up at that end
+	pk.spawn(at.x + 0.3, at.z + 1.4, Vector3(0, 0, -1))
+	m.restart_team = 1
+	m._chute_open()
+	m.take_events()
+	var views: Array[RobotView] = []
+	for o in m.athletes:
+		var rv := RobotView.new()
+		root.add_child(rv)
+		rv.setup(o.role, o.team, "")
+		views.append(rv)
+	var bv := BallView.new()
+	root.add_child(bv)
+	var full := (CarryDraw.SHIFT[pk.carry] as Vector3).length() * pk.size
+	var first := -1.0
+	var reached := -1.0
+	var steady := true
+	var last := 0.0
+	var before := Vector3.ZERO
+	var jump := -1.0
+	var jump0 := -1.0
+	var held_t := 0.0
+	for i in int((m.chute_rise + m.chute_wait + 1.0) / DT):
+		for o in m.athletes:
+			o.intent.clear()
+		if not pk.has_ball:
+			pk.intent.move = Vector3(at.x - pk.pos.x, 0, at.z - pk.pos.z).normalized()
+		else:
+			pk.intent.move = Vector3(0, 0, -1)
+		var had := pk.has_ball
+		before = bv.global_position
+		m.step(DT)
+		m.take_events()
+		for j in views.size():
+			views[j].sync(m.athletes[j], 1.0, DT)
+		bv.sync(m.ball, 1.0, DT)
+		if not pk.has_ball:
+			continue
+		var o := CarryDraw.offset(pk).length()
+		if not had:
+			first = o
+			jump = before.distance_to(bv.global_position)
+			jump0 = before.distance_to(bv.global_position - CarryDraw.offset(pk))
+		steady = steady and o >= last - 1e-4
+		last = o
+		held_t += DT
+		if reached < 0.0 and o > full - 1e-3:
+			reached = held_t
+		if held_t > 0.6:
+			break
+	_report("%s: out of the inbound chute the drawn %s's shift fades in too (%.3f m the first frame, all of it after "
+			% [pk.role, pk.carry, first] + "%.2f s)" % reached, first >= 0.0 and first < full * 0.25 and steady
+			and reached > 0.0 and reached <= CarryDraw.FADE_IN + 3.0 * DT,
+			"picked up %s, first %.3f, steady %s, full at %.2f s" % [first >= 0.0, first, steady, reached])
+	if jump >= 0.0:
+		print("INFO  %s: on the chute pick-up frame the drawn ball moves %.2f m to the hand (%.2f m without the shift)"
+				% [pk.role, jump, jump0])
 	for rv in views:
 		rv.queue_free()
 	bv.queue_free()

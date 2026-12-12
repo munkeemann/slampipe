@@ -65,6 +65,8 @@ static var accel_curve := true
 static var ACCEL: float
 static var BRAKE: float
 static var GRIP: float
+const STICK_MIN := 0.2          # a stick (Intent.move) pushed this far has a way (Match.stick_dir); less is the middle
+const STICK_EASE := 0.15        # a push this much less firm than the one remembered doesn't replace it (note_stick)
 const RAMP_GRAVITY := 0.5      # share of gravity felt along a ramp while riding it (grippy boots)
 # No grip near the top of a mound: from GRIP_FADE (45 degrees) the boots lose hold, and past NO_GRIP (57) you can't
 # push, brake or turn at all - you only get up there on the speed you brought, then slide back. Walking up slowly you
@@ -240,6 +242,12 @@ var winded := false
 var has_ball := false
 var charge := -1.0                 # seconds a throw has been held; -1 when not charging (a person's power: Match.throw_power)
 var throw_pass := false            # a person's wind-up is a directional pass (Intent.dir_pass, off the hoop when pressed)
+# A person's stick, remembered for directional passing (Intent.dir_pass; note_stick, Match.pass_stick): the firmest
+# push of the last moment, so a stick let go with the throw (back in the middle, or springing past it) still counts.
+var stick_way := Vector3.ZERO      # which way it was pushed (flat, unit, world: Intent.move's way) ...
+var stick_firm := 0.0              # ... how far (0..1) ...
+var stick_age := 9.0               # ... and how long ago (s; stops counting at 9)
+var benched := false               # practice (Sandbox) keeps this robot out of play: never a directional pass's mark
 var air_time := 0.0
 var dunk_side := 0
 var dunk_t := 0.0
@@ -273,6 +281,9 @@ var lock_with := -1                # who with (athlete id), -1 when not
 var lock_lead := false             # the blocker of the pair (the other is the defender he tied up)
 var burst_t := 0.0                 # s left of a pick-six burst (an interception): top speed x burst_k
 var burst_k := 1.0
+var inv_t := 0.0                   # s left invincible: picked the ball up out of the inbound chute (Match.inv_time)
+var inv_max := 0.0                 # how long that was in all (the view's shield fades over it)
+var in_ring := false               # the inbounding team, inside the open chute's ring: can't be hit, can't hit (Match)
 
 
 ## The pace for a match (Match.speed_scale, accel_ramp, accel_curve, mound_fix: the Developer settings; every new
@@ -376,6 +387,9 @@ func spawn(at_x: float, at_z: float, face: Vector3) -> void:
 	lock_with = -1
 	lock_lead = false
 	burst_t = 0.0
+	inv_t = 0.0
+	inv_max = 0.0
+	in_ring = false
 
 
 func radius() -> float:
@@ -797,7 +811,24 @@ func _leave_ground() -> void:
 
 # --- per tick ---
 
+## Remembers a person's stick for directional passing (stick_way / firm / age; only with Intent.dir_pass on, so
+## bots' robots never change these): a push at least STICK_MIN far is kept if it's about as firm as the one kept
+## (within STICK_EASE) or that one is older than Match.DIR_STICK_GRACE; a weaker one soon after a firm push (the stick
+## springing back past the middle as it's let go) isn't. Called every tick, after Match reads it for this tick's throw.
+func note_stick(dt: float) -> void:
+	if not intent.dir_pass:
+		return
+	stick_age = minf(stick_age + dt, 9.0)
+	var d := Vector3(intent.move.x, 0, intent.move.z)
+	var l := minf(d.length(), 1.0)
+	if l >= STICK_MIN and (stick_age >= Match.DIR_STICK_GRACE or l >= stick_firm - STICK_EASE):
+		stick_way = d.normalized()
+		stick_firm = l
+		stick_age = 0.0
+
+
 func tick(dt: float) -> void:
+	note_stick(dt)
 	tackle_cd = maxf(tackle_cd - dt, 0.0)
 	swap_t = maxf(swap_t - dt, 0.0)
 	call_t = maxf(call_t - dt, 0.0)

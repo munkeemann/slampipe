@@ -27,7 +27,8 @@ var aim_from := Vector3.ZERO   # where the ray starts (the camera's position)
 #   dir_pass: a throw pressed with the crosshair off the hole they attack (outside the hoop wedge, +-wedge degrees of
 #     the line to it, wider close up: Match.in_hoop_wedge) is a pass the way the stick points when it's let go (move:
 #     the stick turned with the camera, so forward is where the crosshair looks): a lead pass to a teammate within
-#     pass_cone degrees of that way, else a flat pass along it. The stick centred: the crosshair, as ever.
+#     pass_cone degrees of that way, else a flat pass along it. The stick centred: the crosshair, as ever (but a
+#     stick let go with the throw still counts, its firm push of the last Match.DIR_STICK_GRACE s: Match.pass_stick).
 #   dir_tackle: the melee button's defensive move lunges the way the stick points (centred: the crosshair, as ever) and
 #     gets the ball by contact: when its path reaches the ball, within contact_arc degrees either side of the lunge
 #     (Match.ball_exposed), wherever the crosshair is.
@@ -36,6 +37,9 @@ var dir_tackle := false
 var wedge := 20.0              # degrees (Match.HOOP_WEDGE)
 var pass_cone := 30.0          # degrees (Match.PASS_CONE)
 var contact_arc := 90.0        # degrees (Match.CONTACT_ARC)
+#   def_calls: without the ball, the call keys call a defence for their bot teammates (Match.DEF_CALLS: BLITZ, MAN,
+#     ZONE, SPY); off, a call press on defence does nothing, as it always did.
+var def_calls := false
 
 
 func clear() -> void:
@@ -59,3 +63,4 @@ func clear() -> void:
 	wedge = 20.0
 	pass_cone = 30.0
 	contact_arc = 90.0
+	def_calls = false
