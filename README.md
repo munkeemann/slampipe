@@ -261,8 +261,8 @@ One looping track under the menus and matches (`assets/audio/music/arena.ogg`): 
 boom-bap and trap drums, 808 sub bass, synth stabs, 92 BPM, an 83.5 s loop of 32 bars. It sits a little lower in a
 match than in the menus, and lower again while paused.
 
-Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot also `<name>-2.wav` and
-`<name>-3.wav`), started by `scripts/audio.gd`:
+Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot also `<name>-2.wav` up to
+`<name>-6.wav`), started by `scripts/audio.gd`:
 
 | When | Sound |
 |------|-------|
@@ -271,14 +271,14 @@ Sound effects (`assets/audio/sfx/<name>.wav`, mono; the ones that repeat a lot a
 | a score | `swish` (the ball going in) with `goal` (horn and crowd), or `dunk` (bigger) for a dunk; everything else ducks under it for 1.6 s |
 | the clock runs out | `buzzer`, then `banner` as the final score comes up; `banner` also for OVERTIME and each match start |
 | a pass, a shot, a dunk's swing | `throw` / `shot`, louder and higher the faster the ball leaves |
-| a contested shot (a defender close enough to widen it) | `contest` with the `shot`: quiet for a defender the shooter's size, full for a much bigger robot or a Sentinel in his paint, none for a smaller one |
+| a contested shot (a defender close enough to widen it) | `contest` with the `shot`: quiet for a defender the shooter's size, full for a much bigger robot or a Sentinel in his paint, none for a smaller one (picked none for now: no sound) |
 | a person holding a throw | `charge`, a hum whose pitch follows the power meter up and back down; `fake` when it runs out |
 | the ball hitting something | `ball_floor`, `ball_ramp`, `ball_glass` or `rim` (the metal clank), louder the harder it hits |
 | catch / pickup, the ball handed back | `catch` / `pickup` |
 | a steal (STOLEN!) or an interception (PICKED OFF!) | `steal` |
 | a really sharp cut (75 degrees or more from 8 m/s) or a stop from a full sprint | `skrrt` (at most one per robot every 1.6 s, one from anyone every 0.4 s, only within about 26 m) |
 | DASH / SPIN / TRUCK | `dash` (whoosh) / `spin` (whirl) / `truck` (heavy stomps and rumble) |
-| BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (ground-pound boom) |
+| BOOST / JET / SLAM | `boost` (rocket burst) / `jet` (thrust) / `slam` (two metal fists hitting the floor) |
 | the Sentinel's TACKLE going off | `shockwave` |
 | a lunge: the Relay's STEAL / the Vector's SHOULDER / the Sentinel's TACKLE | `swipe` / `lunge` (an air-piston hiss and whoosh, lower for the Sentinel) |
 | a STEAL swipe missing | `whiff`; when it reached the carrier but not the ball, `hold` on him too |
@@ -300,7 +300,7 @@ whatever the split): full volume within 7 m, down evenly to 18 dB quieter at 48 
 quieter. A missing file plays nothing.
 
 The mix: ball bounces, catches, pickups, skids, steps, landings, jumps, bumps, swipes, lunges, steals, holds,
-tackles, blow-ups, passes and shots each have 2 or 3 takes that play in turn (never the same one twice running), and
+tackles, blow-ups, passes and shots each have 2 to 6 takes that play in turn (never the same one twice running), and
 every robot sound gets a small random pitch and volume change, so nothing repeats exactly. Robot and ball sounds
 play on the World bus, which a score ducks 9 dB for 1.6 s; the horns, whistle, buzzer, banners, the alley-oop sting
 and clicks play on SFX, which has a small arena reverb (10% wet); Master has a gentle limiter (-0.5 dB ceiling). The
@@ -318,6 +318,7 @@ python tools/make_music.py --force                    the track (about 824 credi
 blender -b --factory-startup --python tools/loop_music.py -- arena --bpm=92     cut it on bar lines -> arena.ogg
 python tools/make_sfx.py --only=skrrt,rim [--takes=3]  new takes (3 to 16 credits each), scored, best picked
 python tools/make_sfx.py --pick=skrrt:3,1             play take 3 as skrrt, take 1 in the rotation (free)
+python tools/make_sfx.py --pick=contest:none          play nothing for contest; its takes stay on the board (free)
 python tools/make_sfx.py --auto[=skrrt]               re-pick by the numbers (free)
 python tools/make_sfx.py --prep                       re-trim, re-level and re-score every take (free)
 python tools/sfx_check.py                             the numbers: length, peak, loudness, attack, tail, clipping
