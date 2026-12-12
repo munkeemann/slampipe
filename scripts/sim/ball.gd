@@ -31,6 +31,11 @@ var kick_far := false           # "air": it has gone Match.kick_onside past the 
 var kick_ret := -1              # the receivers' returner (athlete id) while the return runs; -1 none
 var kick_call0 := ""            # orange's formation called while lined up (Match.KICK_FORMS); "" none called
 var kick_call1 := ""            # teal's
+# The inbound chute after a score (Match: "the inbound chute"), on the ball for the same reasons.
+var chute := ""                 # "rise": coming up out of the hatch; "up": waiting there, live for chute_team; "" else
+var chute_team := -1            # the inbounding team (-1: none since the tip-off)
+var chute_t := 0.0              # s since the hatch opened
+var chute_at := Vector3.ZERO    # the hatch: its point on the floor
 
 
 ## Moves the loose ball one tick. Returns the side (+1 / -1) of a ring it dropped through, else 0.

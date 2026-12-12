@@ -13,8 +13,9 @@ const PATH := "user://settings.cfg"
 const DISPLAYS := ["windowed", "borderless", "fullscreen"]
 const DISPLAY_NAMES := {"windowed": "Windowed", "borderless": "Borderless", "fullscreen": "Fullscreen"}
 
-## key -> {section, def, and for numbers: lo, hi, step; optionally fmt: how the value reads (a format with one %d or
-## %s: "+-%d°"), help: a line about it (the Developer page shows it under the rows)}
+## key -> {section, def, and for numbers: lo, hi, step; for a choice (a String): choices (the values, in order; else
+## DISPLAYS) and names (how each reads); optionally fmt: how the value reads (a format with one %d or %s: "+-%d°"),
+## help: a line about it (the Developer page shows it under the rows)}
 const SPEC := {
 	"display": {"section": "video", "def": "windowed"},
 	"fov": {"section": "video", "def": 95.0, "lo": 80.0, "hi": 110.0, "step": 5.0},
@@ -56,10 +57,23 @@ const SPEC := {
 			"help": "Melee without the ball goes the way the left stick points, and takes the ball if it reaches it."},
 	"contact_arc": {"section": "developer", "def": Match.CONTACT_ARC, "lo": 30.0, "hi": 90.0, "step": 5.0,
 			"fmt": "±%d°", "help": "How far round from your lunge it reaches the ball. 90 is anywhere in front of you."},
-	# The kickoff after a score (Match: "the kickoff"): rules of the match, not each person's own, so online the
-	# host's go to everyone (Game.ball_power, like Shot power). On is the game as it plays now; off, the old restart.
-	"kickoff": {"section": "developer", "def": Match.KICK_RULE,
-			"help": "After a score the scorers kick off: the scorer throws it deep. Off: the old restart. Host's online."},
+	# The restart after a score (Match.RESTART_RULES, same names; the Developer page's RESTART tab): rules of the match,
+	# not each person's own, so online the host's go to everyone (Game.restart_rules, like the contact rules). Inbound
+	# (Match: "the inbound chute") is the game as it plays now; Kickoff (Match: "the kickoff") and Classic (the old
+	# restart, ball in hand) are the earlier ones.
+	"restart": {"section": "developer", "def": Match.RESTART, "choices": Match.RESTARTS,
+			"names": {"inbound": "Inbound", "kickoff": "Kickoff", "classic": "Classic"},
+			"help": "After a score: the ball comes up a chute (Inbound), the scorers throw it deep, or all reset."},
+	"inv_time": {"section": "developer", "def": Match.INV_TIME, "lo": 0.0, "hi": 3.0, "step": 0.1, "fmt": "%.1f s",
+			"help": "Inbound: the robot that picks the ball up out of the chute can't be hit or robbed for this long."},
+	"inv_pass_ends": {"section": "developer", "def": Match.INV_PASS_ENDS,
+			"help": "Inbound: passing or shooting ends the invincibility early (it's for the pick-up). Host's online."},
+	"chute_wait": {"section": "developer", "def": Match.CHUTE_WAIT, "lo": 1.0, "hi": 8.0, "step": 0.5, "fmt": "%.1f s",
+			"help": "Inbound: how long the ball waits up out of the chute; then it drops, a loose ball anyone can take."},
+	"chute_rise": {"section": "developer", "def": Match.CHUTE_RISE, "lo": 0.3, "hi": 2.5, "step": 0.1, "fmt": "%.1f s",
+			"help": "Inbound: how long the ball takes to come up out of the floor once the hatch opens."},
+	"chute_out": {"section": "developer", "def": Match.CHUTE_OUT, "lo": 9.0, "hi": 16.0, "step": 1.0, "fmt": "%d m",
+			"help": "Inbound: how far out from the hole the chute opens, on the floor in front of it. 10: the paint's top."},
 	"kick_time": {"section": "developer", "def": Match.KICK_TIME, "lo": 2.0, "hi": 10.0, "step": 0.5, "fmt": "%.1f s",
 			"help": "The kicker's time to kick. When it runs out the game kicks it deep for them. Host's online."},
 	"kick_onside": {"section": "developer", "def": Match.KICK_ONSIDE, "lo": 5.0, "hi": 20.0, "step": 1.0, "fmt": "%d m",
@@ -138,7 +152,7 @@ static func _fit(key: String, v: Variant) -> Variant:
 	if def is bool:
 		return bool(v) if (v is bool or v is int) else def
 	if def is String:
-		return v if (v is String and v in DISPLAYS) else def
+		return v if (v is String and v in choices(key)) else def
 	if not (v is float or v is int):
 		return def
 	var f := clampf(float(v), float(s.lo), float(s.hi))
@@ -252,8 +266,15 @@ static func text_of(key: String) -> String:
 	return text_for(key, val(key))
 
 
+## A choice setting's values, in order (a String setting: display's are DISPLAYS).
+static func choices(key: String) -> Array:
+	return SPEC[key].get("choices", DISPLAYS)
+
+
 ## How a value of this key reads.
 static func text_for(key: String, v: Variant) -> String:
+	if SPEC[key].has("names"):
+		return String(SPEC[key].names.get(v, str(v)))
 	if SPEC[key].has("fmt"):
 		return String(SPEC[key].fmt) % (roundi(v) if String(SPEC[key].fmt).contains("%d") else v)
 	match key:
@@ -283,7 +304,8 @@ static func stepped(key: String, dir: int) -> Variant:
 	if v is bool:
 		return not v
 	if v is String:
-		return DISPLAYS[posmod(DISPLAYS.find(v) + dir, DISPLAYS.size())]
+		var c := choices(key)
+		return c[posmod(c.find(v) + dir, c.size())]
 	if key == "bot_skill":
 		return posmod(int(v) + dir, 3)
 	if key == "net_port":
@@ -295,6 +317,7 @@ static func stepped(key: String, dir: int) -> Variant:
 static func about(key: String) -> String:
 	var s: Dictionary = SPEC[key]
 	var span := "On or off, %s to start." % text_for(key, s.def) if s.def is bool \
+			else "%s to start." % text_for(key, s.def) if s.def is String \
 			else "%s to %s, %s to start." % [text_for(key, s.lo), text_for(key, s.hi), text_for(key, s.def)]
 	return "%s   %s" % [s.get("help", ""), span]
 

@@ -38,7 +38,10 @@ extends Node
 # burst with their numbers), the match's for everyone. 8: INTENT has one more byte after the mode bytes, more modes
 # (bit 0: Defensive calls, Intent.def_calls, each person's own), and START's "rules" carries the host's jump-ball rule
 # too (Match.JUMP_RULES: the Developer page's DEFENCE tab).
-const PROTO := 8
+# 9: START carries the host's restart after a score ("restart":
+# Match.restart_rules(): inbound / kickoff / classic, the inbound chute's numbers and the kickoff's, the Developer page's
+# RESTART tab) in place of the kickoff's three, and the ball's chute and each robot's invincibility ride in snapshots.
+const PROTO := 9
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -702,7 +705,7 @@ func match_started() -> void:
 			% [_match_n, game.m.rng.seed, game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
 			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix, _remote.size(),
 			", ".join(roster)])
-	_log_kick_rules()
+	_log_restart_rules()
 	_log_contact_rules()
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
@@ -724,15 +727,18 @@ func _start_msg(full_now: bool) -> Dictionary:
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "lineups": game.m.lineups(),
 			"skill": game.skill_i, "replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power,
 			"pass_speed": game.m.pass_speed, "speed_scale": game.m.speed_scale, "accel_ramp": game.m.accel_ramp,
-			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "kickoff": game.m.kick_rule,
-			"kick_time": game.m.kick_time, "kick_onside": game.m.kick_onside, "rules": game.m.rules(), "tick": _tick,
-			"key": key, "late": full_now}
+			"accel_curve": game.m.accel_curve, "mound_fix": game.m.mound_fix, "restart": game.m.restart_rules(),
+			"rules": game.m.rules(), "tick": _tick, "key": key, "late": full_now}
 
 
-## The match's kickoff rules (the host's: START), for the log (tools/net_check.py's "kickoff").
-func _log_kick_rules() -> void:
-	_log("match %d kickoff rules: %s, kick time %.1f, onside %.1f" % [_match_n, "on" if game.m.kick_rule else "off",
-			game.m.kick_time, game.m.kick_onside])
+## The match's restart rules (the host's: START), for the log (tools/net_check.py's "restart" and "kickoff"):
+## "restart inbound, invincible 1.0 s (a pass ends it: on), chute wait 3.0 s, rise 1.0 s, out 10 m; kick time 5.0,
+## onside 10.0".
+func _log_restart_rules() -> void:
+	var m: Match = game.m
+	_log("match %d restart rules: restart %s, invincible %.1f s (a pass ends it: %s), chute wait %.1f s, rise %.1f s, out %d m; kick time %.1f, onside %.1f"
+			% [_match_n, m.restart, m.inv_time, "on" if m.inv_pass_ends else "off", m.chute_wait, m.chute_rise,
+			roundi(m.chute_out), m.kick_time, m.kick_onside])
 
 
 ## The match's contact rules (the host's: START), for the log (tools/net_check.py's "rules").
@@ -806,7 +812,7 @@ func host_step(evs: Array[Dictionary]) -> void:
 		_log_pos(game.m, _tick)
 	for e in evs:
 		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end", "def_call",
-				"def_end"]:
+				"def_end", "chute_open", "inbound"]:
 			_log("event %s at host tick %d: %s" % [e.type, _tick, str(e)])
 	if peer_count() == 0:
 		return
@@ -928,7 +934,7 @@ func _on_start(d: Dictionary) -> void:
 	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s, pace %.2f (ramp %.2f s%s, mounds %.1f)"
 			% [_match_n, _first, str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups()),
 			game.m.speed_scale, game.m.accel_ramp, "" if game.m.accel_curve else " off", game.m.mound_fix])
-	_log_kick_rules()
+	_log_restart_rules()
 	_log_contact_rules()
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0, "defs": 0}
@@ -1018,7 +1024,7 @@ func _advance() -> Array[Dictionary]:
 	for e in out:
 		var ty := String(e.get("type", ""))
 		events_in[ty] = int(events_in.get(ty, 0)) + 1
-		if ty in ["goal", "over", "overtime"]:
+		if ty in ["goal", "over", "overtime", "chute_open", "inbound"]:
 			_log("event %s at host tick %d: %s" % [ty, next, str(e)])
 		if ty == "goal" and _leave_goal:
 			_leave_goal = false

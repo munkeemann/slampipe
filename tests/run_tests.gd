@@ -82,6 +82,13 @@ func _init() -> void:
 	_def_calls()
 	_jump_balls()
 	_team_play_with_master()
+	_inbound_chute()
+	_inbound_valve()
+	_inbound_shield()
+	_inbound_ring()
+	_inbound_bots()
+	_inbound_def_call()
+	_restart_modes()
 	_drills()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
@@ -2255,10 +2262,10 @@ func _tipoff() -> void:
 	ok(c5.get("who", -1) == 3 and c6.get("who", -1) == 3,
 			"not jumping, or jumping far too early, the light loses it to the heavy (caught by %d and %d)"
 			% [c5.get("who", -1), c6.get("who", -1)])
-	# After a goal with the kickoff off (the Developer page's Kickoff row): the restart is as it was (the team that
+	# After a goal with the restart Classic (the Developer page's RESTART tab): the restart is as it was (the team that
 	# let it in, ball in hand at the front of its half, 1.2 s).
 	var g := Match.new(14)
-	g.kick_rule = false
+	g.restart = "classic"
 	g.take_events()
 	g.phase = Match.Phase.PLAY
 	g.ball.tipoff = false
@@ -4297,6 +4304,7 @@ func _contact_off() -> void:
 ## line-up. Its events in .evs.
 func kick_match(seed: int, by: int = 1) -> Match:
 	var m := Match.new(seed)
+	m.restart = "kickoff"
 	m.take_events()
 	m.phase = Match.Phase.PLAY
 	m.ball.tipoff = false
@@ -4326,7 +4334,7 @@ func _kickoff_lineup() -> void:
 	var ko := find(evs, "kickoff")
 	var lu := find(evs, "kick_lineup")
 	var kicker := m.athletes[1]
-	ok(m.kick_rule and ko.get("kick", false) and ko.get("team", -1) == 0 and lu.get("kicker", -1) == 1
+	ok(m.restart == "kickoff" and ko.get("kick", false) and ko.get("team", -1) == 0 and lu.get("kicker", -1) == 1
 			and lu.get("scorer", -1) == 1 and m.phase == Match.Phase.KICKOFF and m.ball.kick == "set"
 			and m.ball.kick_team == 0 and m.ball.holder == kicker,
 			"after a score the scorers line up to kick off, the scorer with the ball (%s)" % str(lu))
@@ -4377,6 +4385,7 @@ func _kickoff_lineup() -> void:
 			"Left on the d-pad calls the return wall left, Up for the kickers the onside set-up (%s)" % str(calls))
 	# An own goal: a person on the kicking team kicks, else the strongest arm.
 	var own := Match.new(32)
+	own.restart = "kickoff"
 	own.athletes[5].human = true
 	own.take_events()
 	own.phase = Match.Phase.PLAY
@@ -4411,6 +4420,7 @@ func _kickoff_kicks() -> void:
 	ok(land.z > Match.KICK_DEEP.x - 3.0, "it comes down deep (%.1f m past the line)" % land.z)
 	# A shorter kick_time is the match's.
 	var m2 := Match.new(34)
+	m2.restart = "kickoff"
 	m2.kick_time = 2.5
 	m2.take_events()
 	m2.phase = Match.Phase.PLAY
@@ -4559,9 +4569,9 @@ func _kickoff_return() -> void:
 
 
 func _kickoff_off() -> void:
-	# Off (the Developer page): the old restart, nothing of the kickoff.
+	# Classic (the Developer page): the old restart, nothing of the kickoff.
 	var m := Match.new(71)
-	m.kick_rule = false
+	m.restart = "classic"
 	m.take_events()
 	m.phase = Match.Phase.PLAY
 	m.ball.tipoff = false
@@ -4572,12 +4582,12 @@ func _kickoff_off() -> void:
 	var ko := find(evs, "kickoff")
 	ok(not ko.is_empty() and not ko.get("kick", false) and find(evs, "kick_lineup").is_empty()
 			and find(evs, "kick").is_empty() and m.ball.kick == "" and m.ball.kick_team == -1,
-			"kickoff off: a score is followed by the old restart, no kick (%s)" % str(ko))
-	# The tip-off still opens a match, kickoff on or off.
+			"restart classic: a score is followed by the old restart, no kick (%s)" % str(ko))
+	# The tip-off still opens a match, whatever the restart.
 	var t := Match.new(72)
 	var tevs := run(t, 0.1)
-	ok(find(tevs, "kick_lineup").is_empty() and t.ball.kick == "" and t.kick_rule,
-			"the match still opens with the tip-off")
+	ok(find(tevs, "kick_lineup").is_empty() and t.ball.kick == "" and t.ball.chute == "" and t.restart == "inbound"
+			and find(tevs, "kickoff").get("tipoff", false), "the match still opens with the tip-off (the restart Inbound to start)")
 
 
 ## The contact rules round the kickoff: a kick caught or taken back onside is no interception (no pick-six burst), the
@@ -4622,6 +4632,423 @@ func _contact_kickoff() -> void:
 	var lb := find(e4, "lead_block")
 	ok(ret and lb.get("by", -1) == 4 and lb.get("on", -1) == 2,
 			"on a kick return the returner's teammate's melee is a lead block (%s)" % str(lb))
+
+
+# --- the inbound chute after a score (Match: "the inbound chute") ---
+
+## A match (restart Inbound, the default) where orange (attacking +z) has just put it in, run on until the hatch opens
+## at teal's end. Everyone stands where the test put them (or where they were); the events on the way in .evs and
+## where everyone stood the tick before it opened in .before.
+func chute_match(seed: int, place: Callable = Callable()) -> Match:
+	var m := Match.new(seed)
+	m.take_events()
+	m.phase = Match.Phase.PLAY
+	m.ball.tipoff = false
+	m.ball.holder = null
+	for a in m.athletes:
+		a.spawn(-12.0 + a.id * 4.0, 4.0 + a.id, Vector3(0, 0, 1))
+	if place.is_valid():
+		place.call(m)
+	m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+	m.ball.vel = Vector3.ZERO
+	m.ball.kind = ""
+	m.ball.thrower = m.athletes[1]
+	var got: Array[Dictionary] = []
+	var before := []
+	for i in int((Match.GOAL_TIME + 2.0) / DT):
+		before = m.athletes.map(func(a): return a.pos)
+		m.step(DT)
+		got.append_array(m.take_events())
+		if m.ball.chute != "":
+			break
+	m.set_meta("evs", got)
+	m.set_meta("before", before)
+	return m
+
+
+func _inbound_chute() -> void:
+	var m := chute_match(81)
+	var evs: Array[Dictionary] = m.get_meta("evs")
+	var before: Array = m.get_meta("before")
+	var ko := find(evs, "kickoff")
+	var co := find(evs, "chute_open")
+	var at := m.chute_spot(1)
+	var hole := Arena.hole_center(1)
+	ok(m.restart == "inbound" and find(evs, "goal").get("team", -1) == 0 and ko.get("inbound", false)
+			and ko.get("team", -1) == 1 and co.get("team", -1) == 1 and m.phase == Match.Phase.PLAY
+			and m.ball.chute == "rise" and m.ball.chute_team == 1 and find(evs, "kick_lineup").is_empty(),
+			"restart Inbound: after the goal pause the hatch opens at the end of the team that let it in (%s)" % str(co))
+	ok(absf(Vector2(at.x - hole.x, at.z - hole.z).length() - Match.CHUTE_OUT) < 0.01 and absf(at.x) < 0.01
+			and not Arena.on_mound(at.x, at.z) and absf(at.y) < 0.001 and (co.get("at", Vector3.INF) as Vector3).distance_to(at) < 0.01,
+			"the hatch is on the flat floor, %.0f m out from the hole on the centre line, the top of the paint (z %.2f)" % [
+			Match.CHUTE_OUT, at.z])
+	var moved := 0.0
+	for a in m.athletes:
+		moved = maxf(moved, (a.pos - (before[a.id] as Vector3)).length())
+	ok(moved < 0.05 and m.ball.holder == null, "nobody is moved for it (furthest %.3f m in the tick it opened)" % moved)
+	var clock := m.clock
+	var ys := []
+	var e1 := run(m, Match.CHUTE_RISE * 0.5)
+	ys.append(m.ball.pos.y)
+	var mid_ok := m.ball.chute == "rise" and m.ball.pos.y > -Match.CHUTE_DEEP and m.ball.pos.y < Match.CHUTE_Y \
+			and Vector2(m.ball.pos.x - at.x, m.ball.pos.z - at.z).length() < 0.01
+	var e2 := run(m, Match.CHUTE_RISE * 0.5 + 0.1)
+	ys.append(m.ball.pos.y)
+	var up := find(e2, "chute_up")
+	ok(mid_ok and m.ball.chute == "up" and absf(m.ball.pos.y - Match.CHUTE_Y) < 0.01 and not up.is_empty()
+			and absf(float(up.get("secs", 0.0)) - Match.CHUTE_RISE) < 2.5 * DT and find(e1, "chute_up").is_empty(),
+			"the ball comes up out of it over %.1f s to %.2f m and waits there (heights %s)" % [Match.CHUTE_RISE,
+			Match.CHUTE_Y, str(ys)])
+	ok(absf(m.clock - clock) < 0.001, "the clock waits while the ball is in the chute (%.2f -> %.2f)" % [clock, m.clock])
+	# An orange robot right on the hatch can't take it (and is moved out of the ring); a teal one walks in and does.
+	var o := m.athletes[2]
+	o.spawn(at.x + 0.3, at.z, Vector3(-1, 0, 0))
+	var e3 := run(m, 0.5, func(i): o.intent.move = Vector3(-1, 0, 0))
+	var od := Vector2(o.pos.x - at.x, o.pos.z - at.z).length()
+	ok(find(e3, "pickup").is_empty() and m.ball.holder == null and od >= Match.CHUTE_RING + o.radius() - 0.05,
+			"the defence can't touch it: an orange robot walking onto the hatch is kept outside the ring (%.2f m)" % od)
+	var t := m.athletes[4]
+	t.spawn(at.x, at.z + 1.5, Vector3(0, 0, -1))
+	var e4 := run(m, 1.0, func(i): t.intent.move = Vector3(0, 0, -1) if not t.has_ball else Vector3.ZERO)
+	var ib := find(e4, "inbound")
+	ok(t.has_ball and ib.get("who", -1) == 4 and ib.get("team", -1) == 1 and is_equal_approx(float(ib.get("inv", 0.0)),
+			Match.INV_TIME) and m.ball.chute == "" and t.inv_max == Match.INV_TIME and t.inv_t > 0.0
+			and find(e4, "pickup").get("who", -1) == 4,
+			"a teal robot walks in and picks it up: INBOUND, invincible for %.1f s (%s)" % [Match.INV_TIME, str(ib)])
+	var c0 := m.clock
+	var e5 := run(m, Match.INV_TIME + 0.1)
+	var ie := find(e5, "inv_end")
+	ok(m.clock < c0 - 0.5 and ie.get("why", "") == "time" and ie.get("who", -1) == 4 and t.inv_t == 0.0
+			and absf(float(ie.get("held", 0.0)) - Match.INV_TIME) < 2.5 * DT,
+			"then the clock runs again and the invincibility runs out after %.1f s (%s)" % [Match.INV_TIME, str(ie)])
+	# A pass ends it early (inv_pass_ends, on to start); off, it runs its time.
+	for ends in [true, false]:
+		var mp := chute_match(82)
+		mp.inv_pass_ends = ends
+		var tp := mp.athletes[5]
+		var mate := mp.athletes[3]
+		mate.spawn(at.x + 6.0, at.z - 6.0, Vector3(0, 0, -1))
+		tp.spawn(at.x, at.z + 1.2, Vector3(0, 0, -1))
+		run(mp, Match.CHUTE_RISE + 0.6, func(i):
+			var to := Vector3(at.x - tp.pos.x, 0, at.z - tp.pos.z)
+			tp.intent.move = to.normalized() * clampf(to.length(), 0.0, 1.0) if not tp.has_ball and to.length() > 0.2 else Vector3.ZERO)
+		var had := tp.has_ball and tp.inv_t > 0.0
+		var ep := run(mp, 0.1, func(i):
+			tp.intent.pass_ball = i == 0
+			tp.intent.pass_at = mate.pos)
+		var pe := find(ep, "inv_end")
+		if ends:
+			ok(had and not find(ep, "pass").is_empty() and pe.get("why", "") == "pass" and tp.inv_t == 0.0,
+					"passing ends the invincibility at once (%s)" % str(pe))
+		else:
+			ok(had and not find(ep, "pass").is_empty() and pe.is_empty() and tp.inv_t > 0.0,
+					"with 'a pass ends it' off, it runs its time after the pass (%.2f s left)" % tp.inv_t)
+
+
+## The safety valve: nobody takes it within chute_wait s of coming up: it drops, a loose ball anyone can take.
+func _inbound_valve() -> void:
+	var m := chute_match(83)
+	m.chute_wait = 2.0
+	var at := m.ball.chute_at
+	var evs := run(m, m.chute_rise + 1.9)
+	var still := m.ball.chute == "up" and find(evs, "chute_loose").is_empty()
+	var e2 := run(m, 0.2)
+	var lo := find(e2, "chute_loose")
+	ok(still and not lo.is_empty() and lo.get("team", -1) == 1 and m.ball.chute == ""
+			and absf(float(lo.get("secs", 0.0)) - (m.chute_rise + m.chute_wait)) < 2.5 * DT,
+			"not picked up within %.1f s of coming up, it drops: a loose ball (%s)" % [m.chute_wait, str(lo)])
+	var clock := m.clock
+	var e3 := run(m, 1.0)
+	ok(m.ball.pos.y < 0.5 and m.ball.holder == null and m.clock < clock - 0.9 and find(e3, "pickup").is_empty(),
+			"it falls to the floor and the clock runs (ball %.2f m up)" % m.ball.pos.y)
+	var o := m.athletes[2]
+	o.spawn(m.ball.pos.x + 1.0, m.ball.pos.z, Vector3(-1, 0, 0))
+	var e4 := run(m, 0.6, func(i): o.intent.move = (m.ball.pos - o.pos).normalized() if not o.has_ball else Vector3.ZERO)
+	ok(o.has_ball and find(e4, "inbound").is_empty() and o.inv_t == 0.0,
+			"then the other team can take it, and nobody's invincible for that (%s)" % str(find(e4, "pickup")))
+	ok(Vector2(at.x, at.z).distance_to(Vector2(m.ball.pos.x, m.ball.pos.z)) < 3.0, "(near the hatch)")
+
+
+## A carrier invincible for t s (as if just out of the chute), at the middle of the floor facing +x, the ball in its
+## right hand (+z side).
+func shield_carrier(m: Match, c: Athlete, t: float) -> void:
+	c.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	m.give_ball(c)
+	c.ball_side = 1.0
+	c.inv_t = t
+	c.inv_max = t
+	m.step(DT)
+	m.take_events()
+
+
+## Every hit there is, on a robot that's invincible, then the same with it gone: nothing lands while it's on (a
+## "shielded" event says it came off), and the same hit lands the moment it's over.
+func _inbound_shield() -> void:
+	var landed := ["hit", "strip", "bump", "steal", "sack", "lead_block", "pancake"]
+	# The three melee moves at a carrier: the heavy's tackle, the medium's shoulder and the light's swipe, at its ball.
+	for spec in [[0, "tackle"], [1, "shoulder"], [2, "swipe"]]:
+		for safe in [true, false]:
+			var m := fresh()
+			var c := m.athletes[4]
+			var a := m.athletes[spec[0]]
+			shield_carrier(m, c, 1.0 if safe else 0.0)
+			var bp := m.held_ball(c)
+			a.spawn(bp.x - 0.2, bp.z + 1.6, Vector3(0, 0, -1))
+			var dir := Vector3(bp.x - a.pos.x, 0, bp.z - a.pos.z).normalized()
+			a.vel = dir * 6.0
+			a.facing = dir
+			var evs := run(m, 0.5, func(i):
+				a.intent.move = dir
+				a.intent.tackle = i == 0)
+			var got := []
+			for e in evs:
+				if e.type in landed and int(e.get("on", -1)) == c.id:
+					got.append(e.type)
+			var sh := find(evs, "shielded")
+			if safe:
+				ok(got.is_empty() and c.has_ball and c.state == Athlete.State.RUN and c.stagger == 0.0
+						and sh.get("by", -1) == a.id and sh.get("on", -1) == c.id and not sh.get("ring", true),
+						"invincible: the %s's %s comes off it, the ball kept (%s)" % [a.role, spec[1], str(sh)])
+			else:
+				ok(not got.is_empty() and sh.is_empty(), "with it gone the same %s lands (%s)" % [spec[1], str(got)])
+	# The heavy's SLAM round him.
+	for safe in [true, false]:
+		var m := fresh()
+		var c := m.athletes[4]
+		var h := m.athletes[0]
+		shield_carrier(m, c, 1.0 if safe else 0.0)
+		h.spawn(c.pos.x - 2.0, c.pos.z, Vector3(1, 0, 0))
+		var evs := run(m, 0.4, func(i): h.intent.ability = i == 0)
+		var hit := find(evs, "hit")
+		if safe:
+			ok(hit.is_empty() and c.has_ball and c.state == Athlete.State.RUN and find(evs, "shielded").get("move", "") == "slam",
+					"invincible: a SLAM next to it doesn't touch it")
+		else:
+			ok(hit.get("on", -1) == c.id, "with it gone the same SLAM hits it (%s)" % str(hit))
+	# A sack: winding up a throw, tackled.
+	for safe in [true, false]:
+		var m := fresh()
+		var c := m.athletes[4]
+		var h := m.athletes[0]
+		shield_carrier(m, c, 1.0 if safe else 0.0)
+		c.charge = 0.3
+		h.spawn(c.pos.x - 1.6, c.pos.z, Vector3(1, 0, 0))
+		var evs := run(m, 0.4, func(i):
+			c.intent.shoot = true
+			h.intent.move = Vector3(1, 0, 0)
+			h.intent.tackle = i == 0)
+		if safe:
+			ok(find(evs, "sack").is_empty() and find(evs, "hit").is_empty() and not m.sackable(c) and c.state != Athlete.State.DOWN,
+					"invincible: winding up a throw it can't be sacked")
+		else:
+			ok(not find(evs, "sack").is_empty(), "with it gone the same tackle is a sack")
+	# Without the ball (a pass made with 'a pass ends it' off): the truck through it, the lead block on it, the pancake.
+	for safe in [true, false]:
+		var m := fresh()
+		var d := m.athletes[5]   # teal's light
+		var h := m.athletes[0]   # orange's heavy, the carrier: trucks
+		h.spawn(0.0, -12.0, Vector3(0, 0, 1))
+		m.give_ball(h)
+		d.spawn(0.3, -9.5, Vector3(0, 0, -1))
+		d.inv_t = 1.0 if safe else 0.0
+		var evs := run(m, 0.7, func(i):
+			h.intent.move = Vector3(0, 0, 1)
+			h.intent.tackle = i == 0)
+		var hit := find(evs, "hit")
+		if safe:
+			ok(hit.is_empty() and d.state == Athlete.State.RUN, "invincible: the heavy's truck goes by without hitting it")
+		else:
+			ok(hit.get("on", -1) == d.id and hit.get("truck", false), "with it gone the truck hits it")
+	for safe in [true, false]:
+		var m := fresh()
+		var cr := m.athletes[2]   # orange's light has the ball, well away
+		cr.spawn(10.0, 10.0, Vector3(0, 0, 1))
+		m.give_ball(cr)
+		var bl := m.athletes[0]   # orange's heavy blocks ...
+		var d := m.athletes[5]    # ... teal's light (a pancake, sprinting in)
+		bl.spawn(0.0, 0.0, Vector3(0, 0, 1))
+		d.spawn(0.0, 1.8, Vector3(0, 0, -1))
+		bl.vel = Vector3(0, 0, Athlete.SPRINT_SPEED)
+		d.inv_t = 1.0 if safe else 0.0
+		var evs := run(m, 0.5, func(i):
+			bl.intent.move = Vector3(0, 0, 1)
+			bl.intent.sprint = true
+			bl.intent.tackle = i == 0)
+		var got := []
+		for e in evs:
+			if e.type in landed and int(e.get("on", -1)) == d.id:
+				got.append(e.type)
+		if safe:
+			ok(got.is_empty() and d.lock_t <= 0.0 and d.state == Athlete.State.RUN,
+					"invincible: a lead block can't tie it up or pancake it")
+		else:
+			ok(not got.is_empty(), "with it gone the same block lands (%s)" % str(got))
+	# It can't hit anyone itself either: the invincible heavy's tackle and SLAM do nothing.
+	var m2 := fresh()
+	var ih := m2.athletes[3]
+	var foe := m2.athletes[1]
+	ih.spawn(0.0, 0.0, Vector3(1, 0, 0))
+	ih.inv_t = 1.0
+	foe.spawn(1.5, 0.0, Vector3(-1, 0, 0))
+	var e2 := run(m2, 0.5, func(i):
+		ih.intent.move = Vector3(1, 0, 0)
+		ih.intent.tackle = i == 0
+		ih.intent.ability = i == 2)
+	ok(find(e2, "hit").is_empty() and find(e2, "tackle").is_empty() and foe.state == Athlete.State.RUN
+			and ih.ability_cd <= 0.0, "invincible, it can't hit anyone either (no tackle, no SLAM)")
+	# The moment it's over they can hit: a tackle thrown as it ends lands.
+	var m3 := fresh()
+	var c3 := m3.athletes[4]
+	var h3 := m3.athletes[0]
+	shield_carrier(m3, c3, 0.2)
+	h3.spawn(c3.pos.x - 1.6, c3.pos.z, Vector3(1, 0, 0))
+	var first := {"t": -1.0}
+	var e3 := run(m3, 0.6, func(i):
+		h3.intent.move = Vector3(1, 0, 0)
+		h3.intent.tackle = c3.inv_t <= 0.0 and h3.tackle_cd <= 0.0
+		if c3.inv_t <= 0.0 and first.t < 0.0:
+			first.t = m3.time)
+	var h := find(e3, "hit")
+	ok(h.get("on", -1) == 4 and float(h.get("t", 9.0)) - float(first.t) < 0.3,
+			"the moment it's over, the press can hit (%.2f s after)" % (float(h.get("t", 9.0)) - float(first.t)))
+
+
+## The ring round the open hatch: the inbounding team inside it can't be hit (nor hit anyone); the defence can't stand
+## in it.
+func _inbound_ring() -> void:
+	var m := chute_match(84)
+	var at := m.ball.chute_at
+	var t := m.athletes[3]    # teal's heavy, in the ring
+	var o := m.athletes[0]    # orange's heavy, at its edge
+	t.spawn(at.x, at.z + 1.0, Vector3(0, 0, -1))
+	o.spawn(at.x + Match.CHUTE_RING + o.radius() + 0.2, at.z + 1.0, Vector3(-1, 0, 0))
+	run(m, DT)
+	var evs := run(m, 0.5, func(i):
+		o.intent.move = Vector3(-1, 0, 0)
+		o.intent.tackle = i == 0
+		o.intent.ability = i == 1)
+	ok(t.in_ring and m.shielded(t) and find(evs, "hit").is_empty() and t.state == Athlete.State.RUN
+			and not find(evs, "shielded").is_empty() and find(evs, "shielded").get("ring", false),
+			"a teal robot inside the ring can't be tackled or SLAMmed (%s)" % str(find(evs, "shielded")))
+	var e2 := run(m, 0.5, func(i):
+		t.intent.move = Vector3(1, 0, 0)
+		t.intent.tackle = i == 0)
+	ok(find(e2, "hit").is_empty() and find(e2, "tackle").is_empty(), "nor can it hit anyone from in there")
+	t.spawn(at.x, at.z + Match.CHUTE_RING + 3.0, Vector3(0, 0, -1))
+	run(m, DT)
+	ok(not t.in_ring and not m.shielded(t), "outside the ring it's fair game")
+
+
+## Bots after a goal: the inbounding team's bots take it out of the chute (quickly), the defence picks press or back
+## and leaves the shielded carrier alone.
+func _inbound_bots() -> void:
+	var picked := 0
+	var times := []
+	var shielded := 0
+	var plans := []
+	var tries := 8
+	for k in tries:
+		var m := chute_match(90 + k)
+		var bots: Array[Bot] = []
+		for a in m.athletes:
+			bots.append(Bot.new(a, m, 0.6, 90 + k))
+		for i in int((m.chute_rise + m.chute_wait + 3.0) / DT):
+			for b in bots:
+				b.update(DT)
+			m.step(DT)
+			for e in m.take_events():
+				if e.type == "inbound":
+					picked += 1
+					times.append(snappedf(e.secs, 0.01))
+				elif e.type == "shielded":
+					shielded += 1
+			if m.ball.holder != null and m.ball.holder.inv_t <= 0.0 and m.ball.chute == "":
+				break
+		var p: Dictionary = Bot.book(m).get("inbound", {})
+		plans.append("press" if p.get("press", false) else "back")
+	var slow := 0
+	for t in times:
+		if t > Match.CHUTE_RISE + 1.0:
+			slow += 1
+	ok(picked == tries and slow <= 1, "bots: the inbounding team takes it out of the chute every time, soon after it's up (%s s)" % str(times))
+	ok(shielded <= 1, "bots: nobody throws hits at a shielded robot (%d came off)" % shielded)
+	ok(plans.size() == tries, "bots: the defence picks press or back (%s)" % ", ".join(plans))
+	# The scorers standing round the hatch (two of them near), trailing late: they press.
+	var m2 := chute_match(99, func(mm: Match):
+		mm.clock = 30.0
+		mm.score = [0, 4]
+		var at := mm.chute_spot(1)
+		mm.athletes[1].spawn(at.x + 5.0, at.z - 4.0, Vector3(0, 0, 1))
+		mm.athletes[2].spawn(at.x - 5.0, at.z - 4.0, Vector3(0, 0, 1)))
+	var b2 := Bot.new(m2.athletes[1], m2, 0.6, 5)
+	b2.update(DT)
+	var p2: Dictionary = Bot.book(m2).get("inbound", {})
+	ok(p2.get("press", false) and p2.roles.values().has("press") and p2.roles.values().has("deny")
+			and p2.roles.values().has("pick"), "bots: trailing late with two near the hatch, the defence presses (%s)" % str(p2.roles))
+
+
+## The restart setting: Inbound (the chute), Kickoff and Classic, each the restart it says; the rules as a dictionary
+## and back (Net's START), a bad name the default; Settings' choice row steps round them.
+func _restart_modes() -> void:
+	var seen := {}
+	for r in Match.RESTARTS:
+		var m := Match.new(85)
+		m.restart = r
+		m.take_events()
+		m.phase = Match.Phase.PLAY
+		m.ball.tipoff = false
+		m.ball.pos = Arena.hole_center(1) + Vector3(0, 1.5, 0)
+		m.ball.vel = Vector3.ZERO
+		m.ball.thrower = m.athletes[1]
+		var evs := run(m, Match.GOAL_TIME + 1.2)
+		seen[r] = "chute" if not find(evs, "chute_open").is_empty() else ("kick" if not find(evs, "kick_lineup").is_empty()
+				else ("classic" if m.phase == Match.Phase.KICKOFF and m.ball.holder != null and m.ball.holder.team == 1 else "?"))
+	ok(seen == {"inbound": "chute", "kickoff": "kick", "classic": "classic"}, "each restart is its own (%s)" % str(seen))
+	var m2 := Match.new(86)
+	var want := {"restart": "classic", "inv_time": 2.5, "inv_pass_ends": false, "chute_wait": 5.0, "chute_rise": 0.5,
+			"chute_out": 12.0, "kick_time": 7.0, "kick_onside": 15.0}
+	m2.set_restart_rules(want)
+	ok(m2.restart_rules() == want, "the restart's rules go out and come back whole (%s)" % str(m2.restart_rules()))
+	m2.set_restart_rules({"restart": "nonsense"})
+	ok(m2.restart == Match.RESTART and m2.inv_time == 2.5, "a restart that isn't one is the default; the rest stay")
+	var keep: Variant = Settings.val("restart")
+	var steps := []
+	for i in 3:
+		Settings.put("restart", Settings.stepped("restart", 1))
+		steps.append(Settings.text_of("restart"))
+	var bad := Settings.put("restart", "nonsense")
+	ok(steps == ["Kickoff", "Classic", "Inbound"] and not bad and Settings.val("restart") == "inbound"
+			and Settings.about("restart").contains("Inbound to start") and Settings.fraction("restart") < 0.0,
+			"Settings: the restart row steps Inbound > %s, a bad value is refused" % " > ".join(steps))
+	Settings.put("restart", keep)
+
+
+## The d-pad's defensive calls during an inbound: the team defending it calls one as the ball comes up (and its bots
+## play it from the hatch), the team whose ball is in the chute can't (its keys do nothing there).
+func _inbound_def_call() -> void:
+	var m := chute_match(87)
+	var o := m.athletes[2]
+	var t := m.athletes[5]
+	o.intent.def_calls = true
+	t.intent.def_calls = true
+	o.intent.call = "lob"
+	t.intent.call = "spread"
+	var evs := run(m, DT)
+	var dc := find(evs, "def_call")
+	ok(m.ball.chute != "" and dc.get("team", -1) == 0 and dc.get("call", "") == "blitz" and count_type(evs, "def_call") == 1
+			and m.defence[0] == "blitz" and m.defence[1] == "", "during an inbound the defence's d-pad calls BLITZ (%s); the inbounding team's key does nothing" % str(dc))
+	var b := Bot.new(m.athletes[1], m, 0.6, 3)
+	m.athletes[1].spawn(m.ball.chute_at.x + 8.0, m.ball.chute_at.z - 8.0, Vector3(0, 0, 1))
+	b.update(DT)
+	ok(b.doing == "blitz", "and its bots play it from the hatch on (doing %s)" % b.doing)
+
+
+func count_type(evs: Array[Dictionary], type: String) -> int:
+	var n := 0
+	for e in evs:
+		if e.type == type:
+			n += 1
+	return n
 
 
 # --- practice drills (scripts/drill.gd) ---
@@ -4840,3 +5267,9 @@ func _drills() -> void:
 			"block drill: the level goes up with your stops (level %d at %d stops)" % [d.tally.level, d.tally.stops])
 	ok(count(evs, "call_start", func(e): return e.team == 1 and e.call == "lob") >= 1,
 			"block drill: the alley-oop attack is the attackers' own LOB call")
+	# A score in a drill doesn't bring the match's restart (the inbound chute by default, or a kickoff): the drill
+	# hands the ball out for its next attempt itself.
+	ok(m.restart == "inbound" and count(evs, "goal") >= 1 and count(evs, "chute_open") == 0
+			and count(evs, "kickoff", func(e): return e.t > 0.0) == 0,   # (t 0: the new match's own tip-off)
+			"block drill: scores (%d) bring no chute (%d) or kickoff: the next attack comes from the drill" % [
+			count(evs, "goal"), count(evs, "chute_open")])

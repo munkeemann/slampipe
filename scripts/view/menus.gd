@@ -52,9 +52,14 @@ const DEV_ROWS := [
 	["PASSING", "pass_cone", "Teammate cone"],
 	["TACKLES", "dir_tackle", "Directional tackles"],
 	["TACKLES", "contact_arc", "Contact arc"],
-	["KICKOFF", "kickoff", "Kickoff after a score"],
-	["KICKOFF", "kick_time", "Time to kick"],
-	["KICKOFF", "kick_onside", "Onside distance"],
+	["RESTART", "restart", "Restart after a score"],
+	["RESTART", "inv_time", "Inbound: invincible time"],
+	["RESTART", "inv_pass_ends", "Inbound: a pass ends it"],
+	["RESTART", "chute_wait", "Inbound: chute wait"],
+	["RESTART", "chute_rise", "Inbound: chute rise time"],
+	["RESTART", "chute_out", "Inbound: chute from the hole"],
+	["RESTART", "kick_time", "Kickoff: time to kick"],
+	["RESTART", "kick_onside", "Kickoff: onside distance"],
 	["CONTACT", "sacks", "Sacks"],
 	["CONTACT", "sack_stagger", "Sack stagger"],
 	["CONTACT", "lead_blocks", "Lead blocks"],
@@ -857,7 +862,7 @@ func _build_developer() -> void:
 	tabs.add_child(gap)
 	inner.add_child(tabs)
 	inner.add_child(_title("Try-outs and numbers to play with. The defaults are the game as it plays now. Online, the"
-			+ " host's SPEED, KICKOFF, CONTACT and DEFENCE count for everyone.", "Small"))
+			+ " host's SPEED, RESTART, CONTACT and DEFENCE count for everyone.", "Small"))
 	var holder := UiTheme.vbox(0)
 	holder.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	inner.add_child(holder)

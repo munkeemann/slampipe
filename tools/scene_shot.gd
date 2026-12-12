@@ -3,7 +3,7 @@ extends SceneTree
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
 ##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup|block|sack|kickoff|kick|jumpball
-##       |defcall|oop|oopfin|blockdrill]
+##       |defcall|chute|inbound|oop|oopfin|blockdrill]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -45,6 +45,12 @@ extends SceneTree
 ## defcall: a defensive call (Match.DEF_CALLS): teal's guard brings the ball up, orange's guard (a person) calls BLITZ
 ## without the ball, and --after s later (docs/renders/def_call.png: --after=0.9) orange's two bots are on their way at
 ## the carrier, the Sentinel out of its paint too; --cam=close is high off to the side, looking down on all three.
+## chute: the inbound chute after a score (Match: "the inbound chute"): orange has just scored at teal's end; --after s
+## after the hatch opens (docs/renders/chute.png: --after=0.55) the ball is coming up out of it, teal's Vector waiting
+## beside it to take it, orange's Vector and Relay pressing at the ring's edge. inbound: teal's Vector has picked it up
+## and is running it up the floor, invincible (the shield), orange's Vector pressing right on it: --after s after the
+## pick-up (docs/renders/inbound.png: --after=0.5), its lunge just come off the shield. --cam=close: low off to the
+## side of the hatch looking across it (chute), side on to the carrier and the presser (inbound).
 ## The practice drills (scripts/drill.gd), played by their bots with --who as the person (scripted like the tests),
 ## with the drill's guides (the cutter's path, the lob, its catch ring, the reach ring at the rim); --cam=close for a
 ## camera picked for each. oop: you throw (--who 2, the Relay; the Vector cuts): --at=cut (--after s after the LOB is
@@ -57,7 +63,7 @@ extends SceneTree
 const DT := 1.0 / 60.0
 const DRILL_SHOTS := ["oop", "oopfin", "blockdrill"]
 const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
-		"blowup", "block", "sack", "jumpball", "defcall"]
+		"blowup", "block", "sack", "jumpball", "defcall", "chute", "inbound"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -270,6 +276,8 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 			out = _jump_ball_pose(m, views, ballv, pc)
 		"defcall":
 			out = _def_call_pose(m, views, ballv, pc)
+		"chute", "inbound":
+			out = _chute_pose(m, shot, views, ballv, pc)
 		"block":
 			var car := m.athletes[2]
 			var bk := m.athletes[0]
@@ -439,6 +447,61 @@ func _def_call_pose(m: Match, views: Array[RobotView], ballv: BallView, pc: Play
 			("DEF " + String(m.defence[0]).to_upper()) if box.called >= 0 else "NO CALL", box.called, secs,
 			bots[0].doing, start[0], flat.call(m.athletes[0].pos, car.pos), flat.call(m.athletes[0].pos, Arena.hole_center(-1)),
 			bots[1].doing, start[1], flat.call(m.athletes[1].pos, car.pos)]}
+
+
+## The inbound chute (see the top): orange scored at teal's end, nobody moved; the hatch opens and the ball comes up.
+func _chute_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallView, pc: PlayerCam) -> Dictionary:
+	var at := m.chute_spot(1)   # teal defends +z
+	var pk := m.athletes[4]     # teal's Vector takes it
+	var pr := m.athletes[1]     # orange's Vector presses
+	pk.spawn(at.x + 0.3, at.z + 1.1, Vector3(0, 0, -1))
+	m.athletes[5].spawn(at.x + 7.0, at.z - 8.0, Vector3(0, 0, -1))
+	m.athletes[3].spawn(at.x - 8.0, at.z - 4.0, Vector3(0, 0, -1))
+	pr.spawn(at.x - 0.6, at.z - (Match.CHUTE_RING + pr.radius() + 0.3), Vector3(0, 0, 1))
+	m.athletes[2].spawn(at.x + 4.0, at.z - 5.0, Vector3(0, 0, 1))
+	m.athletes[0].spawn(at.x - 3.0, at.z - 14.0, Vector3(0, 0, 1))
+	m.score = [2, 0]
+	m.restart_team = 1
+	m._chute_open()
+	m.take_events()
+	var box := {"pick": -1, "bounce": -1, "lunge": false}
+	var secs := _after_s
+	var settle := func(_i):
+		for a in m.athletes:
+			a.intent.clear()
+	if shot == "chute":
+		_stage(m, views, ballv, pc, 4, maxi(1, int(secs / DT)), settle, func(_i, _e): return false)
+	else:
+		# Up it comes; teal's Vector steps in and takes it, then runs it up the floor (-z) round the press; orange's
+		# Vector comes at it and lunges (the shield turns it away).
+		_stage(m, views, ballv, pc, 4, int((m.chute_rise + 2.0) / DT), func(i):
+			for a in m.athletes:
+				a.intent.clear()
+			if m.ball.chute == "up" and not pk.has_ball:
+				pk.intent.move = Vector3(at.x - pk.pos.x, 0, at.z - pk.pos.z).normalized()
+			elif pk.has_ball:
+				pk.intent.move = Vector3(0.35, 0, -1).normalized()
+				var to := pk.pos - pr.pos
+				pr.intent.move = Vector3(to.x, 0, to.z).normalized()
+				pr.intent.sprint = true
+				if not box.lunge and Vector2(to.x, to.z).length() < 2.4:
+					pr.intent.tackle = true
+					box.lunge = true,
+			func(i, evs):
+				for e in evs:
+					if e.type == "inbound":
+						box.pick = i
+					if e.type == "shielded" and box.bounce < 0:
+						box.bounce = i
+				return box.pick >= 0 and i >= box.pick + int(secs / DT))
+	var mid := (pk.pos + pr.pos) * 0.5 if shot == "inbound" else at
+	var cam_off := Vector3(-7.5, 3.2, -5.5) if shot == "chute" else Vector3(7.0, 2.6, 2.0)   # (the press side on)
+	return {"focus": mid, "cam_pos": mid + cam_off, "cam_look": mid + Vector3(0, 1.0, 0),
+			"note": "%s: ball %s %.2f m up (chute %s, %.2f s), %s, Vector %.1f m from the hatch; the presser %.1f m off it%s" % [
+			shot, m.ball.pos.snapped(Vector3.ONE * 0.01), m.ball.pos.y, m.ball.chute, m.ball.chute_t,
+			("picked up at tick %d, invincible %.2f s more" % [box.pick, pk.inv_t]) if box.pick >= 0 else "not taken",
+			Vector2(pk.pos.x - at.x, pk.pos.z - at.z).length(), Vector2(pk.pos.x - pr.pos.x, pk.pos.z - pr.pos.z).length(),
+			(", its lunge came off the shield at tick %d" % box.bounce) if box.bounce >= 0 else ""]}
 
 
 ## The sandbox shot: the others off on the far deck, `who` with the ball `back` m from the hole, the camera's pitch
@@ -991,6 +1054,9 @@ func _drill_pose(m: Match, shot: String, bots: Array[Bot], views: Array[RobotVie
 		var span := f.pos.distance_to(th.pos)
 		cam_pos = focus + Vector3(-9.0 - span * 0.6, 5.0 + span * 0.15, -s * (3.0 + span * 0.3))
 		cam_look = focus + Vector3(0, 2.5, 0)
+	for a in m.athletes:
+		print("  %d %s %s at %s%s%s" % [a.id, Match.team_name(a.team), a.role, a.pos.snapped(Vector3.ONE * 0.1),
+				" benched" if a.benched else "", " DOWN" if a.is_down() else ""])
 	print("DRILL %s at %s +%.2f s: %s; word '%s'; guides: %d path dots, %d lob dots, catch ring %s, reach ring %s" % [
 			shot, at_s, after, d.summary(), d.word, (gd.path as Array).size(), (gd.lob as Array).size(),
 			gd.at != Vector3.INF, gd.ring])

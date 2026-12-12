@@ -223,10 +223,31 @@ const RULES := ["sacks", "sack_stagger", "lead_blocks", "block_lock", "pancake_r
 		"burst_speed"]
 ## The jump-ball rule's (JB_SLACK) the same way: rules() / set_rules() carry them with the contact rules.
 const JUMP_RULES := ["jump_balls", "jb_margin", "jb_window"]
-# The kickoff after a score: football's, the ball thrown (see "the kickoff" near the end). kick_rule, kick_time and
-# kick_onside are the match's (Settings' Developer page: kickoff, kick_time, kick_onside; online the host's, like Shot
-# power); off, a score is followed by kickoff()'s old restart.
-const KICK_RULE := true
+# The restart after a score (`restart`, one of RESTARTS; Settings' Developer page, its RESTART tab; online the host's):
+#   inbound: the ball comes up out of a chute in the floor at the top of the paint the team that let it in defends,
+#     theirs to pick up, and the one who does is invincible for a moment; nobody is moved (see "the inbound chute").
+#   kickoff: football's, the scorers throw it deep (see "the kickoff").
+#   classic: kickoff()'s restart, everyone back on their spots and the ball in the hand of the team that let it in.
+const RESTARTS := ["inbound", "kickoff", "classic"]
+const RESTART := "inbound"
+# The inbound chute (see "the inbound chute" near the end). The user (12 Dec): "after scoring, let's have the ball come
+# up from a hole that opens in front of the hoop, near the top of the paint. the inbounding team can pick it up and
+# becomes invincible for one second, which prevents the defense from overplaying but still allows a 'press'."
+const CHUTE_OUT := 10.0         # m out from the hole's centre, along the centre line: the hatch (the top of the paint)
+const CHUTE_RISE := 1.0         # s the ball takes to come up out of it
+const CHUTE_Y := 1.25           # m it comes up to and waits at (chest high, in any robot's reach)
+const CHUTE_DEEP := 0.6         # m under the floor it starts from
+const CHUTE_WAIT := 3.0         # s it waits up there for the inbounding team; then it drops, a loose ball (the safety valve)
+const CHUTE_RING := 2.2         # m: the hatch's ring. The defence is kept out of it (it can't stand on the ball), and
+                                # nobody of the inbounding team in it can be hit, or hit anyone, while the ball's there
+const RING_PUSH := 6.0          # m/s a defender inside the ring is pushed back out at
+const INV_TIME := 1.0           # s the robot that picks it up is invincible (0: not at all)
+const INV_PASS_ENDS := true     # its throw (a pass) ends that early: the protection is for the pick-up
+## The restart's settings, by name (like RULES): the Match var, the Settings key and START's are the same word.
+const RESTART_RULES := ["restart", "inv_time", "inv_pass_ends", "chute_wait", "chute_rise", "chute_out", "kick_time",
+		"kick_onside"]
+# The kickoff after a score: football's, the ball thrown (see "the kickoff" near the end). kick_time and kick_onside are
+# the match's (Settings' Developer page; online the host's, like Shot power).
 const KICK_TIME := 5.0          # s the kicker has to kick; then the game kicks deep for them
 const KICK_ONSIDE := 10.0       # m past the kick line a kick must go before the kicking team may take it
 const KICK_NEUTRAL := 10.0      # m: lined up, the receivers keep at least this far back from the line
@@ -290,7 +311,12 @@ var pancake_ratio := PANCAKE_RATIO
 var pick_burst := true
 var burst_time := BURST_TIME
 var burst_speed := BURST_SPEED
-var kick_rule := KICK_RULE     # the kickoff after a score (see "the kickoff"); off: kickoff()'s old restart
+var restart := RESTART         # the restart after a score (RESTARTS); Game sets it as a match starts (online the host's)
+var inv_time := INV_TIME       # the inbound chute's (see CHUTE_OUT)
+var inv_pass_ends := INV_PASS_ENDS
+var chute_wait := CHUTE_WAIT
+var chute_rise := CHUTE_RISE
+var chute_out := CHUTE_OUT
 var kick_time := KICK_TIME
 var kick_onside := KICK_ONSIDE
 var _ret := {}                 # the receivers' return under way: {who, team, from (z), t, shot (its end waits on it)}
@@ -503,13 +529,15 @@ func step(dt: float) -> void:
 			if phase_t <= 0.0:
 				if overtime or (clock <= 0.0 and score[0] != score[1]):
 					_end()
-				elif kick_rule:
+				elif restart == "inbound":
+					_chute_open()    # the ball comes up out of the floor, nobody moved (see "the inbound chute")
+				elif restart == "kickoff":
 					_kick_lineup()   # the kickoff after a score (see "the kickoff")
 				else:
 					kickoff()
 				return
 		Phase.PLAY:
-			if not overtime:
+			if not overtime and ball.chute == "":   # (the clock waits while the ball is in the chute)
 				clock = maxf(clock - dt, 0.0)
 				if clock <= 0.0:
 					if score[0] == score[1]:
@@ -537,6 +565,7 @@ func step(dt: float) -> void:
 	_contacts()
 	_lead_blocks(dt)
 	_kick_step(dt)   # the kickoff after a score: the lines, the kick, the return (see "the kickoff")
+	_chute_step(dt)  # the inbound chute: the ring, the ball's wait, the picker's invincibility (see "the inbound chute")
 	_swats()
 	_ball_step(dt)
 	_def_tick()
@@ -598,7 +627,8 @@ func _actions(dt: float) -> void:
 			_event({"type": "jump", "who": a.id})
 		if it.ability and a.ability_cd <= 0.0:
 			use_ability(a)
-		if it.tackle and a.tackle_cd <= 0.0 and (_offence(a) if a.has_ball else _defence(a)):
+		# (shielded: invincible, or in the chute's ring: it can't be hit, and it can't hit or barge anyone either)
+		if it.tackle and a.tackle_cd <= 0.0 and not shielded(a) and (_offence(a) if a.has_ball else _defence(a)):
 			continue
 		if not a.has_ball or not ball_live:
 			a.charge = -1.0
@@ -682,6 +712,8 @@ func _def_call(a: Athlete, key: String) -> bool:
 	var h := ball.holder
 	if h != null and h.team == a.team:
 		return false
+	if ball.chute != "" and ball.chute_team == a.team:
+		return false   # (the ball coming up out of the chute is theirs: the inbound)
 	if h == null and ball.kind == "pass" and ball.thrower != null and ball.thrower.team == a.team:
 		return false
 	set_defence(a.team, DEF_CALLS[key], a.id)
@@ -1706,7 +1738,7 @@ func use_ability(a: Athlete) -> void:
 			a.jet_used = true
 			a.ability_t = 0.35
 		"slam":
-			if not a.grounded:
+			if not a.grounded or shielded(a):
 				return
 			a.ability_t = 0.4
 			for o in athletes:
@@ -1714,6 +1746,9 @@ func use_ability(a: Athlete) -> void:
 					continue
 				var off := Vector3(o.pos.x - a.pos.x, 0, o.pos.z - a.pos.z)
 				if off.length() > SLAM_R or o.pos.y - Arena.ground_y(o.pos.x, o.pos.z) > 1.2:
+					continue
+				if shielded(o):
+					_shielded(a, o, "slam")   # invincible (the inbound's pick-up, or in the chute's ring): untouched
 					continue
 				var dir := (off.normalized() if off.length() > 0.01 else a.facing) + Vector3.UP * 0.3
 				var had := o.has_ball
@@ -1815,6 +1850,8 @@ func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
 	ball.rimmed = false
 	ball.at_hole = false
 	a.grab_cd = maxf(a.grab_cd, 0.35)
+	if a.inv_t > 0.0 and inv_pass_ends:
+		_inv_end(a, "pass")   # the inbound's invincibility is for the pick-up: letting go of the ball ends it
 
 
 # --- contact ---
@@ -1822,6 +1859,7 @@ func _release(a: Athlete, from: Vector3, v: Vector3, kind: String) -> void:
 func _contacts() -> void:
 	# Find every tackle that connects first, then apply them, so neither team wins ties by going first.
 	var hits := []
+	var bounced := {}   # tackler id -> the invincible robot its lunge ran into (shielded: it bounces off)
 	for a in athletes:
 		if a.state != Athlete.State.TACKLE:
 			continue
@@ -1835,6 +1873,10 @@ func _contacts() -> void:
 			elif d.length() > a.radius() + b.radius() + TACKLE_REACH:
 				continue
 			if not b.can_be_hit():
+				continue
+			if shielded(b):
+				if not bounced.has(a.id):
+					bounced[a.id] = b
 				continue
 			hits.append([a, b, d.normalized() if d.length() > 0.01 else a.facing])
 			if not a.aoe_tackle:
@@ -1911,6 +1953,18 @@ func _contacts() -> void:
 				dir = fd.normalized() if fd.length() > 0.01 else dir
 			any_hard = _land(a, h[1], dir, impact[_pair(a, h[1])], a.aoe_tackle) or any_hard
 		a.after_hit(any_hard)
+	# A lunge that ran into an invincible robot and nobody else: it bounces off the shield (the target untouched).
+	for id in bounced:
+		if by.has(id) or clashed.has(id):
+			continue
+		var a := athletes[id]
+		if a.state != Athlete.State.TACKLE:
+			continue
+		if a.defence == "shoulder" and not a.aoe_tackle:
+			a.after_bump(false)
+		else:
+			a.after_hit(false)
+		_shielded(a, bounced[id], a.defence)
 	_swipes()
 	_trucks()
 	# Bodies push each other apart (lying bodies and dunkers don't).
@@ -2084,6 +2138,16 @@ func _swipes() -> void:
 			if b.team == a.team or not b.has_ball or b.is_down():
 				continue
 			var near := held_ball(b).distance_to(a.center()) <= SWIPE_REACH
+			if shielded(b):
+				if near or (b.center() - a.center()).length() <= a.radius() + b.radius() + SWIPE_BODY:
+					# Invincible (the inbound's pick-up): the hand comes off the shield, the ball stays put.
+					a.state = Athlete.State.RUN
+					a.timer = 0.0
+					a.stagger = Athlete.SWIPE_MISS
+					a.vel *= 0.5
+					_shielded(a, b, "swipe")
+					break
+				continue
 			# Not from a trucking heavy, a heavy in his paint, or a dashing medium (too big for a guard to reach in on).
 			# A bigger carrier (HOLDS_ON x the swiper's power: the light on the medium or the heavy) keeps the ball
 			# tucked: the swipe has to find it held well toward it (too big for the guards).
@@ -2133,7 +2197,7 @@ func _steal(a: Athlete, b: Athlete) -> void:
 ## heavier (SWAT_FREE) only if he's off the ground: the block has to be timed.
 func _swats() -> void:
 	for d in athletes:
-		if d.state != Athlete.State.DUNK or not d.has_ball or d.dunk_t >= 0.95:
+		if d.state != Athlete.State.DUNK or not d.has_ball or d.dunk_t >= 0.95 or shielded(d):
 			continue
 		var c := Arena.hole_center(d.dunk_side)
 		for h in athletes:
@@ -2170,7 +2234,8 @@ func _trucks() -> void:
 			continue
 		var fwd := a.move_dir
 		for b in athletes:
-			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or a.truck_hits.has(b.id):
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or a.truck_hits.has(b.id) \
+					or shielded(b):
 				continue
 			var d := b.center() - a.center()
 			var flat := Vector3(d.x, 0, d.z)
@@ -2233,9 +2298,9 @@ static func winding_up(b: Athlete) -> bool:
 
 
 ## A defensive hit landing on b now is a sack: sacks on, in play (never the kicker lined up for a kickoff, Ball.kick
-## "set"), b winding up, and not a heavy in the paint (he keeps that).
+## "set"), b winding up, and not a heavy in the paint (he keeps that) or invincible (shielded).
 func sackable(b: Athlete) -> bool:
-	return sacks and phase == Phase.PLAY and ball.kick != "set" and winding_up(b) and not anchored(b)
+	return sacks and phase == Phase.PLAY and ball.kick != "set" and winding_up(b) and not anchored(b) and not shielded(b)
 
 
 ## A sacked carrier still on its feet (bumped by a tackle, a shoulder or a slam): the ball pops loose along the hit,
@@ -2310,7 +2375,8 @@ func _lead_blocks(dt: float) -> void:
 		var best: Athlete = null
 		var best_d := INF
 		for b in athletes:
-			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or b.lock_t > 0.0 or b.has_ball:
+			if b.team == a.team or not b.can_be_hit() or b.state == Athlete.State.DUNK or b.lock_t > 0.0 or b.has_ball \
+					or shielded(b):
 				continue
 			var d := b.center() - a.center()
 			var flat := Vector2(d.x, d.z).length()
@@ -2468,6 +2534,9 @@ func _ball_step(dt: float) -> void:
 		ball.pos = held_ball(h)
 		ball.vel = h.vel
 		return
+	if ball.chute != "":
+		_chute_ball(dt)   # coming up out of the floor, or waiting there for the inbounding team (see "the inbound chute")
+		return
 	var side := ball.fly(dt)
 	if ball.kick == "air" and _kick_dead(side):
 		return   # a kick never scores: into a hole, onto a deck or the rim it's a touchback (see "the kickoff")
@@ -2510,6 +2579,8 @@ func _try_grab() -> void:
 	for a in athletes:
 		if not a.can_grab():
 			continue
+		if ball.chute != "" and a.team != ball.chute_team:
+			continue   # in the chute: the inbounding team's alone
 		if ball.kick == "air" and a.team == ball.kick_team and not ball.kick_far:
 			continue   # a kick: its kicking team may take it only once it's gone kick_onside past the line (onside)
 		if ball.kind == "shot" and a.team == ball.shot_team:
@@ -2542,6 +2613,7 @@ func _try_grab() -> void:
 	var kicked := ball.kick == "air"   # (a kick caught or recovered is never a pick-six burst)
 	if kicked:
 		_kick_touched(best)   # the first hand on a kick (see "the kickoff")
+	var inbound := ball.chute != ""
 	ball.holder = best
 	best.has_ball = true
 	best.charge = -1.0
@@ -2551,6 +2623,8 @@ func _try_grab() -> void:
 	ball.shot_team = -1
 	_count(how + "s")
 	_event({"type": how, "who": best.id})
+	if inbound:
+		_inbound(best)   # out of the chute: invincible for a moment (see "the inbound chute")
 	if not jb.is_empty():
 		_event(jb.event)   # (after the catch: the HUD's JUMP BALL! over PICKED OFF!)
 	if how == "intercept" and pick_burst and not kicked:
@@ -2645,7 +2719,7 @@ func _dist_to_body(a: Athlete, p: Vector3) -> float:
 
 
 # --- the kickoff (after a score) ---
-# The user (12 Dec): "i like the kickoff! ... let the player who scored launch the ball like a shot." With kick_rule on,
+# The user (12 Dec): "i like the kickoff! ... let the player who scored launch the ball like a shot." With restart "kickoff",
 # the restart after a goal is football's kickoff with the ball thrown, instead of kickoff()'s reset with the ball in
 # hand (the tip-off still opens a match):
 #   The line-up (_kick_lineup, after the goal pause and any replay; Phase.KICKOFF with Ball.kick "set", the clock
@@ -3012,7 +3086,7 @@ func _return_end(why: String, how: String = "") -> void:
 	ball.kick_ret = -1
 
 
-## No kickoff under way (a tip-off, the old restart, practice's hand-back).
+## No kickoff under way, and no ball in the chute (every restart: a tip-off, the old restart, practice's hand-back).
 func _kick_clear() -> void:
 	ball.kick = ""
 	ball.kick_team = -1
@@ -3023,6 +3097,190 @@ func _kick_clear() -> void:
 	ball.kick_call1 = ""
 	_ret = {}
 	_kick_note = {}
+	ball.chute = ""   # (every restart comes through here: no ball in the chute either; see "the inbound chute")
+	ball.chute_t = 0.0
+
+
+# --- the inbound chute (after a score) ---
+# With restart "inbound" (the default) nobody is moved after a score: once the goal pause (and any replay) is over, play
+# just goes on, as in basketball. A hatch opens in the floor at the end the team that let it in defends, chute_out m
+# out from that hole on the centre line (the top of the paint; chute_spot), and the ball comes up out of it over
+# chute_rise s to CHUTE_Y, chest high, and waits there (Ball.chute "rise", then "up").
+#   It's the inbounding team's alone to take: a robot of theirs in reach picks it up (_try_grab), and nobody else can
+#   touch it. Until then the defence is kept out of the hatch's ring (CHUTE_RING: it can't stand on the ball; one
+#   inside is pushed back out at RING_PUSH), and the inbounding team's robots inside the ring can't be hit by anything
+#   (shielded) or hit anyone (no melee, no SLAM): the ring is neutral ground. The clock waits while the ball is in the
+#   chute (a basketball inbound's starts on the touch).
+#   The safety valve: not picked up within chute_wait s of coming up, it drops where it is, a loose ball like any other.
+#   Whoever picks it up is invincible for inv_time s (Athlete.inv_t): no tackle, shoulder, swipe, SLAM, truck, sack,
+#   swat, lead block or pancake knocks it down or takes the ball (shielded); a lunge into it bounces off and a swipe
+#   comes off it. Nor can it hit anyone (no melee, no SLAM, no truck or lead block of its own), so a heavy can't bully
+#   through the press with it. The defence can stand as close as it likes (bodies still push) and hit the moment it's
+#   over. With
+#   inv_pass_ends (on to start) letting go of the ball ends it early: the protection is for the pick-up.
+# Events: "kickoff" {team (inbounding), inbound: true, at} and "chute_open" {team, at, rise, wait, inv, near (flat m
+# from the hatch to each inbounding robot, by id)} as the hatch opens, then "play"; "chute_up" {team, secs} when the
+# ball is up and live; "inbound" {who, team, secs (since the hatch opened), pos, inv} as it's picked up (after its
+# "pickup"); "chute_loose" {team, pos, secs} when nobody took it in time; "inv_end" {who, why: time / pass, held (s it
+# lasted)}; "shielded" {by, on, move (tackle / shoulder / swipe / slam), ring (the ring's, not a pick-up's)}: a hit
+# that came off.
+
+## The hatch at the end `side` (+1 the +z end): chute_out m out from that hole's centre along the centre line, on the
+## floor.
+func chute_spot(side: int) -> Vector3:
+	return Arena.ground_point(0.0, side * (Arena.HOLE_Q - chute_out))
+
+
+## a is on the inbounding team, inside the open chute's ring (CHUTE_RING of the hatch, flat) while the ball's in it.
+func in_chute_ring(a: Athlete) -> bool:
+	return ball.chute != "" and a.team == ball.chute_team \
+			and Vector2(a.pos.x - ball.chute_at.x, a.pos.z - ball.chute_at.z).length() < CHUTE_RING
+
+
+## Nothing can hit b now: invincible after picking the ball up out of the chute, or inside its ring before that.
+func shielded(b: Athlete) -> bool:
+	return b.inv_t > 0.0 or in_chute_ring(b)
+
+
+## After the goal pause: the hatch opens at the end the team that let it in defends, and the ball starts up.
+func _chute_open() -> void:
+	var t := restart_team
+	var at := chute_spot(-attack_side(t))
+	_kick_clear()
+	ball.holder = null
+	ball.pos = at + Vector3(0, -CHUTE_DEEP, 0)
+	ball.prev_pos = ball.pos
+	ball.vel = Vector3.ZERO
+	ball.kind = ""
+	ball.thrower = null
+	ball.pass_target = null
+	ball.shot_team = -1
+	ball.flight = 0.0
+	ball.rimmed = false
+	ball.at_hole = false
+	ball.tipoff = false
+	ball.chute = "rise"
+	ball.chute_team = t
+	ball.chute_t = 0.0
+	ball.chute_at = at
+	phase = Phase.PLAY
+	phase_t = 0.0
+	var near := {}
+	for a in athletes:
+		if a.team == t:
+			near[a.id] = snappedf(Vector2(a.pos.x - at.x, a.pos.z - at.z).length(), 0.01)
+	_count("chutes")
+	_event({"type": "kickoff", "team": t, "inbound": true, "at": at})
+	_event({"type": "chute_open", "team": t, "at": at, "rise": chute_rise, "wait": chute_wait, "inv": inv_time,
+			"near": near})
+	_event({"type": "play"})
+
+
+## The chute, every tick after the moves and contacts: the picker's invincibility running out; and while the ball is
+## in the chute, the ring (the defence pushed out, the inbounding team in it marked: Athlete.in_ring), the ball coming
+## up, and the safety valve.
+func _chute_step(dt: float) -> void:
+	for a in athletes:
+		if a.inv_t > 0.0:
+			a.inv_t = maxf(a.inv_t - dt, 0.0)
+			if a.inv_t <= 0.0:
+				_inv_end(a, "time")
+		a.in_ring = in_chute_ring(a)
+	if ball.chute == "":
+		return
+	ball.chute_t += dt
+	var c := Vector2(ball.chute_at.x, ball.chute_at.z)
+	for a in athletes:
+		if a.team == ball.chute_team:
+			continue
+		var off := Vector2(a.pos.x, a.pos.z) - c
+		var d := off.length()
+		var want := CHUTE_RING + a.radius()
+		if d >= want:
+			continue
+		var n := off / d if d > 0.01 else Vector2(0.0, float(attack_side(ball.chute_team)))
+		a.nudge(Vector3(n.x, 0, n.y) * minf(want - d, RING_PUSH * dt))
+		var inward := -(a.vel.x * n.x + a.vel.z * n.y)
+		if inward > 0.0:
+			a.vel.x += n.x * inward   # its run into the ring stops at the edge
+			a.vel.z += n.y * inward
+	if ball.chute == "rise" and ball.chute_t >= chute_rise - 0.0001:
+		ball.chute = "up"
+		_event({"type": "chute_up", "team": ball.chute_team, "secs": ball.chute_t})
+	elif ball.chute == "up" and ball.chute_t >= chute_rise + chute_wait - 0.0001:
+		_chute_loose()
+
+
+## Where the ball is in the chute: coming up (easing to a stop at CHUTE_Y), then waiting there; live once it's up.
+func _chute_ball(dt: float) -> void:
+	var k := clampf(ball.chute_t / maxf(chute_rise, 0.01), 0.0, 1.0)
+	var e := 1.0 - (1.0 - k) * (1.0 - k)
+	var p := ball.chute_at + Vector3(0, lerpf(-CHUTE_DEEP, CHUTE_Y, e), 0)
+	ball.vel = (p - ball.pos) / maxf(dt, 0.0001)
+	ball.pos = p
+	if ball.chute == "up" and phase == Phase.PLAY:
+		_try_grab()
+
+
+## Nobody took it in time: it drops where it is, a loose ball (and the clock goes again).
+func _chute_loose() -> void:
+	var secs := ball.chute_t
+	ball.chute = ""
+	ball.vel = Vector3.ZERO
+	ball.flight = 0.0
+	ball.kind = ""
+	_count("chute_loose")
+	_event({"type": "chute_loose", "team": ball.chute_team, "pos": ball.pos, "secs": secs})
+
+
+## a picked it up out of the chute: invincible for inv_time s.
+func _inbound(a: Athlete) -> void:
+	var secs := ball.chute_t
+	ball.chute = ""
+	a.in_ring = false
+	if inv_time > 0.0:
+		a.inv_t = inv_time
+		a.inv_max = inv_time
+	_count("inbounds")
+	_event({"type": "inbound", "who": a.id, "team": a.team, "secs": secs, "pos": a.pos, "inv": inv_time})
+
+
+## a's invincibility is over: its time ran out, or it let go of the ball (inv_pass_ends).
+func _inv_end(a: Athlete, why: String) -> void:
+	var held := a.inv_max - a.inv_t
+	a.inv_t = 0.0
+	_count("inv_ends_" + why)
+	_event({"type": "inv_end", "who": a.id, "why": why, "held": held})
+
+
+## A hit by a came off b's shield (shielded): b untouched.
+func _shielded(a: Athlete, b: Athlete, move: String) -> void:
+	_count("shielded")
+	_event({"type": "shielded", "by": a.id, "on": b.id, "move": move, "ring": b.inv_t <= 0.0})
+
+
+## The restart's settings as {name: value} (RESTART_RULES): Net's START, the play log.
+func restart_rules() -> Dictionary:
+	var out := {}
+	for k in RESTART_RULES:
+		out[k] = get(k)
+	return out
+
+
+## Sets the restart's settings from {name: value} (RESTART_RULES; a missing one keeps its value; a restart that isn't
+## one of RESTARTS is the default): Game, from the Developer page's settings or, online, the host's START.
+func set_restart_rules(d: Dictionary) -> void:
+	for k in RESTART_RULES:
+		if not d.has(k):
+			continue
+		var v: Variant = d[k]
+		var cur: Variant = get(k)
+		if cur is bool:
+			set(k, bool(v))
+		elif cur is String:
+			set(k, String(v) if String(v) in RESTARTS else RESTART)
+		else:
+			set(k, float(v))
 
 
 # --- sandbox support (scripts/sandbox.gd) ---
