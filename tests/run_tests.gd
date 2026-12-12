@@ -58,6 +58,7 @@ func _init() -> void:
 	_tipoff()
 	_tipoff_bots()
 	_bot_positions()
+	_bot_plays()
 	print("tests: %d passed, %d failed" % [passes, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -2202,3 +2203,160 @@ func _bot_positions() -> void:
 			trucked = true
 			break
 	ok(trucked, "a heavy trucks away from a chaser at its ball")
+
+
+## The bots' set plays (Bot, "the playbook"), each set up and called by hand: the pick and roll (the heavy flattens the
+## handler's man, then rolls to the rim), the alley-oop (the lob is caught in the air and dunked, and the goal is
+## credited to the play), drive and kick (help comes and the ball goes to the man it left), the go route (a long lob
+## caught past halfway); and help defence (a lane defender steps up to a driver who has beaten his man).
+func _bot_plays() -> void:
+	var at := Arena.hole_center(1)
+	# Pick and roll: orange's guard 17 m out, teal's medium on it; orange's heavy comes out, flattens him, and rolls.
+	var flattened := 0
+	var rolled := 0
+	var done := 0
+	for k in 4:
+		var m := fresh()
+		var g: Athlete = m.athletes[2]
+		g.spawn(-3.0 + k * 1.0, at.z - 17.0, Vector3(0, 0, 1))
+		give(m, g)
+		var man: Athlete = m.athletes[4]
+		man.spawn(g.pos.x + 0.5, g.pos.z + 2.5, Vector3(0, 0, -1))
+		var cen: Athlete = m.athletes[0]
+		cen.spawn(g.pos.x + 6.0, g.pos.z - 3.0, Vector3(0, 0, 1))
+		var bots: Array[Bot] = [Bot.new(g, m, 1.0, 40 + k), Bot.new(cen, m, 1.0, 50 + k), Bot.new(man, m, 1.0, 60 + k)]
+		bots[0].playbook = false
+		bots[0]._start("pnr", cen.id, {"max_t": 5.0, "phase": "pick", "target": man.id})
+		var down := false
+		var hd0 := 0.0
+		var rolling := false
+		for i in int(4.0 / DT):
+			for b in bots:
+				b.update(DT)
+			if bots[1].doing == "roll" and Bot.book(m).stats[0].pnr.done > 0:
+				if not rolling:
+					hd0 = Bot._hole_d(cen.pos, 1)
+				rolling = true
+			m.step(DT)
+			m.take_events()
+			down = down or man.is_down()
+		flattened += 1 if down else 0
+		rolled += 1 if rolling and Bot._hole_d(cen.pos, 1) < hd0 - 2.0 else 0
+		done += Bot.book(m).stats[0].pnr.done
+	ok(flattened >= 3 and done >= 3, "pick and roll: the heavy runs at the handler's man and flattens him (%d of 4; counted done %d)" % [flattened, done])
+	ok(rolled >= 3, "pick and roll: then the screener rolls to the rim (%d of 4)" % rolled)
+
+	# Alley-oop: orange's medium cuts from the weak side; the guard lobs to where it'll be; it catches it up there and
+	# dunks. Nobody of teal's about.
+	var oops := 0
+	var air_catches := 0
+	var dunked := 0
+	var credited := 0
+	for k in 4:
+		var m := fresh()
+		var g: Athlete = m.athletes[2]
+		var ga := -0.5 + k * 0.1
+		g.spawn(at.x + sin(ga) * 12.0, at.z - cos(ga) * 12.0, Vector3(0, 0, 1))
+		give(m, g)
+		var w: Athlete = m.athletes[1]
+		var wa := 0.45 - k * 0.1
+		w.spawn(at.x + sin(wa) * 18.0, at.z - cos(wa) * 18.0, Vector3(0, 0, 1))
+		var bg := Bot.new(g, m, 1.0, 70 + k)
+		var bw := Bot.new(w, m, 1.0, 80 + k)
+		bg.playbook = false
+		bw.playbook = false
+		bg._start("oop", w.id, {"max_t": 3.5, "phase": "cut", "jet_from": 9.0})
+		for i in int(4.0 / DT):
+			bg.update(DT)
+			bw.update(DT)
+			m.step(DT)
+			for e in m.take_events():
+				if e.type == "pass" and e.get("lob", false):
+					oops += 1
+				if e.type == "catch" and e.who == w.id and not w.grounded:
+					air_catches += 1
+				if e.type == "goal" and e.kind == "dunk" and e.by == w.id:
+					dunked += 1
+			if m.phase == Match.Phase.GOAL:
+				bg.update(DT)   # the book sees the goal
+				break
+		credited += Bot.book(m).stats[0].oop.scored
+	ok(oops == 4 and air_catches >= 3, "alley-oop: the lob goes up as the cutter takes off and is caught in the air (%d lobs, %d air catches of 4)" % [oops, air_catches])
+	ok(dunked >= 3 and credited == dunked, "alley-oop: ... and dunked (%d of 4), each goal credited to the play (%d)" % [dunked, credited])
+
+	# Drive and kick: orange's light drives from 17 m out past teal's light (left behind it); teal's medium leaves orange's
+	# medium on the wing to help; the ball goes to orange's medium.
+	var kicks := 0
+	var to_left := 0
+	for k in 4:
+		var m := fresh()
+		var g: Athlete = m.athletes[2]
+		g.spawn(1.0 + k * 0.5, at.z - 16.0, Vector3(0, 0, 1))
+		give(m, g)
+		var beaten: Athlete = m.athletes[5]
+		beaten.spawn(g.pos.x, g.pos.z - 2.0, Vector3(0, 0, 1))
+		var w: Athlete = m.athletes[1]
+		w.spawn(at.x + sin(0.6) * 12.0, at.z - cos(0.6) * 12.0, Vector3(0, 0, 1))
+		var helper: Athlete = m.athletes[4]
+		helper.spawn(w.pos.x - 2.5, w.pos.z - 0.5, Vector3(0, 0, -1))
+		var bots: Array[Bot] = [Bot.new(g, m, 1.0, 90 + k), Bot.new(helper, m, 1.0, 100 + k)]
+		bots[0].playbook = false
+		g.vel = Vector3(0, 0, 6.0)
+		bots[0]._start("kick", -1, {"max_t": 3.0, "phase": "drive", "first": beaten.id, "marks": {w.id: helper.id}})
+		for i in int(3.0 / DT):
+			for b in bots:
+				b.update(DT)
+			w.intent.clear()
+			m.step(DT)
+			var caught := false
+			for e in m.take_events():
+				if e.type == "catch" and e.who == w.id:
+					caught = true
+			if caught:
+				to_left += 1
+				bots[0].update(DT)   # the book sees it
+				break
+		kicks += Bot.book(m).stats[0].kick.done
+	ok(kicks >= 3 and to_left >= 3, "drive and kick: help comes off the wing and the light kicks it to him (%d kicks, %d to the wing, of 4)" % [kicks, to_left])
+
+	# Help defence: teal's light drives at orange's hole with orange's light beaten behind it; orange's medium, on the
+	# weak side, steps up to it.
+	var m2 := fresh()
+	var own := Arena.hole_center(-1)
+	var dr: Athlete = m2.athletes[5]
+	dr.spawn(2.0, own.z + 15.0, Vector3(0, 0, -1))
+	give(m2, dr)
+	dr.vel = Vector3(0, 0, -8.0)
+	var lagging: Athlete = m2.athletes[2]
+	lagging.spawn(2.0, own.z + 18.0, Vector3(0, 0, -1))
+	var lane: Athlete = m2.athletes[1]
+	lane.spawn(-6.0, own.z + 14.0, Vector3(0, 0, -1))
+	var bl := Bot.new(lane, m2, 1.0, 110)
+	bl.update(DT)
+	ok(bl.doing == "help", "help defence: the weak-side defender steps up to a driver who has beaten his man (%s)" % bl.doing)
+
+	# Go route: orange's light has it deep in its own half; orange's medium streaks; the bomb is caught past halfway.
+	var bombs := 0
+	for k in 4:
+		var m := fresh()
+		var g: Athlete = m.athletes[2]
+		g.spawn(-2.0 + k, at.z - 46.0, Vector3(0, 0, 1))
+		give(m, g)
+		var s: Athlete = m.athletes[1]
+		s.spawn(6.0 - k, at.z - 40.0, Vector3(0, 0, 1))
+		s.vel = Vector3(0, 0, 9.0)
+		var bg := Bot.new(g, m, 1.0, 120 + k)
+		var bs := Bot.new(s, m, 1.0, 130 + k)
+		bg.playbook = false
+		bs.playbook = false
+		bg._start("bomb", s.id, {"max_t": Bot.BOMB_TIME, "phase": "go"})
+		for i in int(3.5 / DT):
+			bg.update(DT)
+			bs.update(DT)
+			m.step(DT)
+			m.take_events()
+			if s.has_ball:
+				bg.update(DT)
+				break
+		bombs += Bot.book(m).stats[0].bomb.done
+	ok(bombs >= 3, "go route: the long lob is caught on the run past halfway (%d of 4)" % bombs)

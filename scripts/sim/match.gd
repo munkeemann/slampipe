@@ -671,6 +671,9 @@ func pass_ball(a: Athlete) -> void:
 	if aiming(a):
 		_throw_person(a, a.throw_point())
 		return
+	if a.intent.pass_time > 0.0:
+		pass_to_point(a, pick_receiver(a), a.intent.pass_at, a.intent.pass_time)
+		return
 	var r := pick_receiver(a)
 	var from := a.throw_point()
 	var w := inherited(a)
@@ -699,6 +702,23 @@ func pass_ball(a: Athlete) -> void:
 	ball.pass_target = r
 	_count("passes")
 	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w})
+
+
+## A pass to a chosen point at a chosen moment (the bots' alley-oop lob and lead passes: Intent.pass_at /
+## pass_time): from a's hand through `point` `t` s from now if the arm can manage it, else within_arm's nearest throw.
+## It homes in on r like any pass (r may be null: a pass into space). Emits the usual pass event, with "lob": true.
+func pass_to_point(a: Athlete, r: Athlete, point: Vector3, t: float) -> void:
+	var from := a.throw_point()
+	var w := inherited(a)
+	var d := point - from
+	t = maxf(t, 0.25 / a.pass_pace)
+	var v := Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t)
+	v = within_arm(from, point, v, a.arm * a.pass_pace, w)
+	_release(a, from, v, "pass")
+	ball.pass_target = r
+	_count("passes")
+	_count("lobs")
+	_event({"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": w, "lob": true})
 
 
 ## A person's throw: see the note at the top. Released as a "pass" so anyone can catch it; the event says shot or

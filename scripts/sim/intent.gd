@@ -10,6 +10,8 @@ var pass_ball := false         # pressed this tick
 var tackle := false            # the melee button, pressed this tick (Athlete.defence's move; offence's with the ball)
 var ability := false           # pressed this tick: the robot type's special (see Athlete.ROLES)
 var pass_dir := Vector3.ZERO   # optional aim for a pass; falls back to move, then facing
+var pass_at := Vector3.ZERO    # bots: a pass to this point (the alley-oop lob, a lead pass) ...
+var pass_time := 0.0           # ... arriving this many s after the throw; 0: an ordinary pass (pass_dir)
 # A person's aim: the ray from their camera through the crosshair. Shots, passes, tackles and abilities go where it
 # points. aim == ZERO means "not aiming" (bots): the sim then aims for them (shots at the hole, passes by pass_dir).
 var aim := Vector3.ZERO        # unit world direction
@@ -25,5 +27,7 @@ func clear() -> void:
 	tackle = false
 	ability = false
 	pass_dir = Vector3.ZERO
+	pass_at = Vector3.ZERO
+	pass_time = 0.0
 	aim = Vector3.ZERO
 	aim_from = Vector3.ZERO

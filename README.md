@@ -272,6 +272,33 @@ decide how it does it.
 - Kept from before: tip-offs, restarts, loose balls (the nearest two go, the centre keener near a hole), passing to a
   person who calls for it, flattening whoever closes on a teammate with the ball, and the skill levels.
 
+**Set plays.** On top of their positions the bots run a small playbook from basketball and football. The carrier
+calls a play by situation (one at a time a team, 2 s apart at least) and the teammate it's built round plays its part.
+People are never drafted into one.
+- **Pick and roll**: the guard or wing has a defender on it and our centre is 3.5-10 m from him. The centre runs at
+  him and knocks him off the play (the heavy's tackle at a run flattens him; right on him even a bump frees the
+  ball) while the handler keeps the ball alive. Then the centre rolls to the rim, and the handler hits him if he's
+  open in the paint, or drives (the wing turns the corner and goes) or pulls up.
+- **Alley-oop**: a medium with JET ready, 12.5-22 m out, with no heavy of theirs near its line or the catch. It cuts
+  straight at the hole, takes off 8-10 m out and jets. As it leaves the floor the carrier lobs the ball to where it
+  will be (`Bot.air_path` predicts the flight), out of every defender's reach. It catches it up there and dunks. The
+  guard's quick arm throws it best.
+- **Drive and kick**: the light, 12-22 m out with a lane and a set defence (someone besides its man back near the
+  hole), attacks the gap toward the foot of the ramp. When a second defender comes to help, it passes to the teammate
+  that help came off (else whoever's open). No help by 7.5 m out: it pulls up.
+- **Go route** (football): a teammate (not the centre) is behind their defence and 6 m or more ahead of the ball.
+  The carrier throws it a long lob to where it will be, if it gets there before anyone of theirs.
+- **Help defence**: the wing and guard step up to a carrier who drives at their hole past his man (or whose man has
+  been flattened: the switch). That leaves their own man open for the kick-out.
+
+`tools/selfplay.gd` also prints a playbook block: per game, how often each play was called, done (the pick knocked
+its man off, the oop was caught in the air, the kick-out was caught, the bomb was caught past halfway) and scored (a
+goal within 5 s of done, the ball kept). `--noplays=orange|teal|both` stops a side calling plays, to measure what
+they're worth. In the normal game (40 games, skill 0.6, both teams together) a game has about 4.6 picks (1.7 knock
+their man off, 0.5 lead to a goal), 1.5 oops (0.55 caught in the air, 0.45 scored), 1.5 drive-and-kicks (0.5 kicked
+and caught) and 0.4 go routes; a side with plays beat the same side without them 46-34. The medium's oop is the
+big one in stacks: about 4.6 a game against three lights, 1.4 scored.
+
 `tools/selfplay.gd` ends with a by-position block: per robot per game, its average distance from its own hole while
 defending and from theirs while attacking (over the whole possession, in set play with the ball within 30 m, and
 settled, with the possession at least 5 s old), its share of that time in the paint, and passes, shots, dunks,
