@@ -1,8 +1,9 @@
 extends SceneTree
 ## Headless check of the sound (scripts/audio.gd). Under --headless the audio driver is the dummy one: everything
 ## runs, nothing is heard.
-##   - every sound in Audio.SOUNDS has its file (assets/audio/sfx/<name>.wav) and it loads, every .wav there is in
-##     SOUNDS (or one of its variants, <name>-2.wav / -3.wav), the variants match tools/make_sfx.py's picks.json,
+##   - every sound in Audio.SOUNDS has its file (assets/audio/sfx/<name>.wav) and it loads, unless picks.json has it
+##     picked none ([]: no file, plays nothing), every .wav there is in SOUNDS (or one of its variants, <name>-2.wav
+##     up to Audio.VARIANTS), the variants match tools/make_sfx.py's picks.json,
 ##     every hook (Audio.HOOKS) names sounds that exist, every sound is on some hook, and every sim event a hook
 ##     listens for is one Match can send; the lengths are sane (tools/sfx_check.py has the full numbers);
 ##   - the buses: a limiter on Master, a small reverb on SFX, World sending into SFX;
@@ -17,9 +18,9 @@ extends SceneTree
 ##   - the moments with sounds of their own, each event fed in by hand: a lunge (not the dash), a whiff (and the
 ##     carrier it reached holding on), a steal and an interception, a strip, STUFFED (a swat, a stuffed steal or
 ##     strip) and BLOCKED, a carrier holding on through a soft hit or a shoulder (not one without the ball), a
-##     contested shot (louder the bigger the defender; none when open), an alley-oop (a catch in the air, then the
-##     dunk; none from a catch on the ground); replays play them again from what the event noted, never from the
-##     match as it is by then;
+##     contested shot (louder the bigger the defender; none when open; picked none, only the contest the event
+##     noted), an alley-oop (a catch in the air, then the dunk; none from a catch on the ground); replays play them
+##     again from what the event noted, never from the match as it is by then;
 ##   - the play calls (1-4 / the d-pad): a "play_call" event plays its own chirp (call_lob, call_screen, call_spread,
 ##     call_long) once where a person on the caller's team plays here, nothing for the other team's call, the same in
 ##     a replay; and a call made in play through Game's own tick plays it exactly once;
@@ -59,6 +60,7 @@ class ErrorLog extends Logger:
 
 var _log := ErrorLog.new()
 var _fails := 0
+var _none := []   # sounds picked none in picks.json: no file, the game plays nothing for them
 
 
 func _initialize() -> void:
@@ -87,11 +89,19 @@ func _main() -> void:
 
 func _check_files() -> void:
 	var dir := AUDIO.SFX_DIR
+	var picks = JSON.parse_string(FileAccess.get_file_as_string(PICKS))
 	var missing := []
+	var none_has := []
 	for n in AUDIO.SOUNDS:
-		if not FileAccess.file_exists(dir + n + ".wav"):
+		if picks is Dictionary and picks.get(n) is Array and (picks[n] as Array).is_empty():
+			_none.append(n)
+			if FileAccess.file_exists(dir + n + ".wav"):
+				none_has.append(n)
+		elif not FileAccess.file_exists(dir + n + ".wav"):
 			missing.append(n)
-	_report("every sound has its file (%d sounds)" % AUDIO.SOUNDS.size(), missing.is_empty(), "missing: %s" % str(missing))
+	_report("every sound has its file (%d sounds; picked none, no file: %s)" % [AUDIO.SOUNDS.size(),
+			", ".join(_none) if not _none.is_empty() else "nobody"], missing.is_empty() and none_has.is_empty(),
+			"missing: %s; picked none but has a file: %s" % [str(missing), str(none_has)])
 	var extra := []
 	var vars := {}
 	for f in DirAccess.get_files_at(dir):
@@ -108,16 +118,19 @@ func _check_files() -> void:
 			vars[base] = maxi(int(vars.get(base, 0)), v)
 	_report("every file in %s is a sound the game plays, or one of its variants" % dir, extra.is_empty(),
 			"not in Audio.SOUNDS: %s" % str(extra))
-	var picks = JSON.parse_string(FileAccess.get_file_as_string(PICKS))
 	var off := []
 	var multi := 0
+	var most := 0
 	for n in AUDIO.SOUNDS:
 		var want: int = (picks[n] as Array).size() if picks is Dictionary and picks.has(n) else -1
 		if want != int(vars.get(n, 0)):
 			off.append("%s: %d files, %d picked" % [n, int(vars.get(n, 0)), want])
 		if want > 1:
 			multi += 1
-	_report("the variant files match picks.json (%d sounds rotate 2 or 3 takes)" % multi, off.is_empty() and multi >= 8, str(off))
+		most = maxi(most, want)
+	_report("the variant files match picks.json (%d sounds rotate 2 to %d takes; the game takes up to %d)" % [multi, most,
+			AUDIO.VARIANTS],
+			off.is_empty() and multi >= 8, str(off))
 	var used := {}
 	var unknown := []
 	for h in AUDIO.HOOKS:
@@ -163,6 +176,10 @@ func _check_game() -> void:
 	for n in AUDIO.SOUNDS:
 		var set: Array = au._streams.get(n, [])
 		how[au.loaded.get(n, "?")] = int(how.get(au.loaded.get(n, "?"), 0)) + 1
+		if n in _none:
+			if not set.is_empty():
+				bad.append("%s picked none but loaded" % n)
+			continue
 		if set.is_empty():
 			bad.append("%s missing" % n)
 		for s in set:
@@ -544,10 +561,13 @@ func _check_moments(au, m: Match) -> void:
 	var r2 := _fired(au, shot.duplicate(), true)
 	var r3 := _fired(au, open.duplicate(), true)
 	var r4 := _fired(au, {"type": "shot", "who": light.id}, true)
-	_report("a contested shot (contest %.2f): %s; open (%.2f): %s; replays: %s / %s / never noted %s" % [kc,
+	# picked none (no file): the contest is still seen and noted, and plays nothing
+	var with_c := ["shot"] if "contest" in _none else ["shot", "contest"]
+	_report("a contested shot (contest %.2f, noted %.2f%s): %s; open (%.2f): %s; replays: %s / %s / never noted %s" % [kc,
+			float(shot.get("sfx_contest", 0.0)), ", picked none: no sound" if "contest" in _none else "",
 			",".join(g3.keys()), ko, ",".join(g4.keys()), ",".join(r2.keys()), ",".join(r3.keys()), ",".join(r4.keys())],
-			kc >= AUDIO.CONTEST_MIN and _is(g3, ["shot", "contest"]) and ko == 1.0 and _is(g4, ["shot"])
-			and _is(r2, ["shot", "contest"]) and _is(r3, ["shot"]) and _is(r4, ["shot"]))
+			kc >= AUDIO.CONTEST_MIN and float(shot.get("sfx_contest", 0.0)) >= AUDIO.CONTEST_MIN and _is(g3, with_c)
+			and ko == 1.0 and _is(g4, ["shot"]) and _is(r2, with_c) and _is(r3, ["shot"]) and _is(r4, ["shot"]))
 	# an alley-oop: caught in the air, dunked, scored; then the same from a catch on the ground
 	mate.grounded = false
 	_fired(au, {"type": "catch", "who": mate.id})

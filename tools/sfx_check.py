@@ -7,9 +7,10 @@ Per assets/audio/sfx/<name>.wav: length, peak (dBFS), loudness (RMS dBFS of its 
 to), crest (peak over loudness), attack (ms to within 6 dB of the peak), tail (the last 30 ms against the loudness:
 a one-shot should have died away, a loop shouldn't), clipped samples, and brightness (zero crossings, as Hz).
 Flags: missing / silent / clipped / longer than its "max" / shorter than 60 ms / quieter than asked by more than
-6 dB / a one-shot that is cut off while still loud. Every variant the game rotates (<name>-2.wav, <name>-3.wav) is
-checked too, against picks.json. Also checks every file is a sound make_sfx.py knows (or one of its variants), and
-every take in src/takes.json has its raw file and its audition file (takes/<name>.<k>.wav, the sound board's).
+6 dB / a one-shot that is cut off while still loud. Every variant the game rotates (<name>-2.wav up to -6.wav) is
+checked too, against picks.json; a sound picked none ([]) must have no file. Also checks every file is a sound
+make_sfx.py knows (or one of its variants), and every take in src/takes.json has its raw file and its audition
+file (takes/<name>.<k>.wav, the sound board's).
 """
 import math, os, sys, wave
 
@@ -40,6 +41,8 @@ def main() -> None:
     files = []
     for name in SOUNDS:
         ks = picks.get(name, [None])
+        if not ks:
+            print("%-12s picked none: no file, the game plays nothing" % name)
         for i, k in enumerate(ks):
             files.append((name, name if i == 0 else "%s-%d" % (name, i + 1), k))
     for name, fn, k in files:

@@ -6,11 +6,12 @@ extends Node
 ## event, so tick() reads it off the robots and the ball.
 ##
 ## Files: assets/audio/music/arena.ogg (tools/make_music.py, then tools/loop_music.py cuts it on bar lines) and
-## assets/audio/sfx/<name>.wav for every name in SOUNDS (tools/make_sfx.py), plus <name>-2.wav and <name>-3.wav for
-## the sounds that repeat a lot: play() rotates through them (never the same one twice running) with a small random
-## pitch and volume spread (SOUNDS "pv", "dv"), so a run of bounces or catches isn't one sample machine-gunned.
-## A file that is missing plays nothing. Each file loads through Godot's import when there is one, else straight
-## from the file (a fresh checkout run from play.bat has no import cache), so nothing has to be imported first.
+## assets/audio/sfx/<name>.wav for every name in SOUNDS (tools/make_sfx.py), plus <name>-2.wav up to <name>-6.wav
+## (VARIANTS) for the sounds that repeat a lot: play() rotates through them (never the same one twice running) with a
+## small random pitch and volume spread (SOUNDS "pv", "dv"), so a run of bounces or catches isn't one sample
+## machine-gunned. A file that is missing plays nothing (a sound picked none in make_sfx.py has no file). Each file
+## loads through Godot's import when there is one, else straight from the file (a fresh checkout run from play.bat
+## has no import cache), so nothing has to be imported first.
 ##
 ## Buses (default_bus_layout.tres; made here if the layout is missing): Master (a gentle limiter), Music, SFX (a
 ## small arena reverb) and World, which sends into SFX. Robot and ball sounds play on World; the game-wide ones
@@ -76,7 +77,7 @@ const SOUNDS := {
 }
 ## Game-wide sounds: on the SFX bus, never ducked (everything else plays on World, which a score ducks).
 const GLOBAL := ["swish", "goal", "dunk", "oop", "whistle", "buzzer", "banner", "ui_move", "ui_accept", "ui_back"]
-const VARIANTS := 3            # <name>.wav, <name>-2.wav, <name>-3.wav
+const VARIANTS := 6            # <name>.wav, <name>-2.wav ... <name>-6.wav (make_sfx.py MAX_VARS)
 
 ## What plays when: sim event type -> the sounds it can start (event()); "@..." are read off the sim each tick
 ## (tick()) or come from the menus (ui()). tools/sound_check.gd checks every sound here has a file, every file is

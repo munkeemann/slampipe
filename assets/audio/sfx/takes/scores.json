@@ -3644,6 +3644,102 @@
     "extra hits 4.0",
     "clipped 2.6"
    ]
+  },
+  "4": {
+   "atk_ms": 6.0,
+   "bright": 1366,
+   "clip": 0,
+   "cut_db": -29.2,
+   "gain_db": 4.0,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.564,
+   "loud": -15.4,
+   "low": 0.458,
+   "peak": -1.0,
+   "ring_s": 0.43,
+   "score": 1.95,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 2.0"
+   ]
+  },
+  "5": {
+   "atk_ms": 0.0,
+   "bright": 1185,
+   "clip": 0,
+   "cut_db": -29.8,
+   "gain_db": -0.3,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.606,
+   "loud": -15.4,
+   "low": 0.645,
+   "peak": -1.0,
+   "ring_s": 0.56,
+   "score": 1.95,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 2.0"
+   ]
+  },
+  "6": {
+   "atk_ms": 0.0,
+   "bright": 479,
+   "clip": 0,
+   "cut_db": -35.1,
+   "gain_db": 15.4,
+   "hits": 3,
+   "lead_ms": 0,
+   "len": 0.719,
+   "loud": -14.0,
+   "low": 0.57,
+   "peak": -1.0,
+   "ring_s": 0.55,
+   "score": 3.25,
+   "steady_db": 0.0,
+   "why": [
+    "extra hits 2.0",
+    "spiky (can't reach its loudness) 1.2"
+   ]
+  },
+  "7": {
+   "atk_ms": 2.0,
+   "bright": 2017,
+   "clip": 0,
+   "cut_db": -35.5,
+   "gain_db": 0.9,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.55,
+   "loud": -15.9,
+   "low": 0.429,
+   "peak": -1.0,
+   "ring_s": 0.5,
+   "score": 2.2,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 2.2"
+   ]
+  },
+  "8": {
+   "atk_ms": 0.0,
+   "bright": 1908,
+   "clip": 0,
+   "cut_db": -35.0,
+   "gain_db": 0.8,
+   "hits": 2,
+   "lead_ms": 0,
+   "len": 0.697,
+   "loud": -16.7,
+   "low": 0.331,
+   "peak": -1.0,
+   "ring_s": 0.56,
+   "score": 2.6,
+   "steady_db": 0.0,
+   "why": [
+    "spiky (can't reach its loudness) 2.6"
+   ]
   }
  },
  "spin": {
