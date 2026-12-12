@@ -49,6 +49,11 @@ const WAVE_TIME := 0.28         # the ring's race out to the radius
 const WAVE_DUST_TIME := 0.65    # the dust rolling out behind it and settling
 const WAVE_PUFFS := 16
 const WAVE_DUST := Color(0.74, 0.7, 0.63)
+const MODEL_DIR := "res://assets/robots/"   # <role>.glb + textures, from tools/build_robots.py; else the robot is built
+                                            # from boxes and spheres (_build_crusher ...)
+## How far each robot's arms roll out at rest: the models' arms hang straight down from the shoulder, which would put
+## them into the hips and thighs.
+const REST_ROLL := {"crusher": 0.34, "dasher": 0.14, "hopper": 0.36}
 
 # Pose channels (radians, except BOB in metres at size 1).
 enum { ARM_L_P, ARM_L_Y, ARM_L_R, ARM_R_P, ARM_R_Y, ARM_R_R, ELB_L, ELB_R, LEG_L, LEG_R, KNEE_L, KNEE_R,
@@ -104,6 +109,9 @@ var _knee_r: Node3D
 var _tip_l: Node3D              # the end of each arm (the fist / hand), for posing it onto the ball
 var _tip_r: Node3D
 var _arm_len := PackedFloat32Array([0.6, 0.0])   # shoulder to elbow and elbow to hand (0: no elbow), size 1
+var _rest_roll := 0.0           # REST_ROLL: the arms' roll out at rest (a model's)
+var _hand_r := 0.0              # a model's hand: its radius (size 1); _tip_l / _tip_r are its middle
+var _model := false             # built from the role's model (MODEL_DIR), not from shapes
 var _grip := PackedFloat32Array([0.0, 0.0])      # how much the left / right arm holds the ball, easing 0..1
 var _pieces: Array[Piece] = []
 var _core: Piece
@@ -182,13 +190,15 @@ func setup(p_role: String, p_team: int, p_tag: String) -> void:
 	_body.name = "Body"
 	_body.scale = _scale3
 	add_child(_body)
-	match role:
-		"crusher":
-			_build_crusher()
-		"hopper":
-			_build_hopper()
-		_:
-			_build_dasher()
+	_model = _build_model()
+	if not _model:
+		match role:
+			"crusher":
+				_build_crusher()
+			"hopper":
+				_build_hopper()
+			_:
+				_build_dasher()
 	_build_fx()
 
 
@@ -442,7 +452,12 @@ func _visor(parent: Node3D, mesh: PrimitiveMesh, at: Vector3, rot: Vector3 = Vec
 
 ## A rocket flame hanging out of a nozzle's mouth (the nozzle's -Y end). Scaled along Y to flicker.
 func _flame(nozzle: MeshInstance3D, nozzle_h: float, mouth_r: float, length: float) -> void:
-	var fp := _pivot(nozzle, Vector3(0, -nozzle_h * 0.5, 0))
+	_flame_at(nozzle, Vector3(0, -nozzle_h * 0.5, 0), mouth_r, length)
+
+
+## A jet's flame out of parent at `at`, pointing down; hidden until the ability fires.
+func _flame_at(parent: Node3D, at: Vector3, mouth_r: float, length: float) -> void:
+	var fp := _pivot(parent, at)
 	var outer := _cyl(mouth_r * 1.15, 0.0, length, 12)
 	outer.material = _m_flame
 	var inner := _cyl(mouth_r * 0.6, 0.0, length * 0.55, 10)
@@ -489,6 +504,100 @@ func _build_crusher() -> void:
 	_arm_len = PackedFloat32Array([0.66, 0.0])
 	# Exhaust vent on the back.
 	_part(_chest, _box(0.5, 0.36, 0.14), _m_frame, Vector3(0, 0.42, -0.38))
+
+
+## The role's model (tools/build_robots.py): its parts hung on the same pivots the shapes use (body at the feet, chest
+## at the waist, arms at the shoulders, forearms at the elbows, legs at the hips, shins at the knees; the hand tips and
+## jet nozzles from its markers), textured in the team's colours with the glowing bits on _m_glow's dial. False when
+## the role has no model.
+func _build_model() -> bool:
+	var path := MODEL_DIR + role + ".glb"
+	if not ResourceLoader.exists(path):
+		return false
+	var scene := load(path) as PackedScene
+	if scene == null:
+		return false
+	var root := scene.instantiate() as Node3D
+	var meshes := {}
+	var marks := {}
+	var stack: Array[Node] = [root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if n == root or not n is Node3D:
+			continue
+		var xf := Transform3D.IDENTITY
+		var up: Node = n
+		while up != root and up is Node3D:
+			xf = (up as Node3D).transform * xf
+			up = up.get_parent()
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh != null:
+			meshes[String(n.name)] = [(n as MeshInstance3D).mesh, xf.origin]
+		else:
+			marks[String(n.name)] = xf.origin
+			if String(n.name) == "tip_l":
+				_hand_r = xf.basis.get_scale().x
+	root.free()
+	var need := ["pivot_chest", "pivot_arm_l", "pivot_arm_r", "pivot_fore_l", "pivot_fore_r", "pivot_leg_l", "pivot_leg_r",
+			"pivot_shin_l", "pivot_shin_r", "tip_l", "tip_r"]
+	for k in need:
+		if not marks.has(k):
+			push_warning("robot model %s has no %s" % [path, k])
+			return false
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = load(MODEL_DIR + "%s_%d.jpg" % [role, team])
+	mat.metallic = 0.3
+	mat.roughness = 0.5
+	var glow_path := MODEL_DIR + "%s_glow_%d.png" % [role, team]
+	if ResourceLoader.exists(glow_path):
+		mat.emission_enabled = true
+		mat.emission = Color.WHITE
+		mat.emission_texture = load(glow_path)
+		mat.emission_energy_multiplier = GLOW_ENERGY
+	_m_glow = mat   # the visor dims and flickers with the robot (_update_fx)
+	var piv := {"body": Vector3.ZERO}
+	for k in ["chest", "arm_l", "arm_r", "fore_l", "fore_r", "leg_l", "leg_r", "shin_l", "shin_r"]:
+		piv[k] = marks["pivot_" + k]
+	_chest = _pivot(_body, piv.chest)
+	_arm_l = _pivot(_chest, piv.arm_l - piv.chest)
+	_arm_r = _pivot(_chest, piv.arm_r - piv.chest)
+	_elb_l = _pivot(_arm_l, piv.fore_l - piv.arm_l)
+	_elb_r = _pivot(_arm_r, piv.fore_r - piv.arm_r)
+	_tip_l = _pivot(_elb_l, marks.tip_l - piv.fore_l)
+	_tip_r = _pivot(_elb_r, marks.tip_r - piv.fore_r)
+	_leg_l = _pivot(_body, piv.leg_l)
+	_leg_r = _pivot(_body, piv.leg_r)
+	_knee_l = _pivot(_leg_l, piv.shin_l - piv.leg_l)
+	_knee_r = _pivot(_leg_r, piv.shin_r - piv.leg_r)
+	var holder := {"body": _body, "chest": _chest, "arm_l": _arm_l, "arm_r": _arm_r, "fore_l": _elb_l, "fore_r": _elb_r,
+			"hand_l": _elb_l, "hand_r": _elb_r, "leg_l": _leg_l, "leg_r": _leg_r, "shin_l": _knee_l, "shin_r": _knee_r}
+	piv["hand_l"] = piv.fore_l
+	piv["hand_r"] = piv.fore_r
+	for k in meshes:
+		if not holder.has(k):
+			continue
+		var mesh: Mesh = meshes[k][0]
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.position = (meshes[k][1] as Vector3) - (piv[k] as Vector3)
+		(holder[k] as Node3D).add_child(mi)
+		var pc := Piece.new()
+		pc.node = mi
+		pc.rest = mi.transform
+		pc.half = mesh.get_aabb().size * 0.5
+		pc.core = k == "chest"
+		_pieces.append(pc)
+		if pc.core:
+			_core = pc
+	_arm_len = PackedFloat32Array([(piv.fore_l - piv.arm_l).length(), (marks.tip_l - piv.fore_l).length()])
+	var i := 0
+	while marks.has("jet_%d" % i):
+		_flame_at(_chest, marks["jet_%d" % i] - piv.chest, 0.09, 0.9)
+		i += 1
+	_rest_roll = float(REST_ROLL.get(role, 0.0))
+	return true
 
 
 func _build_dasher() -> void:
@@ -973,8 +1082,8 @@ func _apply_pose() -> void:
 	_body.position = Vector3(0, _pose[BOB] * _size, 0)
 	_body.rotation = Vector3(_pose[LEAN], _spin, _pose[ROLL])
 	_chest.rotation = Vector3(_pose[CROUCH], _pose[TWIST], 0)
-	_arm_l.rotation = Vector3(_pose[ARM_L_P], _pose[ARM_L_Y], _pose[ARM_L_R])
-	_arm_r.rotation = Vector3(_pose[ARM_R_P], _pose[ARM_R_Y], _pose[ARM_R_R])
+	_arm_l.rotation = Vector3(_pose[ARM_L_P], _pose[ARM_L_Y], _pose[ARM_L_R] + _rest_roll)
+	_arm_r.rotation = Vector3(_pose[ARM_R_P], _pose[ARM_R_Y], _pose[ARM_R_R] - _rest_roll)
 	_leg_l.rotation = Vector3(_pose[LEG_L], 0, 0)
 	_leg_r.rotation = Vector3(_pose[LEG_R], 0, 0)
 	if _elb_l != null:
@@ -1033,7 +1142,35 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 			"windmill":
 				# A straight arm: the hand on the ball's near side, toward the shoulder.
 				spot = ball + (arm.global_position - ball).normalized() * (0.7 * r_ball)
+		if _model:
+			spot = _model_spot(arm, ball, spot, up)
 		_reach(arm, elbow, spot, _grip[i])
+
+
+## A model's hand is solid: its middle sits a hand's radius off the ball, so the palm is on the surface. Where the arm
+## can't reach that far round, the hand comes up onto the top of the ball (palmed, a little past the middle: the arm
+## then lies over the ball, not through it) until it can.
+func _model_spot(arm: Node3D, ball: Vector3, spot: Vector3, up: Vector3) -> Vector3:
+	var off := spot - ball
+	if off.length_squared() < 0.000001:
+		return spot
+	var d := _hand_off()
+	var shoulder := arm.global_position
+	var reach := (_arm_len[0] + _arm_len[1]) * _size * 0.96
+	var from := off.normalized()
+	var away := ball - shoulder
+	away -= up * away.dot(up)
+	var to := (up + away.normalized() * 0.3).normalized() if away.length_squared() > 0.0001 else up
+	for k in 11:
+		var dir := from.slerp(to, k / 10.0).normalized()
+		var at := ball + dir * d
+		if at.distance_to(shoulder) <= reach:
+			return at
+	return ball + to * d
+
+
+func _hand_off() -> float:
+	return Ball.RADIUS + _hand_r * _size * 0.8
 
 
 ## Turns an arm (and bends its elbow, if it has one) so its hand lands on `spot` (world), blended in by w.

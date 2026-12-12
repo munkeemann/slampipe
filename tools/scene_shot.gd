@@ -2,7 +2,7 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -18,14 +18,15 @@ extends SceneTree
 ## picked for each: hand: the orange medium running angled to its left, the ball crossed over to its left hand (best
 ## with --cam=player: from behind). spin: the light mid-spin past a defender. strip: a medium's shoulder just after it
 ## knocks the ball out of a carrier's hand. truck: the heavy trucking, just before he runs into a light. steal: a light's swipe taking
-## the ball. dash: the medium mid-dash. windmill: a person's locked-in dunk, --after s into the windmill.
+## the ball. dash: the medium mid-dash. windmill: a person's locked-in dunk, --after s into the windmill. lineup: --who's
+## team side by side in the middle of the court, facing the camera, --who holding the ball (to see the robots and a carry).
 ## replay: the replay after a goal (scripts/view/replay.gd), from its own camera: the bots play, every tick goes on
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
 ## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
 
 const DT := 1.0 / 60.0
-const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill"]
+const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -179,6 +180,16 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 				func(_i, _e): return me.dunk_lock >= _after_s or me.state == Athlete.State.DUNK)
 			out = {"focus": me.pos, "cam_pos": me.pos + Vector3(-6.0, 0.6, 1.5), "cam_look": me.pos + Vector3(0, 1.4, 0.6),
 					"note": "windmill %.2f s in, %s" % [me.dunk_lock, "locked" if me.dunk_lock >= 0.0 else "NOT LOCKED"]}
+		"lineup":
+			var t0 := 0 if who < 3 else 3
+			var me := m.athletes[who]
+			for k in 3:
+				m.athletes[t0 + k].spawn(-2.4 + 2.4 * k, 0.0, Vector3(0, 0, 1))
+			m.give_ball(me)
+			_stage(m, views, ballv, pc, who, 90, func(_i): pass, none)
+			var mid := Vector3(0, 0, 0)
+			out = {"focus": mid, "cam_pos": mid + Vector3(2.6, 1.7, 7.4), "cam_look": mid + Vector3(0, 1.05, 0),
+					"note": "%s holds the ball (%s)" % [me.role, me.carry_now()]}
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
 
