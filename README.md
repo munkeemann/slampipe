@@ -591,13 +591,27 @@ points, moves, steals, strips, hits, blocks and swats. A heavy needs about 7 s t
 sprinting) and possessions last a few seconds, so the centre spends much of a game running between its two jobs.
 
 Last comes a pace block: points a match, seconds from one score to the next (and how much of that the clock ran),
-seconds a possession, and how often the team restarting after a score still has the ball 5 s after it first got it
-(the kickoff: the receivers' catch or touchback; the old restart: the ball in hand as play starts); with the kickoff
-on, how its kicks went (caught, onside recoveries, touchbacks, the game's own kicks), the returns' metres gained and
-how they ended. `--kickoff=0` plays the old restart for a side-by-side. 20 games a side at skill 0.6, seed 900 (Dec
-2026): with the kickoff 13.6 points a match, 28.8 s from score to score (25.1 of it on the clock), 6.8 s a
-possession, the receivers still had it 5 s after the catch 85% of the time, onside recoveries 16 of 120 kicks,
-returns 28 m on average; with the old restart 15.0 points, 26.3 s (22.6), 7.0 s, and 88% kept it 5 s.
+seconds a possession, how often the team restarting after a score still has the ball 5 s after it first got it (the
+inbound: the pick-up; the kickoff: the receivers' catch or touchback; the old restart: the ball in hand as play
+starts), how far up the floor the ball is 5 s after that, and whether that first holder was hit while shielded
+(the inbound's invincible time; the others the same second after the touch) or in the 2 s after. With the inbound,
+how its chutes went (how long to the pick-up, safety valves, hits that came off a shield, shields a pass ended) and
+how often the bots' defence pressed, with the 5 s and 2 s numbers split by pressed or not; with the kickoff, how its
+kicks went (caught, onside recoveries, touchbacks, the game's own kicks), the returns' metres gained and how they
+ended. `--restart=kickoff|classic` plays the others for a side-by-side. 20 games each at skill 0.6, seed 1 (12 Dec
+2026, with the hard-hit rule):
+
+| | Inbound | Kickoff | Classic |
+|---|---|---|---|
+| points a match | 22.1 | 27.4 | 21.6 |
+| s score to score (on the clock) | 21.3 (17.8) | 17.7 (14.0) | 21.0 (17.2) |
+| restarting team has it 5 s later | 82% | 74% | 76% |
+| first holder hit in its first second / the 2 s after | 0% / 28% | 29% / 15% | 0% / 0% |
+| ball 5 s after the first touch (m past halfway) | -31.7 to -0.5 (31 m up) | -25.9 to 10.1 (36 m) | -7.6 to 18.5 (26 m) |
+
+The bots took every chute the moment it was up (1.0 s), never needed the safety valve and never hit into a shield;
+their defence pressed 95 of 200 inbounds, which didn't win the ball back more often (83% kept against a press, 82%
+against none) but hit the inbounder in the 2 s after the shield more (36% against 20%).
 
 The names are placeholders (Sentinel, Vector, Relay); the code still calls them `crusher`, `dasher` and `hopper`. Each carries the ball its own way, which shows how hard it is to rob (`Athlete.CARRY`): the Sentinel tucks it high
 and tight against the ribs like a running back, both hands over it in a truck; the Vector carries it the same way but
