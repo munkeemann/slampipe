@@ -18,10 +18,16 @@ extends CanvasLayer
 
 const AUDIO := preload("res://scripts/audio.gd")   # Audio.ui: the clicks
 const SCREENS := ["front", "practice", "lobby", "settings", "howto", "controls", "pause", "over", "join", "notice"]
+# The settings screen: every setting's row [key, name], in the order the focus walks them (down the left column, then
+# the right), and how they sit: two columns of groups under a heading each (too many rows for one column on 16:9).
 const SETTING_ROWS := [["display", "Display"], ["fov", "Field of view"], ["mouse_sens", "Mouse sensitivity"],
 		["pad_sens", "Gamepad look sensitivity"], ["invert_y", "Invert look up / down"], ["hints", "Help hints"],
-		["bot_skill", "Bot skill"], ["replays", "Replays"], ["music_vol", "Music volume"], ["sfx_vol", "Effects volume"],
-		["net_port", "Online port (host and join)"]]
+		["bot_skill", "Bot skill"], ["shot_power", "Shot power"], ["pass_speed", "Pass speed"], ["replays", "Replays"],
+		["music_vol", "Music volume"], ["sfx_vol", "Effects volume"], ["net_port", "Online port (host and join)"]]
+const SETTING_COLUMNS := [
+	[["SCREEN AND CONTROLS", ["display", "fov", "mouse_sens", "pad_sens", "invert_y", "hints"]]],
+	[["GAME", ["bot_skill", "shot_power", "pass_speed", "replays"]], ["SOUND AND ONLINE", ["music_vol", "sfx_vol", "net_port"]]],
+]
 const KEYPAD := ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", ".", "DEL"]
 
 var game: Node                 # scripts/game.gd
@@ -627,13 +633,32 @@ func _build_settings() -> void:
 	var v := _screen("settings", 0.7)
 	var inner := UiTheme.vbox(6)
 	inner.add_child(_title("SETTINGS"))
+	var names := {}
 	for it in SETTING_ROWS:
-		var o := UiOption.new(it[1], it[0], 700)
-		o.custom_minimum_size.y = 44   # eleven rows and the buttons fit over the footer on a 16:9 screen
-		o.set_meta("id", "set_" + it[0])
-		o.stepped.connect(_setting_step.bind(it[0]))
-		inner.add_child(o)
-		_setting_rows[it[0]] = o
+		names[it[0]] = it[1]
+	var cols := UiTheme.hbox(30)
+	cols.alignment = BoxContainer.ALIGNMENT_CENTER
+	inner.add_child(cols)
+	for column in SETTING_COLUMNS:
+		var col := UiTheme.vbox(6)
+		cols.add_child(col)
+		for group in column:
+			var head := MarginContainer.new()
+			head.add_theme_constant_override("margin_left", 18)
+			head.add_theme_constant_override("margin_top", 4)
+			head.add_child(UiTheme.label(group[0], "Head"))
+			col.add_child(head)
+			for key in group[1]:
+				var o := UiOption.new(names[key], key, 620)
+				o.custom_minimum_size.y = 44
+				o.set_meta("id", "set_" + key)
+				o.stepped.connect(_setting_step.bind(key))
+				col.add_child(o)
+				_setting_rows[key] = o
+				if key == "pass_speed":
+					var note := UiTheme.label("100% = each robot's own arm. Online, the host's settings count.", "Small")
+					note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+					col.add_child(note)
 	inner.add_child(_title("Saved as you change them.   F11 or Alt+Enter switches full screen at any time.", "Small"))
 	var btns := UiTheme.hbox(18)
 	btns.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -642,6 +667,19 @@ func _build_settings() -> void:
 	btns.add_child(b)
 	inner.add_child(btns)
 	v.add_child(_panel(inner))
+	# Up / down walk the rows in reading order: down the left column, on to the top of the right one, then the buttons
+	# (left / right step a setting, so they can't move between the columns).
+	var order: Array[Control] = []
+	for it in SETTING_ROWS:
+		order.append(_setting_rows[it[0]])
+	for i in order.size():
+		if i + 1 < order.size():
+			order[i].focus_neighbor_bottom = order[i].get_path_to(order[i + 1])
+			order[i + 1].focus_neighbor_top = order[i + 1].get_path_to(order[i])
+	order[-1].focus_neighbor_bottom = order[-1].get_path_to(_buttons["settings_reset"])
+	for id in ["settings_reset", "settings_back"]:
+		var bt: Button = _buttons[id]
+		bt.focus_neighbor_top = bt.get_path_to(order[-1])
 	_first["settings"] = _setting_rows["display"]
 	_footer("settings", [["Move", "W S", "D-pad"], ["Change", "A D", "D-pad"], ["Back", "Esc", "B"]])
 

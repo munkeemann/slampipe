@@ -7,7 +7,8 @@ extends Node
 ## The host (Game, with this node as its child "Net"):
 ##   - takes joins on its join screen: a joining PC's devices press join / team / robot / leave like local ones
 ##     ("net<peer>:kb1", "net<peer>:pad0", ...; Start is the host's), and every change goes out as LOBBY;
-##   - at Start sends START (the seed, who plays which robot, a keyframe of the whole match);
+##   - at Start sends START (the seed, who plays which robot, its shot power and pass speed: the host's settings
+##     rule, a keyframe of the whole match);
 ##   - every tick puts each remote person's latest Intent into their robot before Match.step: move, sprint, throw
 ##     held, the camera's aim ray, and the one-tick presses (jump, melee, ability) as counters, so a lost packet
 ##     loses no press. A robot whose PC goes quiet keeps its last intent for SILENT_HOLD, then a bot plays it until
@@ -640,8 +641,8 @@ func match_started() -> void:
 	var roster := []
 	for id in _remote:
 		roster.append("athlete %d <- %s (%s)" % [id, _remote[id].dev, game.tags.get(id, "")])
-	_log("match %d start, seed %d, %d people online: %s" % [_match_n, game.m.rng.seed, _remote.size(),
-			", ".join(roster)])
+	_log("match %d start, seed %d, shot power %.2f, pass speed %.2f, %d people online: %s" % [_match_n,
+			game.m.rng.seed, game.m.shot_power, game.m.pass_speed, _remote.size(), ", ".join(roster)])
 	if test:
 		game.m.shot_error_scale = 0.0   # --net-test: bots shoot straight, so goals come soon
 
@@ -649,7 +650,8 @@ func match_started() -> void:
 func _start_msg(full_now: bool) -> Dictionary:
 	var key := _snap.encode(NetSnap.grab(game.m), _tick, true)
 	return {"n": _match_n, "seed": game.m.rng.seed, "roster": game.joined.duplicate(true), "skill": game.skill_i,
-			"replays": bool(Settings.val("replays")), "tick": _tick, "key": key, "late": full_now}
+			"replays": bool(Settings.val("replays")), "shot_power": game.m.shot_power, "pass_speed": game.m.pass_speed,
+			"tick": _tick, "key": key, "late": full_now}
 
 
 ## Host, before Match.step: every remote robot's intent for this tick (or its bot's, while its PC is quiet).
@@ -814,7 +816,8 @@ func _on_start(d: Dictionary) -> void:
 	var mine := []
 	for p in game.players:
 		mine.append(p.id)
-	_log("match %d start at tick %d, my athletes %s" % [_match_n, _first, str(mine)])
+	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f" % [_match_n, _first, str(mine),
+			game.m.shot_power, game.m.pass_speed])
 	if test and not mine.is_empty():
 		_test_move = {"id": mine[0], "from": -1, "to": -1}
 	for pkt in early:

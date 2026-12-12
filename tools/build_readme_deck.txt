@@ -40,6 +40,8 @@ PLAYING
   - More people: pair more controllers (Bluetooth, or USB through a dock). Each one that presses A
     on the join screen gets a robot and the screen splits. Or play online: see below.
   - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
+    Settings > Game has Shot power (how far every robot can throw at the hole) and Pass speed
+    (how fast passes fly): 100% is each robot's own arm; they start at 120% and 130%.
   - Quit: Quit on the game's front menu, or the Steam button > Exit Game.
 
 PLAYING ONLINE
@@ -57,6 +59,7 @@ PLAYING ONLINE
     type the host's Tailscale address (it starts with 100.); putting Tailscale on a Deck takes
     some setting up in Desktop Mode (search the web for "Tailscale Steam Deck").
   - The port is in Settings (Online port), if 7777 is taken.
+  - Everyone plays with the host's Shot power and Pass speed.
 
 CONTROLS ON THE DECK
   move              left stick (or the d-pad)

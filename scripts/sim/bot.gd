@@ -50,6 +50,7 @@ const ROLL_R := 6.0           # m from the hole: where the screener rolls to
 const BOMB_DONE_D := 36.0     # m from their hole: a bomb caught nearer than this is a completed go route
 const BOMB_TIME := 2.5        # s: a go route not thrown to by now is off
 const KICK_END := 7.5         # m from the hole: a drive that gets this far with no help is the driver's own (pull-up)
+const KICK_PASS := 30.0       # m: the farthest kick-out (a pass out to the perimeter, however far a quick pass could go)
 
 var me: Athlete
 var m: Match
@@ -424,7 +425,7 @@ func _position_drive(side: int, hd: float, in_range: bool, lane_clear: bool, rim
 		"wing":
 			# The slasher: in its range it picks the drive or the open shot (best arm); out of it, it drives. A heavy
 			# home on its line: mostly the shot or the pass instead (now and then round him); one in the way: dash past.
-			if hd > 27.0 or (not in_range and hd > Match.arm_reach(me.arm, me.throw_point().y) * 0.92):
+			if hd > 27.0 or (not in_range and hd > Match.arm_reach(m.arm_of(me), me.throw_point().y) * 0.92):
 				return 0.85 if hd < 27.0 else 0.0
 			if _on_my_line(rim_guard, side):
 				return 0.2
@@ -540,7 +541,7 @@ func _carry(side: int, think: bool, keep_shoot: bool) -> void:
 					_pass_to(t)
 					t.call_t = 0.0
 					return
-	var reach := Match.arm_reach(me.arm, me.throw_point().y)
+	var reach := Match.arm_reach(m.arm_of(me), me.throw_point().y)
 	var rim_guard := _rim_guard(side)
 	# Our set play, if one's on (or one called now): the carrier's part in it.
 	if _carrier_play(side, think, opps, hd, threat_d, reach):
@@ -738,16 +739,16 @@ func _playmaker_target(side: int) -> Athlete:
 
 
 ## How far I can pass on a flat-ish lob without it dying short. A pass's speed cap is the arm times the robot's pass
-## pace (the light's passes fly faster; read by name, 1 where the rules have no pass pace).
+## pace (the light's passes fly faster; read by name, 1 where the rules have no pass pace) and the match's pass speed.
 func _pass_range() -> float:
 	var v := me.arm * _pace()
 	return v * v / Ball.GRAVITY * 0.85
 
 
-## The robot's pass pace (1 where the rules have none).
+## The robot's pass pace (1 where the rules have none) x the match's pass speed (Match.pace_of).
 func _pace() -> float:
 	var pp = me.get("pass_pace")
-	return float(pp) if pp != null else 1.0
+	return (float(pp) if pp != null else 1.0) * m.pass_speed
 
 
 ## How close the nearest opponent comes to the line from a to b (flat).
@@ -778,7 +779,7 @@ func _forward_mate(side: int) -> Athlete:
 			continue
 		var their_hd := _flat(hoop - t.pos).length()
 		var gain := my_hd - their_hd
-		var in_range := their_hd < Match.arm_reach(t.arm, t.throw_point().y) * 0.85
+		var in_range := their_hd < Match.arm_reach(m.arm_of(t), t.throw_point().y) * 0.85
 		if gain < 4.0 and not in_range:
 			continue
 		var sc := gain * 0.2 + (3.0 if in_range else 0.0) + minf(m.open_space(t), 8.0) * 0.3 + (2.0 if t.human else 0.0) \
@@ -831,7 +832,7 @@ func _support(side: int, carrier: Athlete, think: bool) -> void:
 			_go(slot, _flat(slot - me.pos).length() > 5.0)
 		return
 	# Guard: the kick-out spot, in my own range: beside a posted centre with the ball, else the top opposite the wing.
-	var r := clampf(Match.arm_reach(me.arm, me.throw_point().y) * 0.8, 9.0, 16.0)
+	var r := clampf(Match.arm_reach(m.arm_of(me), me.throw_point().y) * 0.8, 9.0, 16.0)
 	var ang := -signf(ball_ang) * 0.35 if absf(ball_ang) > 0.15 else -side_pref * 0.35
 	if pos_of.get(carrier.id, "") == "centre" and chd < PAINT_R + 3.0:
 		ang = ball_ang + (0.7 if ball_ang <= 0.0 else -0.7)
@@ -1488,14 +1489,14 @@ func _drive_kick(side: int, think: bool, p: Dictionary, hd: float, opps: Array[A
 	return true
 
 
-## Who gets the kick-out: open, in reach with a clear lane; best the one whose man came to help (marks: who was on whom
-## when the drive started).
+## Who gets the kick-out: open, in reach (and within KICK_PASS) with a clear lane; best the one whose man came to help
+## (marks: who was on whom when the drive started).
 func _kick_target(side: int, helper: Athlete, marks: Dictionary) -> Athlete:
 	var best: Athlete = null
 	var best_sc := -INF
 	for t in _mates():
 		var dist := _flat(t.pos - me.pos).length()
-		if dist < 3.0 or dist > _pass_range():
+		if dist < 3.0 or dist > minf(_pass_range(), KICK_PASS):
 			continue
 		var lane := _lane(me.pos, t.pos)
 		if lane < 1.5:
