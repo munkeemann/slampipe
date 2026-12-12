@@ -6,6 +6,21 @@ HOW TO START
   3. Windows may say "Windows protected your PC", because the game isn't signed.
      Click "More info", then "Run anyway". Your antivirus may scan it the first time.
 
+NEW IN THIS BUILD
+  - A rooftop arena over a neon city.
+  - Everyone is faster (145%), with a longer run-up to top speed. The Vector sprints, the
+    Sentinel lumbers.
+  - After a score the ball comes up a chute near the hole that was scored on. Only the team that
+    was scored on can take it, and whoever does can't be hit for 1 second (a shield).
+  - Football contact: a hit on someone winding up a throw is a SACK; off the ball, your melee is
+    a lead BLOCK (a Sentinel flattens a Relay: a PANCAKE); an interception gives a burst of speed.
+    A sprinting Sentinel blows a Vector or a Relay apart.
+  - Calling a defence: without the ball, 1-4 / the d-pad call BLITZ, MAN, ZONE or SPY.
+  - Jump balls: a pass coming down among both teams is a contest. Time your jump.
+  - Dunks: throw in the air on the way to the hole and the dunk locks in. It goes when you get
+    there, unless a defender hits or tackles you first.
+  - The robots hold the ball properly: the Sentinel wraps it, the others palm it.
+
 PLAYING
   - From the menu, start a match. Bots fill every robot nobody is playing.
   - On the join screen each person picks their robot: Q / E on the keyboard, LB / RB on a
@@ -17,12 +32,13 @@ PLAYING
   - Practice (the sandbox) is for trying shots alone.
   - Settings > Game: Shot power (how far every robot can throw at the hole) and Pass speed
     (how fast passes fly). 100% is each robot's own arm; they start at 120% and 130%.
-  - Settings > DEVELOPER: two try-outs, both off to start (off is the game as it was).
-    Directional passing: throw with the crosshair off the hoop and the pass goes the way
-    WASD / the left stick points as you let go (45 degrees left of where you look: 45 left),
-    to a teammate that way if there is one. Directional tackles: the tackle, shoulder or
-    swipe goes the way the stick points, and gets the ball by reaching it, not by aim.
-    Sliders there tune them (how close to the hoop stays a shot, and so on).
+  - Settings > DEVELOPER: the rules to try out, on tabs (Q / E, or LB / RB): SPEED, PASSING,
+    TACKLES, RESTART, CONTACT, DEFENCE. Reset puts them all back.
+    Two try-outs are off to start. Directional passing (PASSING): throw with the crosshair off
+    the hoop and the pass goes the way WASD / the left stick points (right: straight right), to
+    a teammate that way if there is one; letting go of the stick with the throw still counts.
+    Directional tackles (TACKLES): the tackle, shoulder or swipe goes the way the stick points.
+    RESTART picks what happens after a score: the chute (Inbound), Kickoff, or Classic.
   - F1 shows the controls at any time. F11 or Alt+Enter toggles full screen. Esc pauses.
 
 PLAYING ONLINE
@@ -47,7 +63,8 @@ PLAYING ONLINE
     Firewall & network protection > Allow an app through firewall > Change settings, find
     Slampipe and tick Private (and Public if it still doesn't work over Tailscale).
   - The port is in Settings (Online port), if 7777 is taken.
-  - Everyone plays with the host's Shot power and Pass speed.
+  - Everyone plays with the host's Shot power and Pass speed, and the host's Developer
+    SPEED, RESTART, CONTACT and DEFENCE.
 
 CONTROLS          Keyboard + mouse          Gamepad
   move            WASD                      left stick
@@ -58,10 +75,12 @@ CONTROLS          Keyboard + mouse          Gamepad
   jump            Space                     A
   sprint          Shift                     RT
   call a play     1 / 2 / 3 / 4             d-pad up / left / right / down
+  (or a defence, without the ball)
   pause           Esc                       Start
 
   Aim at a teammate to pass. Aim into the open air above the hole and hold for
-  power to shoot. Jump at the hole and throw to dunk.
+  power to shoot. Jump at the hole and throw to dunk; throw early in the air and
+  the dunk locks in, and goes when you get there.
 
   Plays (when your team has the ball; your bot teammates run them):
     1 / up     LOB      a bot cuts to the rim: your next pass is the alley-oop.
@@ -70,6 +89,13 @@ CONTROLS          Keyboard + mouse          Gamepad
                         to the rim for your pass.
     3 / right  SPREAD   the bots spread out to catch: your next pass finds the open one.
     4 / down   GO LONG  a bot runs deep for a long pass. Without the ball: you run deep.
+
+  Defences (when they have the ball; your bot teammates play them):
+    1 / up     BLITZ    both bots go at the carrier, the Sentinel too.
+    2 / left   MAN      each bot sticks to one of theirs.
+    3 / right  ZONE     two bots sit in the passing lanes and jump for the pass.
+    4 / down   SPY      a quick bot shadows their cutter and goes up with him; the
+                        Sentinel guards the paint.
 
 HELPING OUT
   The game keeps a log of every match on your PC (nothing is sent anywhere):

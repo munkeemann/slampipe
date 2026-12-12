@@ -3,6 +3,21 @@ SLAMPIPE ON THE STEAM DECK  -  3v3 robot ramp-ball (an early prototype)
 This is the Linux version of the game: the Steam Deck runs it as it is. It doesn't need Proton or
 anything else installed. The whole game is one file, Slampipe.x86_64.
 
+NEW IN THIS BUILD
+  - A rooftop arena over a neon city.
+  - Everyone is faster (145%), with a longer run-up to top speed. The Vector sprints, the
+    Sentinel lumbers.
+  - After a score the ball comes up a chute near the hole that was scored on. Only the team that
+    was scored on can take it, and whoever does can't be hit for 1 second (a shield).
+  - Football contact: a hit on someone winding up a throw is a SACK; off the ball, your melee is
+    a lead BLOCK (a Sentinel flattens a Relay: a PANCAKE); an interception gives a burst of speed.
+    A sprinting Sentinel blows a Vector or a Relay apart.
+  - Calling a defence: without the ball, the d-pad calls BLITZ, MAN, ZONE or SPY.
+  - Jump balls: a pass coming down among both teams is a contest. Time your jump.
+  - Dunks: throw in the air on the way to the hole and the dunk locks in. It goes when you get
+    there, unless a defender hits or tackles you first.
+  - The robots hold the ball properly: the Sentinel wraps it, the others palm it.
+
 PUTTING IT ON THE DECK (once, about 10 minutes)
   1. Switch to Desktop Mode: press the Steam button, then Power, then Switch to Desktop.
      Steam + X brings up the on-screen keyboard whenever you need to type.
@@ -45,12 +60,13 @@ PLAYING
   - Pause: the Menu button. From there you can resume, see the controls, change settings or leave.
     Settings > Game has Shot power (how far every robot can throw at the hole) and Pass speed
     (how fast passes fly): 100% is each robot's own arm; they start at 120% and 130%.
-    Settings > DEVELOPER has two try-outs, both off to start (off is the game as it was).
-    Directional passing: throw with the crosshair off the hoop and the pass goes the way the
-    left stick points as you let go (45 degrees left of where you look: 45 left), to a
-    teammate that way if there is one. Directional tackles: the tackle, shoulder or swipe goes
-    the way the stick points, and gets the ball by reaching it, not by aim. Sliders there
-    tune them (how close to the hoop stays a shot, and so on).
+    Settings > DEVELOPER has the rules to try out, on tabs (L1 / R1): SPEED, PASSING, TACKLES,
+    RESTART, CONTACT, DEFENCE. Reset puts them all back. Two try-outs are off to start.
+    Directional passing (PASSING): throw with the crosshair off the hoop and the pass goes the
+    way the left stick points (right: straight right), to a teammate that way if there is one;
+    letting go of the stick with the throw still counts. Directional tackles (TACKLES): the
+    tackle, shoulder or swipe goes the way the stick points. RESTART picks what happens after a
+    score: the chute (Inbound), Kickoff, or Classic.
   - Quit: Quit on the game's front menu, or the Steam button > Exit Game.
 
 PLAYING ONLINE
@@ -69,7 +85,8 @@ PLAYING ONLINE
     type the host's Tailscale address (it starts with 100.); putting Tailscale on a Deck takes
     some setting up in Desktop Mode (search the web for "Tailscale Steam Deck").
   - The port is in Settings (Online port), if 7777 is taken.
-  - Everyone plays with the host's Shot power and Pass speed.
+  - Everyone plays with the host's Shot power and Pass speed, and the host's Developer SPEED,
+    RESTART, CONTACT and DEFENCE.
 
 CONTROLS ON THE DECK
   move              left stick
@@ -80,6 +97,7 @@ CONTROLS ON THE DECK
   jump              A
   sprint            R2 (or click the left stick in)
   call a play       d-pad up / left / right / down (when your team has the ball)
+  call a defence    d-pad up / left / right / down (when they have it)
   pause             Menu button (three lines, right of the screen)
   leave / back      View button (two squares, left of the screen); B in menus
 
@@ -87,7 +105,8 @@ CONTROLS ON THE DECK
   Start is the Menu button and Back is the View button.
 
   Aim at a teammate to pass. Aim into the open air above the hole and hold for power to shoot.
-  Jump at the hole and throw to dunk.
+  Jump at the hole and throw to dunk; throw early in the air and the dunk locks in, and goes
+  when you get there.
 
   Plays on the d-pad (your bot teammates run them):
     up     LOB      a bot cuts to the rim: your next pass is the alley-oop. Without the ball:
@@ -96,6 +115,13 @@ CONTROLS ON THE DECK
                     for your pass.
     right  SPREAD   the bots spread out to catch: your next pass finds the open one.
     down   GO LONG  a bot runs deep for a long pass. Without the ball: you run deep.
+
+  Defences on the d-pad (when they have the ball; your bot teammates play them):
+    up     BLITZ    both bots go at the carrier, the Sentinel too.
+    left   MAN      each bot sticks to one of theirs.
+    right  ZONE     two bots sit in the passing lanes and jump for the pass.
+    down   SPY      a quick bot shadows their cutter and goes up with him; the Sentinel
+                    guards the paint.
 
   If the game runs unevenly, press the ... button > Performance and set the frame rate limit to 30.
 
