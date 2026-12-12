@@ -371,6 +371,7 @@ func _place_others() -> void:
 	var dummy := 0
 	var side := Match.attack_side(me.team)
 	for a in m.athletes:
+		a.benched = false
 		if a == me:
 			continue
 		a.intent.clear()
@@ -388,6 +389,7 @@ func _place_others() -> void:
 			home = {"at": Vector2(BENCH_X[bench % BENCH_X.size()], -side * (Arena.BACK_Z - 1.0)), "face": Vector3(0, 0, side),
 					"dummy": false}
 			bench += 1
+			a.benched = true   # (never a directional pass's mark: Match.dir_receiver)
 		_homes[a.id] = home
 		a.spawn(home.at.x, home.at.y, home.face)
 
@@ -436,7 +438,8 @@ func _thrown(e: Dictionary) -> void:
 	var c := Arena.hole_center(Match.attack_side(me.team))
 	_fly = {"shot": e.type == "shot", "t": 0.0, "from": from, "dist": Vector2(c.x - from.x, c.z - from.z).length(),
 			"power": e.get("power", -1.0), "real": e.get("real", true), "reach": e.get("short", false),
-			"point": e.get("point", Vector3.ZERO), "to": e.get("to", -1), "role": me.role, "spot": spot_name(),
+			"point": e.get("point", Vector3.ZERO), "to": e.get("to", -1), "dir": e.get("dir", false), "role": me.role,
+			"spot": spot_name(),
 			"foes": FOE_NAMES[foes], "down": null, "down_t": 0.0, "rim": false}
 	if _fly.shot:
 		_count("throws")
@@ -500,6 +503,8 @@ func _judge(forced: String = "", by: int = -1) -> void:
 	var res := {"do": "result", "what": "throw", "role": f.role, "spot": f.spot, "foes": f.foes, "dist": f.dist,
 			"from": from, "down": p, "along": along, "side": side, "power": f.power, "real": f.real, "rim": f.rim,
 			"reach": f.reach}
+	if f.get("dir", false):
+		res["dir"] = true
 	var w := forced
 	var detail := ""
 	if w == "BLOCKED":
@@ -563,6 +568,8 @@ func _dunk_result(w: String, detail: String) -> void:
 
 
 func _pass_detail(f: Dictionary) -> String:
+	if f.get("dir", false):
+		return "a directional pass" + (" to your %s" % _name(m.athletes[f.to].role) if int(f.to) >= 0 else "")
 	if int(f.to) >= 0:
 		var o := m.athletes[f.to]
 		return "aimed at %s %s" % ["your" if o.team == me.team else "the", _name(o.role)]
@@ -690,15 +697,18 @@ static func look_at_hole(pc: PlayerCam, me: Athlete, pitch: float) -> void:
 
 
 ## The flight a's throw would take if they let go now (any robot holding the ball and aiming): Match.person_throw's
-## launch, which carries the run-up or the jump it's let go in.
+## launch, which carries the run-up or the jump it's let go in; a directional pass's (Match.dir_pass_throw: the
+## stick's way, homing in on the teammate it's for) while one winds up.
 static func arc_for(m: Match, me: Athlete) -> Dictionary:
 	var pts: Array[Vector3] = []
 	var from := me.throw_point()
-	var pt := m.person_throw(me, from)
+	var dp := m.dir_pass_throw(me, from)
 	var b := Ball.new()
 	b.pos = from
 	b.prev_pos = from
-	b.vel = pt.v
+	b.vel = dp.v if not dp.is_empty() else m.person_throw(me, from).v
+	if not dp.is_empty() and not dp.play:
+		b.pass_target = dp.to
 	b.kind = "pass"
 	var scored := 0
 	pts.append(from)

@@ -48,7 +48,8 @@ extends RefCounted
 ## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
 ## a throw at a teammate is the pass.
 ## Two try-outs on Settings' Developer page, each person's own, off to start: directional passing (throw pressed with
-## the crosshair off the hoop: the pass goes the way the left stick / WASD points when it's let go) and directional
+## the crosshair off the hoop: the pass goes the way the left stick / WASD points when it's let go, or was pushed a
+## moment before: Match.pass_stick) and directional
 ## tackles (the melee button's move without the ball goes the way the stick points, and gets the ball by reaching it).
 ## Their stick is the move stick, read relative to the crosshair (stick_move); see Intent.dir_pass / dir_tackle.
 

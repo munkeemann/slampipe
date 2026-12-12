@@ -38,6 +38,7 @@ func _init() -> void:
 	_truck()
 	_dash()
 	_contact_speed_and_angle()
+	_full_speed_hit()
 	_class_speeds()
 	_class_contact()
 	_people_get_the_ball()
@@ -1945,6 +1946,39 @@ func _contact_speed_and_angle() -> void:
 			ok(carrier.has_ball and carrier.state == Athlete.State.RUN, "%s: the carrier keeps the ball, on their feet" % c[0])
 
 
+## A heavier robot's sprinting hit blows a lighter one apart (Match.FULL_HIT; 12 Dec, from a play log: the heavy's
+## sprinting tackles square into a medium only bumped it, while the same blew a light apart). Not at a jog, not on a
+## robot as heavy, and the medium on a medium stays a bump as before.
+func _full_speed_hit() -> void:
+	# [what, tackler, target, run-up as a share of the tackler's top speed, sprinting, blown apart]
+	var cases := [
+		["the heavy sprinting at 60% of top speed into a medium's side", 0, 4, 0.60, true, true],
+		["the heavy jogging at 45% into a medium's side", 0, 4, 0.45, false, false],
+		["the heavy sprinting at 60% into the other heavy", 0, 3, 0.60, true, false],
+		["a medium sprinting at 75% into a medium", 1, 4, 0.75, true, false],
+	]
+	for c in cases:
+		var m := fresh()
+		var tackler := m.athletes[c[1]]
+		var target := m.athletes[c[2]]
+		target.spawn(0.0, 0.0, Vector3(1, 0, 0))
+		target.vel = Vector3.ZERO
+		give(m, target)
+		var top := Athlete.SPRINT_SPEED * tackler.sprint_mult * tackler.speed_mult
+		tackler.spawn(0.0, -2.4, Vector3(0, 0, 1))
+		tackler.vel = Vector3(0, 0, 1) * top * c[3]
+		var evs := run(m, 0.5, func(i):
+			tackler.intent.move = Vector3(0, 0, 1)
+			tackler.intent.sprint = c[4]
+			tackler.intent.tackle = i == 0)
+		var h := find(evs, "hit")
+		if h.is_empty():
+			h = find(evs, "bump")   # the medium's shoulder: a bump
+			h["hard"] = false
+		ok(not h.is_empty() and h.hard == c[5], "%s %s (impact %.1f, HARD_HIT %.1f)" % [c[0],
+				"blows it apart" if c[5] else "only bumps", h.get("impact", 0.0), Match.HARD_HIT])
+
+
 func _class_speeds() -> void:
 	var tops := {}
 	for i in 3:
@@ -3259,6 +3293,33 @@ func _dir_passes() -> void:
 	var late := dir_throw(true, func(i): return stick_at(45.0) if i >= 12 else stick_at(-45.0))
 	ok((late.left as Athlete).has_ball and not (late.right as Athlete).has_ball,
 			"the stick is read at the release: right while winding up, left as it's let go: the left teammate")
+	# The stick let go with the throw (the user's 12 Dec log): pushed 90 degrees right (+z here, nobody that way) while
+	# it winds up, then back in the middle a moment before it's let go, or springing back past the middle as it is:
+	# still the push (Match.pass_stick), the ball leaving exactly that way. Let go well before: the crosshair, as ever.
+	var right90 := Vector3(0, 0, 1)
+	var cases := [["back in the middle 0.1 s before", func(i): return stick_at(-90.0) if i < 7 else Vector2.ZERO, true],
+			["springing back past the middle as it's let go", func(i): return stick_at(-90.0) if i < 13 else stick_at(90.0) * 0.45, true],
+			["springing back on its way, a tick in the middle first", func(i): return stick_at(-90.0) if i < 11 else (Vector2.ZERO if i == 11 else stick_at(90.0) * 0.4), true],
+			["let go 0.2 s before", func(i): return stick_at(-90.0) if i < 1 else Vector2.ZERO, false]]
+	for c in cases:
+		var g := dir_throw(true, c[1], {"setup": func(_m, a: Athlete, _l, _r): a.stick_age = 9.0})
+		var ge := dir_pass_event(g.events)
+		var gv: Vector3 = ge.get("v", Vector3.ZERO)
+		var g_off := rad_to_deg(Vector3(gv.x, 0, gv.z).angle_to(right90)) if not ge.is_empty() else -1.0
+		if c[2]:
+			ok(not ge.is_empty() and g_off < 0.5 and absf(float(ge.get("stick_hd", 99.0)) - 0.0) < 0.5
+					and absf(float(ge.get("hd", 99.0)) - 0.0) < 0.5 and float(ge.get("late", -1.0)) >= 0.0,
+					"the stick %s: still a directional pass the way it was pushed (%.2f degrees off; late %.3f s)" % [c[0], g_off,
+					ge.get("late", -1.0)])
+		else:
+			ok(ge.is_empty() and not find(g.events, "pass").is_empty(),
+					"the stick %s: the crosshair decides, as ever (no directional pass)" % c[0])
+	# A teammate practice keeps out of play (Athlete.benched: on the far deck, never catching) isn't a mark: the stick
+	# right at them is a flat pass along it.
+	var bench := dir_throw(true, left45, {"setup": func(_m, _a, l: Athlete, _r): l.benched = true})
+	var be := dir_pass_event(bench.events)
+	ok(not be.is_empty() and int(be.get("to", 0)) == -1,
+			"a benched teammate (practice) that way isn't passed to: a flat pass along the stick (%s)" % str(be.get("to")))
 	# Nobody that way (90 degrees right of the crosshair is +z here): a flat pass along the stick, further the longer
 	# it's held, chest high DIR_PASS_NEAR to DIR_PASS_FAR m out.
 	var reach := {}

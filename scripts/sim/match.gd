@@ -35,6 +35,10 @@ const PASS_SPEED := 19.0
 # An impact (see hit_impact) is a speed, so it goes with the pace (Athlete.set_pace): x Athlete.pace of these.
 const HARD_HIT_1 := 12.0       # the impact a tackle needs to blow someone apart (at pace 1); less is a bump
 static var HARD_HIT := HARD_HIT_1 * Athlete.PACE
+# A heavier robot sprinting into a lighter one blows it apart at this share of HARD_HIT (full_speed_hit). (12 Dec, from
+# a play log: the heavy's sprinting tackles came to 15.2-15.7 on a medium, under HARD_HIT's 17.4, and only bumped it,
+# while the same tackles blew a light apart; he'd only got to 60-75% of his top speed, which takes him a while.)
+const FULL_HIT := 0.85
 const AIR_HIT := 1.2           # someone in the air is easier to flatten
 const CALL_TIME := 1.5         # how long a person's call for the ball lasts
 # A person's set play (Intent.call: 1-4 / the d-pad, Controls): on offence (their team has the ball, in play) it
@@ -177,7 +181,8 @@ const ACCEL_RAMP := Athlete.RAMP_TIME
 # Directional passing and tackles: each person's own try-out modes (Intent.dir_pass / dir_tackle, from Settings'
 # Developer page; bots never use them, and off is the game as it always played).
 # The hoop wedge decides a press of throw with the ball: the crosshair's heading (flat) within it stays a shot, exactly
-# as ever; outside it the throw is a directional pass, its way read off the stick when it's let go. The wedge's point
+# as ever; outside it the throw is a directional pass, its way read off the stick when it's let go (or the firm push it
+# was let go from, up to DIR_STICK_GRACE before: pass_stick). The wedge's point
 # is the robot and it opens toward the hole they attack (the user's sketch: narrow at the player, widening up to the
 # hoop): +-Intent.wedge degrees of the line to the hole (HOOP_WEDGE, 20), and close in wide enough to take in the hole
 # itself as seen from there plus WEDGE_MARGIN (10 m out: +-17.4, so 20; 4 m out: +-28; on the deck at 2 m: +-43).
@@ -186,6 +191,7 @@ const WEDGE_MARGIN := 10.0
 const PASS_CONE := 30.0         # degrees: a teammate within this of the stick's way gets the directional pass (led)
 const DIR_PASS_NEAR := 8.0      # m: with nobody that way, a flat pass along the stick reaches this far at no power...
 const DIR_PASS_FAR := 26.0      # ...and this far at full power (chest high where it gets to)
+const DIR_STICK_GRACE := 0.15   # s: a stick let go up to this long before the throw is still read as pushed (pass_stick)
 const CONTACT_ARC := 90.0       # degrees: a directional lunge's path reaches a ball this far round either side of it
 # Contact rules from football (the user's "do the rest of your ideas too"), each a rule of the match (Settings'
 # Developer page; online the host's, Net's START), each on to start; off, the game plays exactly as before them.
@@ -1195,16 +1201,31 @@ static func in_hoop_wedge(at: Vector3, aim: Vector3, hole: Vector3, wedge: float
 ## is the crosshair's heading: the stick 45 degrees left is 45 degrees left of where they aim); ZERO when it's centred.
 static func stick_dir(a: Athlete) -> Vector3:
 	var d := Vector3(a.intent.move.x, 0, a.intent.move.z)
-	return d.normalized() if d.length_squared() >= 0.04 else Vector3.ZERO
+	return d.normalized() if d.length() >= Athlete.STICK_MIN else Vector3.ZERO
+
+
+## The way the stick says a directional pass goes if it's let go now (flat, unit; ZERO: the middle): the stick as it
+## is, unless it's back in the middle, or only weakly pushed, within DIR_STICK_GRACE of a firmer push (Athlete
+## note_stick): then that push. People let the stick go as they let go of the throw, and it springs back to the
+## middle (the user's 12 Dec log: every throw but one went to the crosshair) or a little past it, the other way (the
+## one that didn't went 90 degrees left for a push to the right).
+static func pass_stick(a: Athlete) -> Vector3:
+	var now := Vector3(a.intent.move.x, 0, a.intent.move.z)
+	var l := minf(now.length(), 1.0)
+	var kept := a.stick_age < DIR_STICK_GRACE and a.stick_firm > 0.0
+	if l >= Athlete.STICK_MIN and not (kept and l < a.stick_firm - Athlete.STICK_EASE):
+		return now.normalized()
+	return a.stick_way if kept else Vector3.ZERO
 
 
 ## The teammate a directional pass the way `way` (flat, unit) goes to: of those on their feet within `cone` degrees of
 ## it, the best lined up (a degree counts as 4 m nearer, so of two about as well lined up the nearer); null for none.
+## Never one practice keeps out of play (Athlete.benched: they never catch).
 func dir_receiver(a: Athlete, way: Vector3, cone: float = PASS_CONE) -> Athlete:
 	var best: Athlete = null
 	var best_score := INF
 	for t in athletes:
-		if t == a or t.team != a.team or t.is_down():
+		if t == a or t.team != a.team or t.is_down() or t.benched:
 			continue
 		var to := Vector3(t.pos.x - a.pos.x, 0, t.pos.z - a.pos.z)
 		if to.length() < 0.5:
@@ -1219,16 +1240,18 @@ func dir_receiver(a: Athlete, way: Vector3, cone: float = PASS_CONE) -> Athlete:
 	return best
 
 
-## A person's directional pass if they let go now: {way: the stick's way (flat, unit), to: the teammate it goes to (or
-## null: a flat pass along the way)}. Empty when it isn't one: directional passing off, a wind-up that started with
-## the crosshair in the hoop wedge (a shot), or the stick centred (the crosshair decides, as ever).
+## A person's directional pass if they let go now: {way: the stick's way (flat, unit: pass_stick), to: the teammate it
+## goes to (or null: a flat pass along the way), late: s since the stick was pushed that way, as of the last tick (0:
+## it still is)}. Empty when it isn't one: directional passing off, a wind-up that started with the crosshair in the
+## hoop wedge (a shot), or the stick in the middle (and not just let go: the crosshair decides, as ever).
 func dir_pass_of(a: Athlete) -> Dictionary:
 	if not (a.throw_pass and a.intent.dir_pass and a.has_ball and a.charge >= 0.0 and aiming(a)):
 		return {}
-	var way := stick_dir(a)
+	var way := pass_stick(a)
 	if way == Vector3.ZERO:
 		return {}
-	return {"way": way, "to": dir_receiver(a, way, a.intent.pass_cone)}
+	var late := 0.0 if way.is_equal_approx(stick_dir(a)) else a.stick_age
+	return {"way": way, "to": dir_receiver(a, way, a.intent.pass_cone), "late": late}
 
 
 ## Where a's directional pass would go if let go now (flat, unit: at the teammate it reaches, else along the stick):
@@ -1244,41 +1267,97 @@ func dir_pass_way(a: Athlete) -> Vector3:
 	return to.normalized()
 
 
-## A directional pass: to teammate r the way an aimed pass at them goes from the bots and called plays (_lead_pass: led
-## to where they'll be, homing in; their called play's own pass if r is who it's for), or with nobody that way a flat
-## pass along `way` that reaches DIR_PASS_NEAR up to DIR_PASS_FAR m by the held power, chest high, at passing pace.
-func _dir_pass(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> void:
+## What a's directional pass would be if let go now from `from`, without throwing it (the guides arc's, and the throw's
+## own): dir_pass_of's {way, to, late} and v (the launch, the run-up's share included), target (where it's thrown to:
+## where the teammate will be, or the flat pass's end), inherit, power, play (a called play's pass to that teammate:
+## pass_to_point's). Empty when it isn't one.
+func dir_pass_throw(a: Athlete, from: Vector3) -> Dictionary:
+	var dp := dir_pass_of(a)
+	if dp.is_empty():
+		return {}
+	var out := dp.duplicate()
+	out.merge(_dir_launch(a, from, dp.way, dp.to))
+	return out
+
+
+## The launch of a directional pass from `from` along `way` (flat, unit) or to teammate r: {v, target, inherit, power,
+## play}. To r: their called play's pass if r is who it's for (pass_to_point's: through pass_at at pass_time), else
+## led to where they'll be the way the bots' passes are (_lead_pass's lead, the same sums). Nobody: flat along `way`
+## from the hand, so it leaves exactly that way, reaching DIR_PASS_NEAR up to DIR_PASS_FAR m by the held power (no
+## further than the glass that way), chest high, at passing pace.
+func _dir_launch(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> Dictionary:
+	var w := inherited(a)
+	var pace := pace_of(a)
 	var power := throw_power(a)
+	var target: Vector3
+	var v: Vector3
+	var play := false
+	if r != null and r.id == a.intent.play_to and a.intent.pass_time > 0.0:
+		play = true
+		target = a.intent.pass_at
+		var d0 := target - from
+		var t0 := maxf(a.intent.pass_time, 0.25 / pace)
+		v = within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
+				a.arm * pace, w)
+	elif r != null:
+		var c := r.center()
+		target = c
+		for i in 4:
+			var d0 := target - from
+			var hd0 := Vector2(d0.x, d0.z).length()
+			var t0 := clampf(hd0 / (PASS_SPEED * pace), 0.25 / pace, 1.6)
+			var v0 := within_arm(from, target, Vector3(d0.x / t0, (d0.y + 0.5 * Ball.GRAVITY * t0 * t0) / t0, d0.z / t0),
+					a.arm * pace, w)
+			var est := hd0 / maxf(Vector2(v0.x, v0.z).length(), 1.0)
+			target = c + r.run_ahead(est)
+		target.y = maxf(target.y, Arena.ground_y(target.x, target.z) + 1.1)
+		var d := target - from
+		var t := clampf(Vector2(d.x, d.z).length() / (PASS_SPEED * pace), 0.25 / pace, 1.6)
+		v = within_arm(from, target, Vector3(d.x / t, (d.y + 0.5 * Ball.GRAVITY * t * t) / t, d.z / t), a.arm * pace, w)
+	else:
+		var dist := lerpf(DIR_PASS_NEAR, DIR_PASS_FAR, power)
+		if absf(way.x) > 0.001:
+			dist = minf(dist, ((Arena.HALF_WID - 0.5) * signf(way.x) - from.x) / way.x)
+		if absf(way.z) > 0.001:
+			dist = minf(dist, ((Arena.BACK_Z - 0.5) * signf(way.z) - from.z) / way.z)
+		var p := from + way * maxf(dist, 1.0)
+		target = Vector3(p.x, Arena.ground_y(p.x, p.z) + 1.1, p.z)
+		v = within_arm(from, target, through(from, target, pace), a.arm * pace, w)
+	return {"v": v, "target": target, "inherit": w, "power": power, "play": play}
+
+
+## Degrees round from +z (atan2(x, z): the play log's and the cameras' yaw) of a flat direction.
+static func heading(v: Vector3) -> float:
+	return rad_to_deg(atan2(v.x, v.z))
+
+
+## A directional pass (dir_pass_throw's): to teammate r led to where they'll be, homing in (their called play's own
+## pass if r is who it's for), or with nobody that way a flat pass along `way`. The pass event carries dir, power,
+## from, stick_hd (the stick's way), aim_hd (the crosshair's), hd (the ball's as it leaves) and late (s since the stick
+## was pushed that way: 0, it still was).
+func _dir_pass(a: Athlete, from: Vector3, way: Vector3, r: Athlete) -> void:
+	var dp := dir_pass_of(a)
+	var ln := _dir_launch(a, from, way, r)
+	var v: Vector3 = ln.v
+	var extra := {"dir": true, "power": ln.power, "from": from, "stick_hd": heading(way),
+			"aim_hd": heading(a.intent.aim), "hd": heading(v), "late": dp.get("late", 0.0)}
+	_count("dir_passes")
+	if r != null and r.id == a.intent.play_to:
+		_count("play_passes")
+		extra["play"] = true
+	if ln.play:
+		pass_to_point(a, r, a.intent.pass_at, a.intent.pass_time, extra, a.intent.pass_exact)
+	else:
+		_release(a, from, v, "pass")
+		ball.pass_target = r
+		_count("passes")
+		var e := {"type": "pass", "who": a.id, "to": r.id if r != null else -1, "inherit": ln.inherit, "v": v,
+				"point": ln.target}
+		e.merge(extra)
+		_event(e)
 	var face := way if r == null else Vector3(r.pos.x - a.pos.x, 0, r.pos.z - a.pos.z).normalized()
 	if face.length_squared() > 0.0001:
 		a.facing = face
-	_count("dir_passes")
-	var extra := {"dir": true, "power": power, "from": from}
-	if r != null:
-		if r.id == a.intent.play_to:
-			_count("play_passes")
-			extra["play"] = true
-			if a.intent.pass_time > 0.0:
-				pass_to_point(a, r, a.intent.pass_at, a.intent.pass_time, extra, a.intent.pass_exact)
-				return
-		_lead_pass(a, r, extra)
-		return
-	var dist := lerpf(DIR_PASS_NEAR, DIR_PASS_FAR, power)
-	# (no further than the glass that way)
-	if absf(way.x) > 0.001:
-		dist = minf(dist, ((Arena.HALF_WID - 0.5) * signf(way.x) - a.pos.x) / way.x)
-	if absf(way.z) > 0.001:
-		dist = minf(dist, ((Arena.BACK_Z - 0.5) * signf(way.z) - a.pos.z) / way.z)
-	var p := a.pos + way * maxf(dist, 1.0)
-	var target := Vector3(p.x, Arena.ground_y(p.x, p.z) + 1.1, p.z)
-	var w := inherited(a)
-	var pace := pace_of(a)
-	var v := within_arm(from, target, through(from, target, pace), a.arm * pace, w)
-	_release(a, from, v, "pass")
-	_count("passes")
-	var e := {"type": "pass", "who": a.id, "to": -1, "inherit": w, "v": v, "point": target}
-	e.merge(extra)
-	_event(e)
 
 
 ## The launch velocity that carries a ball from `from` exactly through `to` at passing pace (a longer pass flies
@@ -1873,6 +1952,13 @@ static func hit_impact(a: Athlete, b: Athlete, n: Vector3) -> float:
 	return impact
 
 
+## Whether a's hit on b (impact as hit_impact) is a heavier robot's at full tilt: a outweighs b (power), was sprinting,
+## and hit hard enough for FULL_HIT of HARD_HIT. It blows b apart. (A jog, a glancing hit or a chase from behind still
+## only bumps: the impact counts the angle and the target's getting away.)
+static func full_speed_hit(a: Athlete, b: Athlete, impact: float) -> bool:
+	return a.power > b.power and a.intent.sprint and impact >= FULL_HIT * HARD_HIT
+
+
 ## A key for "a hits b".
 static func _pair(a: Athlete, b: Athlete) -> int:
 	return a.id * 100 + b.id
@@ -1884,7 +1970,7 @@ func _land(a: Athlete, b: Athlete, dir: Vector3, impact: float, aoe: bool, extra
 	var paint_hit := anchored(a) and (had_ball or b.state == Athlete.State.DUNK)
 	if paint_hit:
 		impact = maxf(impact, HARD_HIT)   # in his paint he flattens a carrier or a dunker, however he gets there
-	var hard := impact >= HARD_HIT
+	var hard := impact >= HARD_HIT or full_speed_hit(a, b, impact)
 	var wall := anchored(b)
 	if wall:
 		hard = false                      # and nothing flattens him there
