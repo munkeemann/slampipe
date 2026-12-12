@@ -1,0 +1,160 @@
+class_name RulesText
+extends RefCounted
+## Every word of the Rules screen (the front menu's RULES: Menus._build_rules), in one place. Change the wording here
+## and the screen follows. Each page is one screen, read from the couch: a gold lead line, then short lines.
+##
+## A line starting with spaces goes on from the one before it (indented, no bullet).
+## In the text: {heavy} {medium} {light} are the robots' names from UiText.ROBOTS ({heavies} ... the plurals), so a
+## rename there reaches the rules too; {length} {throw} {dunk} {paint} come from Match's constants. say() fills them.
+## Robot facts are from scripts/sim/athlete.gd (ROLES) and match.gd; the abilities' cooldowns are read from ROLES.
+
+## The pages, in order. title: the page's heading; tab: its name on the tab row (the title if none); lead: the one
+## line to remember; lines: the rest. kind "robots" adds a column per robot (ROBOTS below), "plays" the play calls
+## (PLAYS below), both between the lead and the lines.
+const PAGES := [
+	{"title": "THE MATCH", "tab": "MATCH",
+		"lead": "3 v 3 for {length}. Get the ball in their hole: a throw scores {throw}, a dunk {dunk}.",
+		"lines": [
+			"Each team's hole sits on top of a mound near its end. Attack theirs, guard yours.",
+			"Tip-off: the ball hangs under the ceiling, over a gold ring on the floor. 3, 2, 1: it drops, everyone runs.",
+			"Jump as it passes halfway down and you meet it at the top of your jump.",
+			"After a score, the team that let it in restarts with the ball.",
+			"Own goal: a ball that drops in your own hole scores {throw} for them, whoever threw it.",
+			"Goaltending: nobody can touch a throw on its way down into the hole.",
+			"At 0:00 the match ends at once: a ball still in the air doesn't count.",
+			"Tied at 0:00? Overtime: the clock stops and the next score wins.",
+			"Every score is replayed. A, Space, Enter or a click skips it (Settings turns replays off).",
+		]},
+	{"title": "THE BALL", "tab": "BALL",
+		"lead": "One throw button (Q or LT). The crosshair is exact: no aim help.",
+		"lines": [
+			"Loose ball: run into it to pick it up. Anyone can catch a throw, either team.",
+			"Crosshair on a teammate, the floor or into the hole: the ball goes exactly there.",
+			"Crosshair on open air: hold throw for power, let go. Aim above the hole for range.",
+			"The power meter fills, then empties. Let go any time; on the way down it throws softer.",
+			"Hold it all the way to the bottom: a fake. No throw, and you keep the ball.",
+			"Your run counts: run at the target to throw further, jump to add lift.",
+			"Dunk: sprint up the mound and off the lip, and press throw while your flight carries you to the hole",
+			"   (a JET counts once fired). It locks in: you windmill it and slam it by yourself. Too far: a jump shot.",
+			"Walk up the mound and you slide back. Nobody stands on top: the light over the hole pushes you off.",
+			"No ball? Press throw to call for it: a bot teammate passes if the lane is open.",
+		]},
+	{"title": "CONTACT",
+		"lead": "Melee (E, or X / RB) is your robot's own move. A hit's force is speed and angle.",
+		"lines": [
+			"Sprint square into their side, or head on: full force. A glancing hit or a chase from behind: little.",
+			"Hard enough: the robot blows apart and drops the ball. It flies back together a second later.",
+			"Not hard enough: a bump. Knocked aside and any wind-up lost, but still up with the ball.",
+			"A {heavy} hits hardest, a {light} goes down easiest, anyone in the air is easier to flatten.",
+			"A hard hit or a {medium}'s shoulder on the ball's side knocks it loose. A {light}'s swipe takes it.",
+			"It rides in the hand on the side you cut toward: keep your body between it and the defender.",
+			"In bits you're out of play, and nobody can hit you again until just after you're back up.",
+			"Lost the ball to a steal or a strip? No melee for a moment: no snatching it straight back.",
+			"A dunk can be stopped: hit the dunker, get at the ball from its side, or swat it (THE PAINT).",
+		]},
+	{"title": "THE ROBOTS", "tab": "ROBOTS", "kind": "robots",
+		"lead": "Melee and ability do something different on each. Any robot can be picked.",
+		"lines": []},
+	{"title": "THE PAINT", "tab": "PAINT",
+		"lead": "The ring on the floor round each hole is the paint, {paint} m out. It's {heavy} country.",
+		"lines": [
+			"In either paint, a {heavy} on its feet can't be knocked down, stripped or robbed.",
+			"It leans into hits: it keeps the ball, and any throw it's winding up.",
+			"It flattens any carrier or dunker it hits, however softly. The ball pops up its way.",
+			"Its long arms reach 1.5x as far for the other team's passes and shots.",
+			"It swats dunks at its own hole: a {light}'s whenever in reach, bigger ones only if it jumps for them.",
+			"To reach a dunker, stand about 4 m out from the hole on the dunker's side. The far side is too far.",
+			"Bots' shots near it go wider: it contests from further out, and harder.",
+			"The faint outer ring: a {medium} can take off from inside it, JET in the air and still dunk.",
+		]},
+	{"title": "SIZE",
+		"lead": "Out of the paint too, size decides the close calls.",
+		"lines": [
+			"How each carries the ball shows how hard it is to rob:",
+			"   a {heavy} tucks it high and tight, both hands over it in a truck;",
+			"   a {medium} carries it the same way, looser and further out; a {light} palms it out at the hip.",
+			"A {light}'s swipe at a bigger carrier needs the ball held out toward it. A {medium} tucks it best.",
+			"A {heavy} with the ball holds on through a {medium}'s shoulder, unless it's held on that side.",
+			"A {medium} jumping at a {light}'s dunk swats it. Bigger dunks: only a {heavy} in its paint.",
+			"A defender close by makes a bot's shot go wider, the taller the wider. Yours go where you aim.",
+			"Weight is momentum: a {heavy} slides about 5 m to a stop and swings wide; a {light} cuts nearly square.",
+		]},
+	{"title": "CALLING PLAYS", "tab": "PLAYS", "kind": "plays",
+		"lead": "In a match, call a play and a teammate runs it: the d-pad on a gamepad, 1 to 4 on the keyboard.",
+		"lines": [
+			"Bots run their own plays too: pick and roll, alley-oop, drive and kick, the go route.",
+		]},
+	{"title": "TEAMS",
+		"lead": "Bots play every robot nobody plays.",
+		"lines": [
+			"On the couch, the keyboard + mouse and every gamepad play one robot each. The screen splits.",
+			"Online, friends join from their own PCs, each with their own couch.",
+			"Each person can pick any robot.",
+			"Bots fill in so every team has a {heavy}, unless three people make up the team and pick otherwise.",
+			"Bot skill (Easy, Normal or Hard) is on the join screen and in Settings.",
+			"Bots play positions: the biggest robot is the centre, the next the wing, the smallest the guard.",
+			"After the other team scores, a person on your team restarts with the ball.",
+		]},
+]
+
+## The play calls (page CALLING PLAYS): [d-pad direction, keyboard key, name, what happens]. One place, so the keys
+## are easy to change.
+const PLAYS := [
+	["Up", "1", "LOB", "A teammate cuts to the rim for an alley-oop."],
+	["Left", "2", "SCREEN", "Pick and roll: a teammate frees you from your man, then rolls to the rim."],
+	["Right", "3", "SPREAD", "Teammates spread out for a kick-out pass."],
+	["Down", "4", "GO LONG", "A teammate runs deep."],
+]
+
+## The robots page, a column each: role, what it's like, and the melee button without and with the ball. The
+## ability's name is UiText.ROBOTS' and its cooldown Athlete.ROLES'.
+const ROBOTS := {
+	"crusher": {
+		"role": "the centre",
+		"is": "Slowest. Hits hardest, hardest to knock down. Owns the paint.",
+		"melee": ["TACKLE", "Hits everyone within 2.6 m at once."],
+		"ball": ["TRUCK", "A 5 m charge, head down: can't be stripped."],
+		"ability": "Ground pound: blows apart robots right by it.",
+	},
+	"dasher": {
+		"role": "the slasher",
+		"is": "Jumps highest, throws furthest.",
+		"melee": ["SHOULDER", "A hard bump. On the ball's side, aimed at it: the ball comes loose."],
+		"ball": ["DASH", "A burst past sprint speed. Nobody can steal the ball in it."],
+		"ability": "Thrust in mid-air, once per jump: the long dunk.",
+	},
+	"hopper": {
+		"role": "the point guard",
+		"is": "Fastest, sprints longest, quickest release. Easy to knock down.",
+		"melee": ["STEAL", "A swipe: reach the ball on its side and it's yours."],
+		"ball": ["SPIN", "Plants and cuts away from the ball, up to 135 degrees, out faster. It swaps hands."],
+		"ability": "1.6 s of rocket speed.",
+	},
+}
+
+
+## The text with its {words} filled in.
+static func say(s: String) -> String:
+	return s.format(words())
+
+
+static func words() -> Dictionary:
+	var w := {"throw": str(Match.POINTS_THROW), "dunk": str(Match.POINTS_DUNK), "paint": str(roundi(Match.PAINT_R))}
+	var mins := Match.LENGTH / 60.0
+	w["length"] = ("%d minutes" % roundi(mins)) if is_equal_approx(mins, roundf(mins)) \
+			else ("%d seconds" % roundi(Match.LENGTH))
+	for pair in [["heavy", "crusher"], ["medium", "dasher"], ["light", "hopper"]]:
+		var name := String(UiText.robot(pair[1]).name).capitalize()
+		w[pair[0]] = name
+		w[pair[0].trim_suffix("y") + ("ies" if pair[0].ends_with("y") else "s")] = name + "s"
+	return w
+
+
+## Seconds between uses of a robot's ability (Athlete.ROLES).
+static func cooldown(role: String) -> int:
+	return roundi(float(Athlete.ROLES[role].cooldown))
+
+
+## A page's name on the tab row.
+static func tab(i: int) -> String:
+	return String(PAGES[i].get("tab", PAGES[i].title))
