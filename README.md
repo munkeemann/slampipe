@@ -142,7 +142,8 @@ also shows by itself for a few seconds at the first kickoff. F11 or Alt+Enter sw
 Everything works with the mouse, the keyboard (arrows or WASD, Enter / Space, Esc to go back) and any gamepad (stick
 or d-pad, A, B to go back); whatever has focus glows cyan.
 
-- **Front menu**: Play, Practice, Watch bots, Host and Join (online, see Playing online), How to play, Settings, Quit.
+- **Front menu**: the logo (see Logo), then Play, Practice, Watch bots, Host and Join (online, see Playing online),
+  How to play, Settings, Quit.
 - **Practice setup**: pick your robot from three cards (what it's good at, its ability, its melee), the opponents
   (none / dummies / bots) and the starting spot, then Start. The device that pressed Start plays.
 - **Join screen** (Play): a card per robot, three a team. A / Space joins, left / right (stick or A / D) picks a
@@ -485,6 +486,29 @@ lines record each setting and every throw's result, and `tools/session_report.py
   the rest, so bots still land their passes and shots where they meant, and reach further running at the hole.
 - One 3-minute game; a tie goes to overtime, next score wins.
 
+## Logo
+
+`docs/logo/options.png` shows the five logo options side by side, numbered, each with its icon at 64 and 32 px on a
+dark and a light background. They're `docs/logo/logo_1.png` to `logo_5.png` (see-through), each with its icon
+`icon_N.png`: 1 a SLAM / PIPE wordmark whose A is the mound with the ball dropping into its hole, 2 a round crest with
+a Vector jet-dunking, 3 an S drawn as a ramp on an app tile over the word, 4 the Sentinel as a team mascot holding the
+ball, 5 the ball smashing through the word. Gemini made them (`tools/make_image.py`, with the robot line-up and the
+launch concept art as references) on flat magenta, kept in `docs/logo/raw/`; `python tools/use_logo.py --cut` cuts
+them out again and redraws the sheet.
+
+Option 3 is in the game now: its S tile reads best at icon sizes. `python tools/use_logo.py N` puts option N in
+instead, writing `assets/logo/`:
+
+- `icon.png` (256 px): the project icon (`application/config/icon`), the window icon on Linux.
+- `icon.ico` (16 to 256 px): on Windows the window and taskbar icon (`application/config/windows_native_icon`) and
+  `Slampipe.exe`'s own icon (the Windows preset's `application/icon`; Godot writes it into the exe itself, no rcedit).
+- `splash.png`: the boot splash, the logo on the menus' navy (`application/boot_splash/bg_color` is the same).
+- `logo.png`: the front menu's title, 200 canvas px high over the buttons (`Menus._logo`; the word SLAMPIPE if the
+  file is missing).
+
+Then open the editor once (or `Godot_console --headless --path . --import`) and rebuild. On the Steam Deck the logo
+shows on the boot splash and the menu; Steam doesn't take a non-Steam game's icon from the game itself.
+
 ## Layout
 
 - `scripts/sim/`: the game as plain maths, no nodes: `arena.gd` (the surface), `athlete.gd` (movement and states),
@@ -525,6 +549,7 @@ lines record each setting and every throw's result, and `tools/session_report.py
   ticks a goal's replay holds the match are left to replay_check). `tools/ui_shot.gd` + `tools/ui_shot.py`: lay
   every screen out headless at several window sizes, check it (overlap, text past its box, off screen) and draw
   flat mock-ups of it.
+- `docs/logo/`: the logo options (see Logo); `tools/use_logo.py` puts one in.
 - `docs/concepts/`: concept art (Gemini, `tools/make_image.py`). 01, 04, 05 and 07 are the robots, hits and
   abilities. 09-19 show the game as it is now: the round mounds with their light columns, the launch, the tip-off,
   each robot's melee, shielding the ball, the long shot and a title splash. The art often draws the mounds smaller
