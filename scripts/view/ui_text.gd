@@ -8,21 +8,21 @@ extends RefCounted
 ## ball and with it (the practice cards show "<melee> With the ball: <melee_ball>").
 const ROBOTS := {
 	"crusher": {
-		"name": "CRUSHER", "weight": "Heavy",
+		"name": "SENTRY", "weight": "Heavy",
 		"line": "The centre: owns the paint round both holes.",
 		"good": ["Unmovable near a hole", "Swats dunks, hits hardest", "Slow to start and stop"],
 		"ability": "SLAM", "ability_text": "Ground pound: blows apart robots close by.",
 		"melee": "Tackle everyone round him.", "melee_ball": "Truck.",
 	},
 	"dasher": {
-		"name": "DASHER", "weight": "Medium",
+		"name": "VECTOR", "weight": "Medium",
 		"line": "The slasher: jumps highest, dunks, shoots from far out.",
 		"good": ["Jumps highest", "Longest throw", "Too fast for bigs, too big for guards"],
 		"ability": "JET", "ability_text": "Thrust in mid-air, once per jump.",
 		"melee": "Shoulder: knocks the ball loose.", "melee_ball": "Dash.",
 	},
 	"hopper": {
-		"name": "HOPPER", "weight": "Light",
+		"name": "RELAY", "weight": "Light",
 		"line": "The point guard: fastest, quick hands and passes.",
 		"good": ["Fastest", "Quick release and passes", "Easy to knock down"],
 		"ability": "BOOST", "ability_text": "A burst of rocket speed.",

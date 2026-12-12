@@ -1187,7 +1187,7 @@ func _check_menus() -> void:
 	_report("menu: practice starts with the robot picked (%s, opponents %s, spot %s; panel lights '%s'), ball in hand" % [role,
 			Sandbox.FOE_NAMES[sb.foes] if sb != null else "-", sb.spot_name() if sb != null else "-", hs.role],
 			ok_start and role == "crusher" and sb.foes == Sandbox.Foes.DUMMIES and sb.spot_name() == "wide 14 m"
-			and sb.me.has_ball and sb.me.team == 0 and hs.role == "crusher" and hs.panel_visible and "CRUSHER" in hs.panel
+			and sb.me.has_ball and sb.me.team == 0 and hs.role == "crusher" and hs.panel_visible and "SENTRY" in hs.panel
 			and hud.match_state().visible)
 	# The controls card shows at this first kickoff, goes by itself, and F1 brings it back and closes it.
 	var card0: bool = hud.card_visible()
