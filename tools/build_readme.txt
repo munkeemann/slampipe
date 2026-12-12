@@ -20,6 +20,8 @@ NEW IN THIS BUILD
   - Dunks: throw in the air on the way to the hole and the dunk locks in. It goes when you get
     there, unless a defender hits or tackles you first.
   - The robots hold the ball properly: the Sentinel wraps it, the others palm it.
+  - Practice has drills: the alley-oop (you throw, or you finish) and Block (stop ten attacks
+    on your hole). Pick one on practice setup's Drill row, in the pause menu, or with V.
 
 PLAYING
   - From the menu, start a match. Bots fill every robot nobody is playing.
@@ -29,7 +31,9 @@ PLAYING
     all three of a team are people: then anything goes (three Relays is fine).
   - Up to 6 people can play on one PC: one on keyboard + mouse, the rest on gamepads
     (split screen). Or play online: see PLAYING ONLINE below.
-  - Practice (the sandbox) is for trying shots alone.
+  - Practice (the sandbox) is for trying shots alone, or a drill: the alley-oop (you throw to a
+    bot cutting to the rim, or you call for the lob and finish it) or Block (ten attacks on your
+    hole to stop). Each says what went right or wrong. The keys for each show at the bottom.
   - Settings > Game: Shot power (how far every robot can throw at the hole) and Pass speed
     (how fast passes fly). 100% is each robot's own arm; they start at 120% and 130%.
   - Settings > DEVELOPER: the rules to try out, on tabs (Q / E, or LB / RB): SPEED, PASSING,

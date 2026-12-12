@@ -17,6 +17,9 @@ NEW IN THIS BUILD
   - Dunks: throw in the air on the way to the hole and the dunk locks in. It goes when you get
     there, unless a defender hits or tackles you first.
   - The robots hold the ball properly: the Sentinel wraps it, the others palm it.
+  - Practice has drills: the alley-oop (you throw, or you finish) and Block (stop ten attacks
+    on your hole). Pick one on practice setup's Drill row (d-pad up, then left / right) or in
+    the pause menu.
 
 PUTTING IT ON THE DECK (once, about 10 minutes)
   1. Switch to Desktop Mode: press the Steam button, then Power, then Switch to Desktop.
