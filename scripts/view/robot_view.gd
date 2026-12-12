@@ -998,7 +998,7 @@ func _grip_arms(a: Athlete, p: Vector3, dt: float) -> void:
 		_grip[i] = move_toward(lerpf(_grip[i], want[i], k), want[i], dt * 0.5)
 	if _grip[0] < 0.001 and _grip[1] < 0.001:
 		return
-	var ball := p + (a.ball_point() - a.pos)
+	var ball := p + (a.carry_point() - a.pos)
 	var up := Basis(_q).y
 	var fwd := a.facing - up * a.facing.dot(up)
 	fwd = fwd.normalized() if fwd.length_squared() > 0.0001 else -Basis(_q).z
