@@ -544,11 +544,6 @@ static func _inside(p: Vector3) -> Vector3:
 # --- for tools ---
 
 ## The replay's own views (robots by athlete id, the ball).
-## For tools: the ball the replay poses (its holder is a ghost).
-func ghost_ball() -> Ball:
-	return _gball
-
-
 func views() -> Array[RobotView]:
 	return _views
 
