@@ -502,39 +502,50 @@ func _ball_hand() -> void:
 			"winding up a throw brings the ball from the hand to the throwing position (%.3f m off)" % m4.ball.pos.distance_to(w.throw_point()))
 
 
-## The light's spin: the ball goes to the other hand at once, the run swings up to 70 degrees toward the stick at
-## the same speed, and the body turns round once.
+## The light's spin: the ball goes to the other hand at once; it spins away from the hand the ball was in (right
+## hand: to its left, counter-clockwise seen from above); the run swings that way toward the stick (up to 135 degrees;
+## 60 when the stick points the other way); it plants, then bursts out faster than it came in.
 func _spin() -> void:
-	var m := fresh()
-	var a := m.athletes[2]
-	a.spawn(0.0, -14.0, Vector3(0, 0, 1))
-	m.give_ball(a)
-	run(m, 0.8, func(_i):
-		a.intent.move = Vector3(0, 0, 1)
-		a.intent.sprint = true)
-	var before := Vector3(a.vel.x, 0, a.vel.z)
-	var side0 := a.ball_side
-	var box := {"turned": 0.0, "side_at_press": 0.0, "after": Vector3.ZERO}
-	var evs := run(m, 0.6, func(i):
-		a.intent.move = Vector3(-1, 0, 0)    # square to the right of the run (orange's right is -x)
-		a.intent.sprint = true
-		a.intent.tackle = i == 0
-		if i == 1:
-			box.side_at_press = a.ball_side
-		if a.state == Athlete.State.SPIN:
-			box.after = Vector3(a.vel.x, 0, a.vel.z)   # the run as the spin ends
-		box.turned = maxf(box.turned, absf(a.spin_angle())))
-	var sp := find(evs, "spin")
-	var hd := find(evs, "hand")
-	var after: Vector3 = box.after
-	var swing := rad_to_deg(before.angle_to(after))
-	ok(not sp.is_empty() and hd.get("why", "") == "spin" and absf(float(hd.t) - float(sp.t)) < 0.001
-			and box.side_at_press == -side0, "a spin switches the ball to the other hand at once (%s)" % str(hd))
-	ok(absf(swing - 70.0) < 6.0 and after.length() > before.length() * 0.9 and after.x < 0.0,
-			"the spin swings the run %.0f degrees toward the stick (asked 90) and keeps the speed (%.1f -> %.1f m/s)" % [
-			swing, before.length(), after.length()])
-	ok(box.turned > deg_to_rad(330.0) and a.state == Athlete.State.RUN and a.has_ball,
-			"the body turns round once (%.0f degrees) and the light carries on with the ball" % rad_to_deg(box.turned))
+	for spec in [[90.0, 90.0], [130.0, 130.0], [-90.0, 60.0]]:   # stick round the spin's way (degrees) -> swing
+		var m := fresh()
+		var a := m.athletes[2]
+		a.spawn(0.0, -14.0, Vector3(0, 0, 1))
+		m.give_ball(a)
+		run(m, 0.8, func(_i):
+			a.intent.move = Vector3(0, 0, 1)
+			a.intent.sprint = true)
+		var before := Vector3(a.vel.x, 0, a.vel.z)
+		var side0 := a.ball_side
+		var stick := before.normalized().rotated(Vector3.UP, deg_to_rad(float(spec[0])) * side0)
+		var box := {"turned": 0.0, "signed": 0.0, "side_at_press": 0.0, "after": Vector3.ZERO, "low": 99.0}
+		var evs := run(m, 0.6, func(i):
+			a.intent.move = stick
+			a.intent.sprint = true
+			a.intent.tackle = i == 0
+			if i == 1:
+				box.side_at_press = a.ball_side
+			if a.state == Athlete.State.SPIN:
+				box.after = Vector3(a.vel.x, 0, a.vel.z)   # the run as the spin ends
+				box.low = minf(box.low, Vector3(a.vel.x, 0, a.vel.z).length())
+				box.signed = a.spin_angle()
+			box.turned = maxf(box.turned, absf(a.spin_angle())))
+		var sp := find(evs, "spin")
+		var hd := find(evs, "hand")
+		var after: Vector3 = box.after
+		var swing := rad_to_deg(before.signed_angle_to(after, Vector3.UP)) * side0
+		var tag := "stick %+.0f" % float(spec[0])
+		ok(not sp.is_empty() and hd.get("why", "") == "spin" and absf(float(hd.t) - float(sp.t)) < 0.001
+				and box.side_at_press == -side0, "%s: a spin switches the ball to the other hand at once (%s)" % [tag, str(hd)])
+		ok(signf(box.signed) == side0, "%s: it spins away from the ball hand (ball %s, spin %s)" % [tag,
+				"right" if side0 > 0.0 else "left", "counter-clockwise" if box.signed > 0.0 else "clockwise"])
+		ok(absf(swing - float(spec[1])) < 8.0, "%s: the run swings %.0f degrees the spin's way (want %.0f)" % [tag, swing,
+				float(spec[1])])
+		ok(box.low < before.length() * 0.75 and after.length() > before.length() * 1.05,
+				"%s: it plants (%.1f m/s) and bursts out faster than it came in (%.1f -> %.1f m/s)" % [tag, box.low,
+				before.length(), after.length()])
+		ok(box.turned > deg_to_rad(330.0) and a.state == Athlete.State.RUN and a.has_ball,
+				"%s: the body turns round once (%.0f degrees) and the light carries on with the ball" % [tag,
+				rad_to_deg(box.turned)])
 
 
 ## A teal medium carrier standing at the origin facing +x: its right (+z) holds the ball. An orange medium lunges
