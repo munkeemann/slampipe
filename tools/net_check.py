@@ -14,7 +14,8 @@ What runs (under a minute):
                                                             two people on the client's couch; the first one joins,
                                                             picks the heavy through the host, then the second joins;
                                                             the first one's robot sprints to its own end for 1.5 s
-                                                            once play starts
+                                                            once play starts, then calls SPREAD (up to 3 times)
+                                                            while its team has the ball
   stranger --join=127.0.0.1 --net-build=0000000             a game of another build, a few seconds in
   host2, client2 (the next port)                            a rematch 5 s into the match, then the host quits
 The host starts once the client's two spots are taken; the client leaves 12 s after the first goal (and stops 2 s
@@ -29,6 +30,9 @@ Checks:
   ball              the host's Shot power and Pass speed rule: the client's match (its mirror, its own bots) has the
                     host's numbers, not its own settings
   input             the client's sprint moves its robot on the host (more than 3 m toward its own end)
+  call              the client's set play call reaches the host: it counts there (a "play_call" event from the
+                    client's robot) and the host's bots take it up ("call_start", with the bots in it); back on the
+                    client, the host's play_call events play its chirp, once each (call_spread)
   mirror            the client's robots, ball and score match the host's at the same host tick (within 2 cm)
   goal              the host's goals reach the client (the same tick and kind), with their sounds and a replay
   leave             the client leaving hands its robots to bots on the host, and they play on (still moving)
@@ -226,6 +230,34 @@ def main():
             check("input", False, "no host positions around ticks %d to %d" % (t_from, t_to))
     else:
         check("input", False, "the client never started its test sprint")
+
+    # call
+    sent_calls = find_all(C, r"test: athlete (\d+) calls (\w+) at host tick (\d+)")
+    counted = [m for m in find_all(H, r"event play_call at host tick (\d+): .*\"who\": (\d+)")
+               if int(m.group(2)) in mine]
+    started = []
+    for m in find_all(H, r"event call_start at host tick (\d+): (.*)"):
+        who = re.search(r"\"who\": (\d+)", m.group(2))
+        bots = re.search(r"\"bots\": \[([\d, ]*)\]", m.group(2))
+        if who and int(who.group(1)) in mine and bots and bots.group(1).strip():
+            started.append((int(m.group(1)), bots.group(1)))
+    # ... and its chirp plays on the client from the host's event, once a call (the client's leave line: the events and
+    # sounds it had by then; every call in this match is the client's, so its own team's)
+    left_line = find(C, r"leaving \(--leave-after\)(.*)")
+    left_stats = left_line.group(1) if left_line else ""
+    cev = re.search(r'"play_call": (\d+)', left_stats)
+    call_events = int(cev.group(1)) if cev else 0
+    csnd = dict((k, int(v)) for k, v in re.findall(r"(call_\w+) (\d+)(?:,|$)", left_stats.split("sounds", 1)[1])) \
+        if "sounds" in left_stats else {}
+    chirps = sum(csnd.values())
+    check("call", len(sent_calls) >= 1 and len(counted) >= 1 and len(started) >= 1 and call_events >= 1
+          and chirps == call_events and csnd.get("call_spread", 0) == chirps,
+          "client pressed %d call%s; the host counted %d from its robots, its bots ran %s; the client got %d play_call "
+          "event%s and played %d chirp%s (%s)"
+          % (len(sent_calls), "" if len(sent_calls) == 1 else "s", len(counted),
+             ", ".join("one at host tick %d (bots %s)" % s for s in started) or "none", call_events,
+             "" if call_events == 1 else "s", chirps, "" if chirps == 1 else "s",
+             ", ".join("%s %d" % kv for kv in csnd.items() if kv[1]) or "none"))
 
     # mirror
     common = sorted(set(hp) & set(cp))

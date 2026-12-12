@@ -49,6 +49,7 @@ enum Mode { LOBBY, MATCH, PAUSE, OVER, MENU }   # PlayLog.MODES names them, in t
 
 const SKILLS := [["Easy", 0.3], ["Normal", 0.6], ["Hard", 0.85]]
 const ROLES := ["crusher", "dasher", "hopper"]
+const CALL_SHOW := 1.6       # s: a called play's word stays under the crosshairs (CrossHair.show_call)
 const AUDIO := preload("res://scripts/audio.gd")   # by path: works before the editor has seen its class_name
 
 var mode := Mode.MENU
@@ -726,6 +727,7 @@ func _start_match(practice: bool = false, seed: int = -1, lines: Array = []) -> 
 	ball_power()
 	if net.is_client():
 		m.take_events()   # the mirror never steps: the opening's events come from the host
+		m.mirror = true   # (the host's bots answer calls)
 	humans.clear()
 	fake.clear()
 	tags.clear()
@@ -1125,6 +1127,18 @@ func _who(id: int) -> String:
 	return tags.get(id, UiText.robot(a.role).name)
 
 
+## A set play called (1-4 / the d-pad): its word under the crosshair of everyone on the caller's team here (the
+## caller's tag in front on a teammate's).
+func _show_call(e: Dictionary) -> void:
+	var who: Athlete = m.athletes[e.who]
+	var word: String = UiText.CALL_WORDS.get(String(e.call), String(e.call).to_upper())
+	for id in split.hairs:
+		if m.athletes[id].team != who.team:
+			continue
+		var text := word if id == who.id else "%s  %s" % [tags.get(who.id, "BOT"), word]
+		(split.hairs[id] as CrossHair).show_call(text, Hud.team_color(who.team), CALL_SHOW)
+
+
 func _on_event(e: Dictionary) -> void:
 	match e.type:
 		"goal":
@@ -1153,6 +1167,8 @@ func _on_event(e: Dictionary) -> void:
 		"call":
 			if tags.has(e.who) and m.ball.holder != null and m.ball.holder.team == m.athletes[e.who].team:
 				hud.toast("OPEN!", Hud.team_color(m.athletes[e.who].team), 0.5)
+		"play_call":
+			_show_call(e)
 		"strip":
 			hud.toast("STUFFED!" if e.get("stuffed", false) else "STRIPPED!", Hud.team_color(m.athletes[e.by].team))
 		"steal":

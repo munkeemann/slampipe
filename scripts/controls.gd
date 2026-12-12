@@ -4,7 +4,7 @@ extends RefCounted
 ## and how far its player turned their camera. Devices: "kb1" (keyboard + mouse: one player), "pad0", "pad1", ...
 ##
 ##             keyboard + mouse        gamepad
-##   move      WASD                    left stick / d-pad
+##   move      WASD                    left stick
 ##   aim       mouse                   right stick
 ##   throw     Q                       LT                 - pass or shot, by where you aim; in the air near the hole: dunk
 ##   tackle    E                       X or RB            (MELEE: the robot's own move; another with the ball)
@@ -19,15 +19,21 @@ extends RefCounted
 ##   pick_prev Q                       LB                 (join screen: your robot, the one before / after:
 ##   pick_next E                       RB                  Sentinel, Vector, Relay)
 ##   skill     -                       X                  (join screen: bot skill; F3 on the keyboard is Game's)
-## On the join screen WASD / the left stick pick team (left/right) and spot (up/down).
+## Set plays, on offence in a match (Intent.call; the bot teammates run them, Bot "people's calls"):
+##   call_lob     1                    d-pad up           LOB: alley-oop (a bot cuts to the rim / "lob it to me")
+##   call_screen  2                    d-pad left         SCREEN: pick and roll on your man
+##   call_spread  3                    d-pad right        SPREAD: bots spread out to catch (drive and kick)
+##   call_long    4                    d-pad down         GO LONG: a bot runs deep / you run, the carrier throws long
+## (Keypad 1-4 too.) The d-pad never moves the robot: the left stick does.
+## On the join screen WASD / the left stick / the d-pad pick team (left/right) and spot (up/down).
 ## Sandbox keys (scripts/sandbox.gd reads them; they mean nothing elsewhere):
 ##   sb_reset  R                       Back               the ball back to you
-##   sb_heavy / sb_medium / sb_light   1 / 2 / 3          robot class
+##   sb_heavy / sb_medium / sb_light   1 / 2 / 3          robot class (1-4 aren't calls in practice)
 ##   sb_prev / sb_next                 d-pad left / right robot class, the one before / after
 ##   sb_spot   T                       d-pad up           next practice spot
 ##   sb_foes   B                       d-pad down         opponents: none, dummies, bots
 ##   sb_trail  G                       B                  the last throw's trail on / off
-## While `sandbox` is on the d-pad doesn't move the robot (it's sandbox keys); the left stick still does.
+## While `sandbox` is on the d-pad and 1-4 are sandbox keys, not calls.
 ## The camera turns with the mouse (Game feeds it mouse motion while the mouse is captured) or the right stick; the
 ## throw goes along the crosshair (Game puts the camera's ray in Intent.aim). intent.shoot is the button's held state:
 ## the sim decides what pressing and holding it does (hold for power, let go to throw). People have no pass button:
@@ -41,13 +47,14 @@ const AIM_YAW_RATE := 2.8      # radians per second at full tilt
 const AIM_PITCH_RATE := 1.9
 const MOUSE_SENS := 0.0025     # radians per pixel
 const TRIGGER_ON := 0.35
+const CALL_KEYS := {"call_lob": "lob", "call_screen": "screen", "call_spread": "spread", "call_long": "long"}
 
 var device := "kb1"
 var pad := -1
 var invert_y := false
 var mouse_sens := MOUSE_SENS    # radians per pixel (Game sets these three from Settings)
 var pad_sens := 1.0            # times the right stick's turn rates
-var sandbox := false           # practice mode: the d-pad is sandbox keys, not movement
+var sandbox := false           # practice mode: the d-pad and 1-4 are sandbox keys, not calls
 var _was := {}               # button name -> held last tick, for presses
 var _mouse := Vector2.ZERO     # mouse motion since the last look()
 
@@ -105,6 +112,10 @@ func held() -> Dictionary:
 		h.sb_spot = _key(KEY_T)
 		h.sb_foes = _key(KEY_B)
 		h.sb_trail = _key(KEY_G)
+		h.call_lob = _key(KEY_1) or _key(KEY_KP_1)
+		h.call_screen = _key(KEY_2) or _key(KEY_KP_2)
+		h.call_spread = _key(KEY_3) or _key(KEY_KP_3)
+		h.call_long = _key(KEY_4) or _key(KEY_KP_4)
 	else:
 		var st := _stick()
 		h.jump = _btn(JOY_BUTTON_A)
@@ -116,10 +127,10 @@ func held() -> Dictionary:
 		h.start = _btn(JOY_BUTTON_START)
 		h.back = _btn(JOY_BUTTON_BACK)
 		h.join = _btn(JOY_BUTTON_A)
-		h.left = st.x < -0.6
-		h.right = st.x > 0.6
-		h.up = st.y < -0.6
-		h.down = st.y > 0.6
+		h.left = st.x < -0.6 or _btn(JOY_BUTTON_DPAD_LEFT)
+		h.right = st.x > 0.6 or _btn(JOY_BUTTON_DPAD_RIGHT)
+		h.up = st.y < -0.6 or _btn(JOY_BUTTON_DPAD_UP)
+		h.down = st.y > 0.6 or _btn(JOY_BUTTON_DPAD_DOWN)
 		h.practice = _btn(JOY_BUTTON_Y)
 		h.pick_prev = _btn(JOY_BUTTON_LEFT_SHOULDER)
 		h.pick_next = _btn(JOY_BUTTON_RIGHT_SHOULDER)
@@ -131,6 +142,10 @@ func held() -> Dictionary:
 		h.sb_foes = _btn(JOY_BUTTON_DPAD_DOWN)
 		h.sb_trail = _btn(JOY_BUTTON_B)
 		h.cancel = _btn(JOY_BUTTON_B)
+		h.call_lob = _btn(JOY_BUTTON_DPAD_UP)
+		h.call_screen = _btn(JOY_BUTTON_DPAD_LEFT)
+		h.call_spread = _btn(JOY_BUTTON_DPAD_RIGHT)
+		h.call_long = _btn(JOY_BUTTON_DPAD_DOWN)
 	return h
 
 
@@ -142,18 +157,9 @@ static func shape(v: Vector2, inner: float, outer: float = 1.0) -> Vector2:
 	return v / l * clampf((l - inner) / (outer - inner), 0.0, 1.0)
 
 
+## The left stick (the d-pad is the set plays: it never moves the robot).
 func _stick() -> Vector2:
 	var v := Vector2(Input.get_joy_axis(pad, JOY_AXIS_LEFT_X), Input.get_joy_axis(pad, JOY_AXIS_LEFT_Y))
-	if sandbox:
-		return shape(v, DEADZONE)
-	if _btn(JOY_BUTTON_DPAD_LEFT):
-		v.x = -1.0
-	if _btn(JOY_BUTTON_DPAD_RIGHT):
-		v.x = 1.0
-	if _btn(JOY_BUTTON_DPAD_UP):
-		v.y = -1.0
-	if _btn(JOY_BUTTON_DPAD_DOWN):
-		v.y = 1.0
 	return shape(v, DEADZONE)
 
 
@@ -220,3 +226,8 @@ func fill(it: Intent, pressed: Array[String], right: Vector3, forward: Vector3) 
 	it.tackle = "tackle" in pressed
 	it.ability = "ability" in pressed
 	it.pass_dir = Vector3.ZERO
+	it.call = ""
+	if not sandbox:
+		for k in CALL_KEYS:
+			if k in pressed:
+				it.call = CALL_KEYS[k]

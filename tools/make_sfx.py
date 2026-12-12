@@ -213,16 +213,16 @@ SOUNDS = {
                 "kind": "ui", "ring": 0.25, "br": (300, 5000),
                 "text": "A soft short digital back blip: one falling tone." + UI},
     # ------------------------------------------------------------ play calls (the d-pad): one chirp each, told apart by shape
-    "call_lob": {"when": "play call: LOB (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+    "call_lob": {"when": "play call: LOB (1-4 / the d-pad: the caller's team hears it)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
                  "kind": "ui", "atk": 10, "ring": 0.3, "br": (900, 9000),
                  "text": "One bright electronic blip that slides smoothly up and back down in pitch like a ball's high arc: a quick boo-weeoo." + CALL},
-    "call_screen": {"when": "play call: SCREEN (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+    "call_screen": {"when": "play call: SCREEN (1-4 / the d-pad: the caller's team hears it)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
                     "kind": "ui", "ring": 0.25, "br": (300, 4500),
                     "text": "Two very short low square-wave computer beeps with a clear silent gap between them, both on the same pitch, then silence: bup ... bup." + CALL},
-    "call_spread": {"when": "play call: SPREAD (for the d-pad calls, not in the game yet)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+    "call_spread": {"when": "play call: SPREAD (1-4 / the d-pad: the caller's team hears it)", "s": 0.5, "max": 0.4, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
                     "kind": "ui", "hits": 3, "ring": 0.25, "br": (900, 9000),
                     "text": "Three very quick bright electronic beeps stepping upward in pitch, fanning out: bip-bip-bip." + CALL},
-    "call_long": {"when": "play call: GO LONG (for the d-pad calls, not in the game yet)", "s": 0.6, "max": 0.55, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
+    "call_long": {"when": "play call: GO LONG (1-4 / the d-pad: the caller's team hears it)", "s": 0.6, "max": 0.55, "lk": -17, "inf": 0.75, "takes": 5, "vars": 1,
                   "kind": "ui", "atk": 10, "hits": 1, "ring": 0.45, "br": (900, 9000),
                   "text": "One long electronic beep that zips quickly upward then holds a high steady tone, like a signal sent far away: zzweeeee." + CALL},
 }
@@ -685,8 +685,8 @@ lot. Take 0 is the old first-pass sound. Hover a take for its prompt and numbers
 <p>Each take is in order, with the command that makes it the one the game plays under it (click the command to copy
 it). The green one is the pick by the numbers, so the game has one now. For a sound that plays in turn (lunge, steal,
 hold) the take you pick leads and the rest of its rotation stays. Where the first prompt came out poorly there is a
-second set of five from a better prompt, with the first set under it. The four play calls are for the d-pad calls
-and aren't in the game yet.</p>
+second set of five from a better prompt, with the first set under it. The four play calls are the chirps for a set
+play called with 1-4 or the d-pad, heard by the caller's team.</p>
 <table>
 %s
 </table>

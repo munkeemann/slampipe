@@ -11,9 +11,10 @@ extends Node
 ##   - at Start sends START (the seed, who plays which card, both teams' line-ups, its shot power and pass speed: the
 ##     host's settings rule, a keyframe of the whole match);
 ##   - every tick puts each remote person's latest Intent into their robot before Match.step: move, sprint, throw
-##     held, the camera's aim ray, and the one-tick presses (jump, melee, ability) as counters, so a lost packet
-##     loses no press. A robot whose PC goes quiet keeps its last intent for SILENT_HOLD, then a bot plays it until
-##     its intents come back; a PC that leaves hands its robots to bots for good;
+##     held, the camera's aim ray, and the one-tick presses (jump, melee, ability, pass, a set play's call) as
+##     counters, so a lost packet loses no press (the call's kind rides along: the last one pressed). A robot whose
+##     PC goes quiet keeps its last intent for SILENT_HOLD, then a bot plays it until its intents come back; a PC that
+##     leaves hands its robots to bots for good;
 ##   - after every step sends a snapshot (scripts/net/snap.gd: the state as it changed, unreliable) and that step's
 ##     events (reliable), and STATUS when it stops stepping (paused, a replay, the final score) or starts again.
 ## A client:
@@ -25,7 +26,10 @@ extends Node
 ## mismatch with a message saying which version each has. If the host leaves, clients go back to the menu and say so.
 ## Not here: prediction, lag compensation, NAT punch-through, relays (see README, Playing online).
 
-const PROTO := 2
+# 1: the first online play. 2: START carries both teams' line-ups and the host's shot power and pass speed, LOBBY the
+# robots people picked. 3: INTENT has a fifth press counter, a set play's call, and the last call's kind in flag bits
+# 3-5 (Match.CALLS index + 1).
+const PROTO := 3
 const DEFAULT_PORT := 7777
 const MAX_PEERS := 5
 const CONNECT_SECS := 8.0        # a client gives up connecting after this long
@@ -92,7 +96,8 @@ var _rt := -1                    # the host tick drawn now
 var _first := 0
 var _delay := DELAY_START
 var _calm := 0
-var _cnt := {}                   # athlete id -> press counters [jump, melee, ability, pass]
+var _cnt := {}                   # athlete id -> press counters [jump, melee, ability, pass, call]
+var _call_k := {}                # client: athlete id -> the last call pressed (Match.CALLS index + 1)
 var _seq := 0
 var host_hold := false           # the host isn't stepping (paused, replay, final score)
 var host_paused := false
@@ -100,7 +105,7 @@ var host_replays := true         # the host shows replays (its setting decides f
 var advanced := false            # the last client_advance drew a new tick
 var stalls := 0                  # (tools) ticks a client had nothing new to draw while the host was playing
 var skips := 0                   # (tools) ticks a client skipped to catch up
-var _test_move := {}             # client --net-test: {from, to, dir}
+var _test_move := {}             # client --net-test: {id, from, to, calls}
 var _leave_at := -1.0
 var _leave_goal := false         # --leave-after=goal: leave LEAVE_GOAL s after the first goal (its replay over)
 const LEAVE_GOAL := 12.0
@@ -261,6 +266,7 @@ func _clear_mirror() -> void:
 	_latest = -1
 	_rt = -1
 	_cnt.clear()
+	_call_k.clear()
 	_held.clear()
 	_pending.clear()
 
@@ -660,8 +666,9 @@ func remote_player(a: Athlete, dev: String) -> void:
 	a.human = person
 	_remote[a.id] = {"peer": peer, "dev": dev, "person": person, "got": Time.get_ticks_msec(), "has": false,
 			"seq": -1, "move": Vector3.ZERO, "sprint": false, "shoot": false, "away": false, "pass_dir": Vector3.ZERO,
-			"aim": Vector3.ZERO, "from": Vector3.ZERO, "cnt": PackedByteArray([0, 0, 0, 0]),
-			"pend": PackedInt32Array([0, 0, 0, 0]), "bot": null, "botted": false, "gone": not _peers.has(peer)}
+			"aim": Vector3.ZERO, "from": Vector3.ZERO, "cnt": PackedByteArray([0, 0, 0, 0, 0]),
+			"pend": PackedInt32Array([0, 0, 0, 0, 0]), "call": "", "bot": null, "botted": false,
+			"gone": not _peers.has(peer)}
 
 
 ## Host: whether another PC plays athlete id.
@@ -724,7 +731,8 @@ func host_intents(dt: float) -> void:
 			it.tackle = pend[1] > 0
 			it.ability = pend[2] > 0
 			it.pass_ball = pend[3] > 0
-			for k in 4:
+			it.call = String(r.call) if pend[4] > 0 else ""
+			for k in 5:
 				pend[k] = maxi(pend[k] - 1, 0)
 			r.pend = pend
 		else:
@@ -747,7 +755,7 @@ func host_step(evs: Array[Dictionary]) -> void:
 	if test and _tick % POS_EVERY == 0:
 		_log_pos(game.m, _tick)
 	for e in evs:
-		if String(e.get("type", "")) in ["goal", "over", "overtime"]:
+		if String(e.get("type", "")) in ["goal", "over", "overtime", "play_call", "call_start", "call_end"]:
 			_log("event %s at host tick %d: %s" % [e.type, _tick, str(e)])
 	if peer_count() == 0:
 		return
@@ -794,11 +802,11 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 	if n != _match_n % 256:
 		return
 	for i in count:
-		if b.get_available_bytes() < 27:
+		if b.get_available_bytes() < 28:
 			return
 		var id := b.get_u8()
 		var flags := b.get_u8()
-		var cnt: PackedByteArray = b.get_data(4)[1]
+		var cnt: PackedByteArray = b.get_data(5)[1]
 		var mv := Vector3(b.get_16() / 10000.0, 0.0, b.get_16() / 10000.0)
 		var pd := Vector3(b.get_16() / 10000.0, 0.0, b.get_16() / 10000.0)
 		var aim := Vector3(b.get_16() / 30000.0, b.get_16() / 30000.0, b.get_16() / 30000.0)
@@ -816,9 +824,12 @@ func _on_intent(from: int, pkt: PackedByteArray) -> void:
 		r.sprint = flags & 1 != 0
 		r.shoot = flags & 2 != 0
 		r.away = flags & 4 != 0
+		var ck := (flags >> 3) & 7
+		if ck >= 1 and ck <= Match.CALLS.size():
+			r.call = Match.CALLS[ck - 1]
 		var last: PackedByteArray = r.cnt
 		var pend: PackedInt32Array = r.pend
-		for k in 4:
+		for k in 5:
 			var d := (cnt[k] - last[k]) & 255
 			if d > 0 and d < 128:
 				pend[k] = mini(pend[k] + d, 3)
@@ -858,7 +869,7 @@ func _on_start(d: Dictionary) -> void:
 	_log("match %d start at tick %d, my athletes %s, shot power %.2f, pass speed %.2f, line-ups %s" % [_match_n, _first,
 			str(mine), game.m.shot_power, game.m.pass_speed, lineup_text(game.m.lineups())])
 	if test and not mine.is_empty():
-		_test_move = {"id": mine[0], "from": -1, "to": -1}
+		_test_move = {"id": mine[0], "from": -1, "to": -1, "calls": 0}
 	for pkt in early:
 		if (pkt as PackedByteArray)[1] == _match_n % 256:
 			_on_snap(pkt)
@@ -998,7 +1009,7 @@ func send_intents(away: bool) -> void:
 		var id: int = p.id
 		var it: Intent = game.m.athletes[id].intent
 		_test_input(id, it)
-		var c: PackedByteArray = _cnt.get(id, PackedByteArray([0, 0, 0, 0]))
+		var c: PackedByteArray = _cnt.get(id, PackedByteArray([0, 0, 0, 0, 0]))
 		if not away:
 			if it.jump:
 				c[0] = (c[0] + 1) & 255
@@ -1008,8 +1019,12 @@ func send_intents(away: bool) -> void:
 				c[2] = (c[2] + 1) & 255
 			if it.pass_ball:
 				c[3] = (c[3] + 1) & 255
+			if it.call in Match.CALLS:
+				c[4] = (c[4] + 1) & 255
+				_call_k[id] = Match.CALLS.find(it.call) + 1
 		_cnt[id] = c
-		var flags := (1 if it.sprint else 0) | (2 if it.shoot else 0) | (4 if away else 0)
+		var flags := (1 if it.sprint else 0) | (2 if it.shoot else 0) | (4 if away else 0) \
+				| (int(_call_k.get(id, 0)) << 3)
 		var a: Athlete = game.m.athletes[id]
 		if it.shoot and not away and (int(_held.get(id, 0)) > 0 or a.has_ball):
 			_held[id] = int(_held.get(id, 0)) + 1   # (pressed without the ball it starts no wind-up)
@@ -1033,7 +1048,9 @@ func send_intents(away: bool) -> void:
 
 
 ## --net-test: for 1.5 s from 0.2 s after the first tip-off drops, the client's first robot sprints back toward its own
-## end (no bot would: they all go for the ball), so the host's log shows the client's input moving it.
+## end (no bot would: they all go for the ball), so the host's log shows the client's input moving it. Then, from 1 s
+## after that, it calls SPREAD while its team has the ball here (half a second apart, three times at most), so the
+## host's log shows a call from another PC counted ("event play_call") and its bots running it ("event call_start").
 func _test_input(id: int, it: Intent) -> void:
 	if _test_move.is_empty() or int(_test_move.id) != id:
 		return
@@ -1053,6 +1070,13 @@ func _test_input(id: int, it: Intent) -> void:
 		it.tackle = false
 		it.ability = false
 		it.pass_ball = false
+		return
+	if _rt >= int(_test_move.get("next", int(_test_move.to) + 60)) and int(_test_move.calls) < 3 \
+			and m.phase == Match.Phase.PLAY and m.ball.holder != null and m.ball.holder.team == m.athletes[id].team:
+		it.call = "spread"
+		_test_move.calls = int(_test_move.calls) + 1
+		_test_move.next = _rt + 30
+		_log("test: athlete %d calls SPREAD at host tick %d" % [id, _rt])
 
 
 ## --net-goal-at: the ball dropped into orange's target hole from just above it, as a shot by orange's first robot
@@ -1091,7 +1115,8 @@ func summary() -> String:
 				peer_count(), snaps, snap_bytes / maxf(snaps, 1.0), bytes_sent, packets_sent]
 	if role == Role.CLIENT:
 		var heard := []
-		for k in ["whistle", "swish", "goal", "dunk", "throw", "catch", "buzzer"]:
+		for k in ["whistle", "swish", "goal", "dunk", "throw", "catch", "buzzer", "call_lob", "call_screen", "call_spread",
+				"call_long"]:
 			heard.append("%s %d" % [k, int(game.audio.plays.get(k, 0))])
 		return "; online client: host tick %d drawn (newest %d), delay %d, stalls %d, skips %d, %d bytes in %d packets sent, events %s, sounds %s" \
 				% [_rt, _latest, _delay, stalls, skips, bytes_sent, packets_sent, str(events_in), ", ".join(heard)]

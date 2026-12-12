@@ -24,6 +24,9 @@ extends Node
 ## no one playing (watching bots) the listener is the ball, which the broadcast camera follows. Game-wide sounds
 ## (whistle, horns, buzzer, banners, menus) are never attenuated.
 ##
+## A set play's call (the "play_call" event: LOB, SCREEN, SPREAD, GO LONG) is a team chirp: it plays only where a
+## person on the caller's team plays on this PC (team_here), at full volume.
+##
 ## Replays (scripts/view/replay.gd): the match's own sounds play again as the replay reaches them (replay_event),
 ## from the replay's camera (no distance), pitched down with its speed: REPLAY_PITCH at the slowest, so the hits,
 ## the swish and the dunk come out deep and drawn out in the slow motion. replay(true) whooshes it in.
@@ -67,7 +70,7 @@ const SOUNDS := {
 	"whistle": {"db": -3.0, "max": 1}, "goal": {"db": -2.0, "max": 1}, "dunk": {"db": -1.0, "max": 1}, "oop": {"db": -3.0, "max": 1},
 	"buzzer": {"db": -2.0, "max": 1}, "banner": {"db": -5.0, "max": 1},
 	"ui_move": {"db": -4.0, "max": 2}, "ui_accept": {"db": -3.0, "max": 2}, "ui_back": {"db": -3.0, "max": 2},
-	# the d-pad play calls (LOB, SCREEN, SPREAD, GO LONG): ready for them, not on any event yet (HOOKS "@playcall")
+	# the play calls (1-4 / the d-pad: LOB, SCREEN, SPREAD, GO LONG): a team chirp on the "play_call" event
 	"call_lob": {"db": -4.0, "max": 2}, "call_screen": {"db": -4.0, "max": 2}, "call_spread": {"db": -4.0, "max": 2},
 	"call_long": {"db": -4.0, "max": 2},
 }
@@ -92,11 +95,11 @@ const HOOKS := {
 	"spin": ["spin"], "dash": ["dash"], "truck": ["truck"],
 	"ability": ["boost", "jet", "slam"],
 	"jump": ["jump"], "fake": ["fake"], "call": ["call"],
+	"play_call": ["call_lob", "call_screen", "call_spread", "call_long"],   # a set play called (1-4 / the d-pad)
 	"@ball": ["ball_floor", "ball_ramp", "ball_glass", "rim"],
 	"@skrrt": ["skrrt"], "@launch": ["launch"], "@land": ["land"], "@step": ["step"], "@reassemble": ["reassemble"],
 	"@charge": ["charge"], "@start": ["banner"],
 	"@ui": ["ui_move", "ui_accept", "ui_back"],
-	"@playcall": ["call_lob", "call_screen", "call_spread", "call_long"],   # the d-pad play calls: no event yet
 }
 
 const VOICES := 24             # one-shot players
@@ -408,6 +411,16 @@ func distance_db(pos: Vector3) -> float:
 	return -FAR_DB * clampf((best - NEAR) / (FAR - NEAR), 0.0, 1.0)
 
 
+## Whether a person on `team` plays on this PC (a robot with a camera here): who hears that team's play calls.
+func team_here(team: int) -> bool:
+	if game == null or game.m == null:
+		return false
+	for p in game.players:
+		if (game.m as Match).athletes[int(p.id)].team == team:
+			return true
+	return false
+
+
 ## Where the sound is heard from: every robot with a camera (people's own), else the ball.
 func listeners() -> Array:
 	var out := []
@@ -585,6 +598,14 @@ func event(e: Dictionary) -> void:
 		"call":
 			if who != null:
 				play_at("call", who.pos, 0.0, _pitch(who))
+		"play_call":
+			# A set play called (1-4 / the d-pad, Match.CALLS): its chirp is the team's, so it plays only where a person
+			# on the caller's team plays on this PC (online: on every PC with one, from the host's event; never from the
+			# press itself, so never twice), at full volume wherever the caller is, like the word on their crosshairs
+			# (Game._show_call).
+			var nm := "call_" + String(e.get("call", ""))
+			if who != null and SOUNDS.has(nm) and team_here(who.team):
+				play(nm, 0.0, 1.0, false)
 
 
 ## What this event noted under `key` the first time it was heard; else live() (what the match shows right now), noted
