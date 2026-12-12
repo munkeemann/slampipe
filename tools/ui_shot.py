@@ -1,7 +1,7 @@
 """Draws tools/ui_shot.gd's layout dumps as flat mock-ups: every box in its colours, every line of text at its size
-and place, the cyan outline on whatever has focus, the crosshair overlays, and a plain stand-in for the 3D view.
-Not a screenshot: no real font rendering, shadows or 3D. Good for checking layout: overlap, clipping, text past its
-box, things off the screen.
+and place, the pictures (the logo), the cyan outline on whatever has focus, the crosshair overlays, and a plain
+stand-in for the 3D view. Not a screenshot: no real font rendering, shadows or 3D. Good for checking layout: overlap,
+clipping, text past its box, things off the screen.
 
     python tools/ui_shot.py <dir with the .json dumps> [--only=front]
 
@@ -14,6 +14,7 @@ import sys
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))).replace("\\", "/")
 FONTS = ["C:/Windows/Fonts/seguisb.ttf", "C:/Windows/Fonts/segoeuib.ttf", "C:/Windows/Fonts/arialbd.ttf",
          "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
 _fonts = {}
@@ -153,6 +154,24 @@ def draw_text(img, n, k, alpha):
     return img
 
 
+def draw_image(img, n, k, alpha):
+    """A picture (the front menu's logo): its file, fitted into its rectangle and centred."""
+    path = n["image"].replace("res://", ROOT + "/")
+    if not os.path.exists(path):
+        return img
+    pic = Image.open(path).convert("RGBA")
+    x, y, rw, rh = [v * k for v in n["rect"]]
+    s = min(rw / pic.width, rh / pic.height)
+    if s <= 0:
+        return img
+    pic = pic.resize((max(1, int(pic.width * s)), max(1, int(pic.height * s))), Image.LANCZOS)
+    if alpha < 1.0:
+        pic.putalpha(pic.getchannel("A").point(lambda v: int(v * alpha)))
+    over = Image.new("RGBA", img.size, (0, 0, 0, 0))
+    over.paste(pic, (int(x + (rw - pic.width) / 2), int(y + (rh - pic.height) / 2)))
+    return Image.alpha_composite(img, over)
+
+
 def render(path):
     data = json.load(open(path, encoding="utf-8"))
     w, h = data["window"]
@@ -180,6 +199,8 @@ def render(path):
                         d.line([(x0, y0), (x1, y1)], fill=c, width=max(1, int(s["width"] * k)))
             img = layer_draw(img, shapes)
             continue
+        if n.get("image"):
+            img = draw_image(img, n, k, alpha)
         if n.get("box"):
             img = draw_box(img, n["rect"], n["box"], k, alpha)
         if n.get("bar"):
