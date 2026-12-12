@@ -2,7 +2,7 @@ extends SceneTree
 ## Dev tool (headless, no window): plays a bot match up to a moment, poses the views there and exports the scene as
 ## a GLB plus a JSON (camera, lights) for tools/render_shot.py to render in background Blender.
 ##   Godot_console --headless --path . --script res://tools/scene_shot.gd -- <out_dir> [--shot=dunk|hit|slam|play|attack
-##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run]
+##       |sandbox|hand|spin|strip|truck|steal|dash|windmill|lineup|run|carry|blowup]
 ##       [--seed=3] [--cam=game|close|player] [--who=1] [--after=0.2]
 ## dunk: the first dunk, partway through. hit: just after the first hard hit (bits in the air). slam: a crusher's
 ## ground pound. play: --after seconds into the match. attack: --who carrying the ball within 18 m of the hole.
@@ -21,13 +21,17 @@ extends SceneTree
 ## the ball. dash: the medium mid-dash. windmill: a person's locked-in dunk, --after s into the windmill. lineup: --who's
 ## team side by side in the middle of the court, facing the camera, --who holding the ball (to see the robots and a carry).
 ## run: --who's team running across the camera in a row, seen side on, --after s after they set off (their gait).
+## carry: --who alone running across the camera with the ball, close and side on from the ball's side, --after s in.
+## blowup: --who alone, blown apart by a hard hit; --after s later (in bits up to Athlete.DOWN_TIME, flying back
+## together for GETUP_TIME after that, then whole again).
 ## replay: the replay after a goal (scripts/view/replay.gd), from its own camera: the bots play, every tick goes on
 ## the replay's tape, and Replay.DELAY after goal --goal=N (the Nth; --kind=dunk|throw picks only those) the replay
 ## starts and runs to --tau seconds from the ball going in (-2.2: the normal-speed follow; -0.2: the slow motion
 ## beside the hole). The live robots and ball are hidden as in the game: the picture is the replay's own.
 
 const DT := 1.0 / 60.0
-const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run"]
+const MELEE_SHOTS := ["hand", "spin", "strip", "truck", "steal", "dash", "windmill", "lineup", "run", "carry",
+		"blowup"]
 
 
 ## Steps the match (no bots) for `ticks`, calling each(i) first, keeping the views and the player camera along.
@@ -202,6 +206,40 @@ func _melee_pose(m: Match, shot: String, views: Array[RobotView], ballv: BallVie
 			out = {"focus": mid, "cam_pos": mid + Vector3(0, 1.1, 10.5), "cam_look": mid + Vector3(0, 1.0, 0),
 					"note": "running %.2f s, speeds %.1f %.1f %.1f" % [_after_s, m.athletes[t0].vel.length(),
 					m.athletes[t0 + 1].vel.length(), m.athletes[t0 + 2].vel.length()]}
+		"carry":
+			# --who alone running across the camera (+x) with the ball, seen side on from its right (the ball's hand),
+			# --after s after it sets off.
+			var me := m.athletes[who]
+			me.spawn(-14.0, 0.0, Vector3(1, 0, 0))
+			m.give_ball(me)
+			_stage(m, views, ballv, pc, who, maxi(1, int(_after_s / DT)), func(_i): me.intent.move = Vector3(1, 0, 0),
+					none)
+			var at := me.pos
+			out = {"focus": at, "cam_pos": at + Vector3(0, 1.0, 5.2), "cam_look": at + Vector3(0, 0.95, 0),
+					"note": "%s carrying (%s, %s hand) %.2f s, %.1f m/s, hand middle %.2f m from the ball centre" % [me.role,
+					me.carry_now(), "right" if me.ball_side > 0.0 else "left", _after_s,
+					Vector2(me.vel.x, me.vel.z).length(),
+					views[who].hand_tip(views[who].holding_side()).distance_to(ballv.global_position)]}
+		"blowup":
+			# --who alone in the middle, blown apart by a big hit (flung toward +x) at the start; --after s later its
+			# parts are in the air (Athlete.DOWN_TIME), flying home (GETUP_TIME after that) or back together.
+			var me := m.athletes[who]
+			me.spawn(0.0, 0.0, Vector3(0, 0, 1))
+			_stage(m, views, ballv, pc, who, 20, func(_i): pass, none)
+			me.knock_down(Vector3(1, 0, 0), Match.HARD_HIT)
+			_stage(m, views, ballv, pc, who, maxi(1, int(_after_s / DT)), func(_i): pass, none)
+			var v := views[who]
+			var shown := 0
+			for i in v.piece_count():
+				if v.piece_node(i).is_visible_in_tree():
+					shown += 1
+			# In bits: between where it was hit and where it landed (the parts fly all round). Whole: on it, closer.
+			var at := Vector3(me.pos.x * 0.5, 0, 0) if v.is_exploded() else Vector3(me.pos.x, 0, me.pos.z)
+			var back := Vector3(0.6, 2.6, 8.5) if v.is_exploded() else Vector3(1.2, 1.4, 5.0)
+			out = {"focus": at, "cam_pos": at + back, "cam_look": at + Vector3(0, 0.7 if v.is_exploded() else 0.9, 0),
+					"note": "%s %.2f s after the hit: %s, skin %s, %d of %d parts showing" % [me.role, _after_s,
+					Athlete.State.keys()[me.state], "showing" if v._skin != null and v._skin.is_visible_in_tree()
+					else "hidden", shown, v.piece_count()]}
 	print("MELEE %s: %s" % [shot, out.get("note", "")])
 	return out
 
