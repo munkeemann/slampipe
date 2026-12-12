@@ -55,11 +55,12 @@ func _home(h: float) -> void:
 	# Steer for where the receiver will be when the ball gets there, not where they are now.
 	var c := pass_target.center()
 	var left := Vector2(c.x - pos.x, c.z - pos.z).length() / sp
-	var tgt := c + Vector3(pass_target.vel.x, 0, pass_target.vel.z) * left
+	var tgt := c + pass_target.run_ahead(left)   # (speeding up the ramp, maybe: Athlete.run_ahead)
 	var to := Vector3(tgt.x - pos.x, 0, tgt.z - pos.z)
 	if to.length() < 0.5:
 		return
-	var nv := hv.lerp(to.normalized() * sp, clampf(2.5 * h, 0.0, 1.0))
+	# (x the pace: receivers change course that much quicker, Athlete.pace)
+	var nv := hv.lerp(to.normalized() * sp, clampf(2.5 * Athlete.pace * h, 0.0, 1.0))
 	vel.x = nv.x
 	vel.z = nv.z
 

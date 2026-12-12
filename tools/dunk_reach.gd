@@ -3,11 +3,16 @@ extends SceneTree
 ## distance from the hole's centre where it presses jump (and, for the medium, when in the air it fires JET, or JET
 ## from the ground: the big leap). A dunk counts only if it goes in. Prints the farthest take-off per robot and way.
 ##
-##   Godot_console --headless --path . --script res://tools/dunk_reach.gd -- --x [--side=1.5]
+##   Godot_console --headless --path . --script res://tools/dunk_reach.gd -- --x [--side=1.5] [--fresh]
 ##
 ## --side: start that many metres off the straight line (a run at the hole from a little to one side).
+## --fresh: legs kept fresh on the 22 m run-up (stamina topped up), so every take-off is at the full carrying sprint.
+## Without it a slow starter may tire on the run-up (the sprint tank lasts seconds, not metres: at a faster pace it
+## gets further on it), so the take-off speed, and the reach, depend on the pace as well as on the air.
 
 const DT := 1.0 / 60.0
+
+var fresh := false
 
 
 func _init() -> void:
@@ -15,6 +20,8 @@ func _init() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--side="):
 			side = float(a.substr(7))
+		if a == "--fresh":
+			fresh = true
 	var rows := []
 	for spec in [[0, "jump"], [2, "jump"], [1, "jump"], [1, "jet in the air"], [1, "jet from the ground"]]:
 		var best := -1.0
@@ -86,6 +93,8 @@ func _try(who: int, how: String, r: float, delay: int, side: float) -> Dictionar
 		if how == "jet in the air" and took >= 0 and i == took + delay and not a.grounded:
 			it.ability = true
 		it.shoot = not a.grounded and m.can_dunk(a)
+		if fresh and took < 0:
+			a.stamina = 1.0
 		if it.shoot and res.at_r == 0.0:
 			res.at_r = hd
 			res.at_y = a.pos.y

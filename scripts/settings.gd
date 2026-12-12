@@ -28,6 +28,13 @@ const SPEC := {
 	# out of the paint or shoot from outside it and bot games stall (selfplay at 70%: 14 of 40 still level at 400 s).
 	"shot_power": {"section": "game", "def": Match.SHOT_POWER, "lo": 1.0, "hi": 2.0, "step": 0.05},
 	"pass_speed": {"section": "game", "def": Match.PASS_SPEED_X, "lo": 1.0, "hi": 2.0, "step": 0.05},
+	# The pace (Match.SPEED_SCALE): the Developer page's. How fast the robots run (1 is the game before 12 Dec), how
+	# long the medium takes to get to 90% of its sprint, the ramp on or off (off: the old even push), and how much the
+	# mounds and the air keep the old pace. A match takes them as it starts (Game.ball_power); online, the host's.
+	"speed_scale": {"section": "dev", "def": Match.SPEED_SCALE, "lo": 0.8, "hi": 2.0, "step": 0.05},
+	"accel_ramp": {"section": "dev", "def": Match.ACCEL_RAMP, "lo": 0.5, "hi": 3.0, "step": 0.25},
+	"accel_curve": {"section": "dev", "def": true},
+	"mound_fix": {"section": "dev", "def": 1.0, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"music_vol": {"section": "audio", "def": 0.7, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"sfx_vol": {"section": "audio", "def": 0.9, "lo": 0.0, "hi": 1.0, "step": 0.1},
 	"net_port": {"section": "online", "def": 7777, "lo": 1024, "hi": 65535, "step": 1},
@@ -182,8 +189,10 @@ static func text_of(key: String) -> String:
 			return ["Easy", "Normal", "Hard"][v]
 		"music_vol", "sfx_vol":
 			return "Off" if v <= 0.001 else "%d%%" % roundi(v * 100.0)
-		"shot_power", "pass_speed":
+		"shot_power", "pass_speed", "speed_scale", "mound_fix":
 			return "%d%%" % roundi(v * 100.0)
+		"accel_ramp":
+			return "%.2f s" % v
 		"net_port":
 			return str(int(v))
 	return "On" if v else "Off"
